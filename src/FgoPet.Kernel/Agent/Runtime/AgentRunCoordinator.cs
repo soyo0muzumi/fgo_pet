@@ -16,6 +16,7 @@ public sealed class AgentRunCoordinator : IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly NativeAgentExtensions? _extensions;
     private readonly IAgentRunFence _fence;
+    private readonly Action<AgentRunCheckpoint>? _checkpointObserver;
     private int _closed;
     private readonly ConcurrentDictionary<string, string> _admission = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, AgentRunSession> _sessions = new(StringComparer.Ordinal);
@@ -25,9 +26,10 @@ public sealed class AgentRunCoordinator : IAsyncDisposable
     public AgentRunCoordinator(IAgentRunStore store,
         Func<AgentRunIdentity, CancellationToken, ValueTask<IAgentModelStep>> models,
         IStepEnvironmentBuilder environment, IToolExecutionPipeline pipeline, IAgentRunFence fence,
-        TimeProvider? time = null, NativeAgentExtensions? extensions = null)
-        => (_store, _models, _loop, _time, _extensions, _fence)
-            = (store, models, new(environment, pipeline, fence, extensions), time ?? TimeProvider.System, extensions, fence);
+        TimeProvider? time = null, NativeAgentExtensions? extensions = null,
+        Action<AgentRunCheckpoint>? checkpointObserver = null)
+        => (_store, _models, _loop, _time, _extensions, _fence, _checkpointObserver)
+            = (store, models, new(environment, pipeline, fence, extensions), time ?? TimeProvider.System, extensions, fence, checkpointObserver);
 
     public async ValueTask<AgentRunResult> StartAsync(AgentRunRequest request, CancellationToken token)
     {
@@ -40,7 +42,7 @@ public sealed class AgentRunCoordinator : IAsyncDisposable
         AgentRunSession? session = null;
         try
         {
-            var state = await AgentRunState.CreateAsync(request, _store, _time, token, _extensions?.Events);
+            var state = await AgentRunState.CreateAsync(request, _store, _time, token, _extensions?.Events, _checkpointObserver);
             session = new(state, request.InitialMessages) { Query = request.Query };
             if (!_sessions.TryAdd(identity.RunId, session)) throw new AgentStateException("RUN_ALREADY_ACTIVE");
             if (Volatile.Read(ref _closed) != 0) session.Cancel();

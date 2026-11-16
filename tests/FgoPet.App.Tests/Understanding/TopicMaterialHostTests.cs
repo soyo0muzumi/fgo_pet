@@ -5,6 +5,7 @@ using FgoPet.Core.Dialogue;
 using FgoPet.Core.Settings;
 using FgoPet.Extensibility;
 using FgoPet.Infrastructure.Persistence;
+using FgoPet.Plugin.WebSearch;
 using FgoPet.Understanding;
 using FgoPet.Understanding.Contracts;
 using Xunit;
@@ -19,6 +20,7 @@ public sealed class TopicMaterialHostTests : IDisposable
     private ToolScope? _scope = new("conversation", "mash", "project");
     private ModelConnectionSettings? _connection = new("fixture", "https://example.org/v1", "model", contextWindowOverride: 32768);
     private readonly ConfiguredMaterialResearchHost _host;
+    private WebSearchSettings _search = new(true, Guid.NewGuid().ToString("N"), 1);
     private ConversationScope SemanticScope => new("mash", "project");
     private static UnderstandingPolicy AllPolicy => new(UnderstandingMode.Bounded, ReadSources: true,
         ExternalProcessing: true, SaveCandidates: true, UseInDialogue: true);
@@ -28,7 +30,7 @@ public sealed class TopicMaterialHostTests : IDisposable
         var database = new RuntimeDatabase(Path.Combine(_directory, "runtime.db"), pooling: false);
         new RuntimeDatabaseMigrator(database).Migrate();
         _understanding = new(database, new Sources());
-        _host = new(() => _grant, () => _scope, () => _connection, _understanding, new object());
+        _host = new(() => _grant, () => _scope, () => _connection, _understanding, new object(), () => _search);
     }
 
     [Fact]
@@ -98,6 +100,8 @@ public sealed class TopicMaterialHostTests : IDisposable
     [InlineData("route")]
     [InlineData("conversation")]
     [InlineData("grant")]
+    [InlineData("web-revoked")]
+    [InlineData("web-replaced")]
     public void Captured_work_cannot_commit_after_authority_changes(string change)
     {
         Configure(AllPolicy); EnableGrant();
@@ -108,6 +112,8 @@ public sealed class TopicMaterialHostTests : IDisposable
             case "route": _connection = new("fixture", "https://example.org/v1", "changed", contextWindowOverride: 32768); break;
             case "conversation": _scope = _scope! with { ConversationId = "new-conversation" }; break;
             case "grant": _grant = _grant with { DailyLimit = 3 }; break;
+            case "web-revoked": _search = _search with { Enabled = false }; break;
+            case "web-replaced": _search = _search with { AuthorizationVersion = 2 }; break;
         }
         var committed = false;
         Assert.False(_host.TryCommit(captured, () => committed = true)); Assert.False(committed);

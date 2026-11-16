@@ -24,6 +24,7 @@ import {
   History,
   ImagePlus,
   ListTodo,
+  LoaderCircle,
   Maximize2,
   Minimize2,
   Minus,
@@ -43,6 +44,7 @@ import {
   needsAttention,
   type ActionName,
   type ChatDriver,
+  type Message,
   type View,
 } from "./domain";
 import {
@@ -57,6 +59,7 @@ import {
   Sheet,
 } from "./components";
 import { UtilityPanels, type Panel } from "./UtilityPanels";
+import { ChatToolCalls } from "./ChatToolCalls";
 import { ModelMenu } from "./ModelMenu";
 import { SpeechNotice } from "./SpeechNotice";
 import { startCompactTurn, recentCompactTurn, reconcileCompactTurn, compactTurnMessages, type CompactTurnAnchor } from "./compactTurn";
@@ -103,10 +106,13 @@ export function App({ driver }: { driver: ChatDriver }) {
   const compactMessages = compactTurnMessages(currentCompactTurn, state);
   // The host can create an empty assistant turn while it is still waiting.
   // Keep one waiting indicator instead of reserving a second blank reply row.
-  const visibleCompactMessages = compactMessages.filter(message => message.role !== "assistant"
-    || message.text || message.reasoning || message.imageUrl || message.imageLabel
-    || message.stopped || message.task || message.speechBusy);
-  const compactReading = view === "composer" && (!!currentCompactTurn || !!state.approval || !!state.input);
+  const isVisibleAssistantTurn = (message: Message) => message.role !== "assistant"
+    || Boolean(message.text || message.reasoning || message.imageUrl || message.imageLabel
+    || message.stopped || message.task || message.speechBusy
+    || (!message.streaming && message.toolCalls?.length));
+  const visibleCompactMessages = compactMessages.filter(isVisibleAssistantTurn);
+  const visibleConversationMessages = state.messages.filter(isVisibleAssistantTurn);
+  const compactReading = view === "composer" && (!!currentCompactTurn || !!state.approval || !!state.input || !!state.toolCalls?.length);
   const readingOpen = view === "conversation" || compactReading;
   const showRunStatus = ["submitting", "waiting", "tool", "stopping"].includes(state.phase);
   const [toast, setToast] = useState("");
@@ -483,7 +489,7 @@ export function App({ driver }: { driver: ChatDriver }) {
                       <div className="peek-copy">
                         <strong>
                           {state.roleName || "Mash"}
-                          <span>Here with you</span>
+                          <span>陪在身边</span>
                         </strong>
                         <small>
                           {compactReading
@@ -554,7 +560,7 @@ export function App({ driver }: { driver: ChatDriver }) {
                   )}
                   {readingOpen && (
                     <div className={`conversation-body ${compactReading ? "compact-conversation" : ""}`} inert={!!panel || modelMenuOpen && view === "conversation"}>
-                      {compactReading && <div className="compact-reading-heading"><span>本轮对话</span><button type="button" onClick={() => present("conversation")}>展开阅读<ChevronUp size={12} /></button></div>}
+                      {compactReading && <div className="compact-reading-heading"><span>最新回复</span><button type="button" onClick={() => present("conversation")}>展开阅读<ChevronUp size={12} /></button></div>}
                       <div
                         id="message-scroll"
                         className="message-scroll"
@@ -590,7 +596,7 @@ export function App({ driver }: { driver: ChatDriver }) {
                           aria-label="对话消息"
                           aria-live="off"
                         >
-                          {(compactReading ? visibleCompactMessages : state.messages).map((message) => (
+                          {(compactReading ? visibleCompactMessages : visibleConversationMessages).map((message) => (
                             <MessageItem
                               key={message.id}
                               message={message}
@@ -613,6 +619,9 @@ export function App({ driver }: { driver: ChatDriver }) {
                             />
                           ))}
                           {compactReading && !state.error && !isRunning(state.phase) && !compactMessages.length && <RunStatus phase="submitting" status="正在发送这句话" />}
+                          {state.toolCalls && state.toolCalls.length > 0 && (
+                            <ChatToolCalls calls={state.toolCalls} />
+                          )}
                           {compactReading ? (
                             showRunStatus && <RunStatus phase={state.phase} status={state.status} detail={state.detail} />
                           ) : <AnimatePresence>
@@ -768,7 +777,8 @@ export function App({ driver }: { driver: ChatDriver }) {
                     {modelMenuOpen && view === "composer" && <ModelMenu
                       id="chat-model-menu" models={state.models} triggerRef={modelTrigger}
                       canManage={!native || state.availableActions?.openModelSettings === true}
-                      status={native ? state.providerStatus : undefined}
+                      loading={native ? state.modelsLoading : undefined}
+                      status={native ? state.modelsStatus || state.providerStatus : undefined}
                       onSelect={id => act("model", { id })} onClose={closeModelMenu}
                       onManage={() => void act("openModelSettings")}
                     />}
@@ -943,13 +953,13 @@ export function App({ driver }: { driver: ChatDriver }) {
                         <div className="composer-tools tools-right">
                           <IconButton
                             label="打开待办面板"
-                            onClick={() => openPanel("tasks")}
+                            onClick={() => native && state.availableActions?.openWorkspaceOverview === true ? void act("openWorkspaceOverview") : openPanel("tasks")}
                           >
                             <ListTodo size={16} />
                           </IconButton>
                           <IconButton
                             label="打开专注面板"
-                            onClick={() => openPanel("focus")}
+                            onClick={() => native && state.availableActions?.openFocus === true ? void act("openFocus") : openPanel("focus")}
                           >
                             <Timer size={16} />
                           </IconButton>
@@ -1004,7 +1014,7 @@ export function App({ driver }: { driver: ChatDriver }) {
                   </footer>
                   <AnimatePresence>
                     {modelMenuOpen && view === "conversation" && <Sheet key="model-picker" title="选择对话模型" onClose={() => closeModelMenu(true)}>
-                      <div className="choice-list">
+                      <div className="choice-list" aria-busy={state.modelsLoading ? true : undefined}>
                         {state.models.map(model => <button key={model.id} className="choice-option"
                           aria-pressed={!!model.selected} disabled={!!busyAction || model.disabled}
                           onClick={() => { void act("model", { id: model.id }).then(ok => { if (ok) closeModelMenu(true); }); }}>
@@ -1014,7 +1024,20 @@ export function App({ driver }: { driver: ChatDriver }) {
                       </div>
                       <button className="text-button" disabled={state.availableActions?.openModelSettings !== true}
                         onClick={() => { closeModelMenu(false); void act("openModelSettings"); }}>管理模型与连接</button>
-                      {state.providerStatus && <p className="panel-note">{state.providerStatus}</p>}
+                      {(state.modelsLoading || state.modelsStatus || state.providerStatus) && (
+                        <p
+                          className={`panel-note model-picker-status ${state.modelsLoading ? "is-loading" : ""}`}
+                          role={state.modelsLoading ? "status" : undefined}
+                        >
+                          {state.modelsLoading && (
+                            <LoaderCircle size={12} className="model-menu-spinner tool-call-spin" aria-hidden="true" />
+                          )}
+                          <span>
+                            {state.modelsStatus ||
+                              (state.modelsLoading ? "正在刷新模型列表…" : state.providerStatus)}
+                          </span>
+                        </p>
+                      )}
                     </Sheet>}
                     <UtilityPanels
                       key={panel}

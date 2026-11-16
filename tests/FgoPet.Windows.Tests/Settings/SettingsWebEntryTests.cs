@@ -33,10 +33,9 @@ public sealed class SettingsWebEntryTests
                     + JsonSerializer.Serialize(id)
                     + " && document.getElementById('page-content').children.length > 0 && !document.getElementById('root-status').textContent") == "true");
             await PageReady("RolePackages");
-            Assert.Equal("[\"Companion\",\"Services\",\"她与你\",\"App\"]",
-                await web.CoreWebView2.ExecuteScriptAsync(
-                    "Array.from(document.querySelectorAll('#settings-navigation .section-name')).map(node => node.textContent)"));
-            foreach (var id in new[] { "UserProfile", "Personalization", "ModelConnection", "Speech",
+            await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync(
+                "document.querySelectorAll('#settings-navigation [data-settings-section]').length === 5") == "true");
+            foreach (var id in new[] { "Personalization", "ModelConnection", "Speech",
                          "Qq", "WebAccess", "ConversationMemory", "Understanding", "Privacy", "Theme", "RolePackages" })
             {
                 vm.Navigate(id);
@@ -55,38 +54,41 @@ public sealed class SettingsWebEntryTests
                         Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, file);
                 }
             }
-            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.navigation-page[data-page-id=ModelConnection]').click()");
+            await SettingsSearch.Open(web, "对话模型", "ModelConnection");
             await PageReady("ModelConnection");
-            Assert.Equal("Services", JsonSerializer.Deserialize<string>(
+            Assert.Equal("对话", JsonSerializer.Deserialize<string>(
                 await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('#settings-parent').textContent")));
             Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync(
-                "document.querySelector('.navigation-page[data-page-id=AgentConnection]').disabled"));
+                "document.querySelector('[data-settings-page=AgentConnection]') === null"));
             Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync(
-                "document.querySelector('.navigation-page[data-page-id=ActionPermissions]') === null"));
+                "document.querySelector('[data-settings-page=ActionPermissions]') === null"));
             Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync(
                 "document.querySelector('#settings-back').hidden && !document.querySelector('.overview-rows')"));
             Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync(
-                "document.querySelector('[data-section=knowledge] .navigation-page[data-page-id=ConversationMemory]') !== null && document.querySelector('[data-relationship-page=Understanding]') !== null"));
+                "document.querySelector('[data-settings-section=knowledge]') !== null && document.querySelector('[data-relationship-item=topic-materials]') !== null"));
             vm.Select(SettingsSection.UserProfile);
             window.NavigateToSelectedPage();
-            await PageReady("UserProfile");
+            await PageReady("ModelConnection");
+            await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync(
+                "document.querySelector('#daily-name')?.dataset.expanded === 'true' && document.getElementById('profile-display-name')?.disabled === false") == "true");
+            Assert.Equal("ModelConnection", vm.SelectedPageId);
             await web.CoreWebView2.ExecuteScriptAsync(
                 "var nameInput=document.getElementById('profile-display-name');nameInput.value='未保存的查验草稿';nameInput.dispatchEvent(new Event('input',{bubbles:true}))");
             window.Close();
             Assert.False(window.IsVisible);
             Assert.Equal(WebSurfaceState.Ready, host.State);
             window.Show();
-            await PageReady("UserProfile");
-            Assert.Equal("未保存的查验草稿", JsonSerializer.Deserialize<string>(
-                await web.CoreWebView2.ExecuteScriptAsync("document.getElementById('profile-display-name').value")));
-            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.navigation-page[data-page-id=Theme]').click()");
+            await PageReady("ModelConnection");
+            await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync(
+                "document.querySelector('#daily-name')?.dataset.expanded === 'true' && document.getElementById('profile-display-name')?.value === '未保存的查验草稿'") == "true");
+            await SettingsSearch.Open(web, "界面主题", "Theme");
             await PageReady("Theme");
             Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync(
-                "document.querySelector('.navigation-page[data-page-id=UserProfile] .navigation-draft') !== null"));
-            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.navigation-page[data-page-id=UserProfile]').click()");
-            await PageReady("UserProfile");
+                "document.querySelector('[data-settings-section=dialogue] [aria-label=\"有未保存草稿\"]') !== null"));
+            await SettingsSearch.Open(web, "你的称呼", "daily-name");
+            await PageReady("ModelConnection");
             await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync(
-                "document.getElementById('profile-display-name').value === '未保存的查验草稿'") == "true");
+                "document.querySelector('#daily-name')?.dataset.expanded === 'true' && document.getElementById('profile-display-name')?.value === '未保存的查验草稿'") == "true");
             window.Close();
             vm.Select(SettingsSection.Theme);
             window.NavigateToSelectedPage();

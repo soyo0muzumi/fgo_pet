@@ -301,7 +301,11 @@ public sealed partial class ConversationOrchestrator
         var result = await _nativeRuntime!.StartAsync(new(identity,
             new RunBudget(maxModelRequests: 32, maxToolCalls: 64, reserveFinalResponse: true),
             [new(ModelMessageRole.User, user.Text, [])], query),
-            CreateModel, CheckCurrent, Deliver, token);
+            CreateModel, CheckCurrent, Deliver, token,
+            calls => Publish(new(ConversationUpdateType.ToolCalls, scope.ConversationId, ServantId: scope.RoleId)
+            {
+                ToolCalls = calls,
+            }));
         if (result.Status is ConversationSendStatus.Failed or ConversationSendStatus.Cancelled)
         {
             Publish(new(ConversationUpdateType.RequestStage, scope.ConversationId, ServantId: scope.RoleId,
@@ -310,6 +314,27 @@ public sealed partial class ConversationOrchestrator
                 scope.ConversationId, ServantId: scope.RoleId, SafeError: result.SafeError));
         }
         return result;
+    }
+
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<ConversationToolCallSummary>>> LoadHistoricalToolCallsAsync(
+        ToolScope scope, IReadOnlyList<string> rootUserMessageIds, CancellationToken token)
+    {
+        if (_agentRuns is null || rootUserMessageIds.Count == 0)
+            return new Dictionary<string, IReadOnlyList<ConversationToolCallSummary>>(StringComparer.Ordinal);
+        var runs = await _agentRuns.LoadConversationRunsAsync(scope, rootUserMessageIds, token);
+        if (runs.Count == 0)
+            return new Dictionary<string, IReadOnlyList<ConversationToolCallSummary>>(StringComparer.Ordinal);
+        return runs.Where(run => run.Snapshot.IsTerminal)
+            .GroupBy(run => run.Snapshot.Identity.RunId, StringComparer.Ordinal)
+            .Select(group => group.OrderByDescending(run => run.Snapshot.Revision).First())
+            .OrderBy(run => run.Snapshot.StartedAt).ThenBy(run => run.Snapshot.Identity.RunId, StringComparer.Ordinal)
+            .GroupBy(run => run.Snapshot.Identity.RootUserMessageId, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<ConversationToolCallSummary>)group
+                    .SelectMany(run => ConversationToolCallSanitizer.ProjectCheckpoint(run))
+                    .ToArray(),
+                StringComparer.Ordinal);
     }
 
     private static StepEnvironment ReplacePreparedProjection(StepEnvironment step,

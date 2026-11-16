@@ -528,6 +528,140 @@ public sealed class ModelConnectionViewModelTests
         Assert.Null(settings.Saved);
     }
 
+    [Fact]
+    public async Task Multi_profile_drafts_preserve_edits_across_profile_switches_and_isolate_credentials()
+    {
+        var settings = new FakeSettings();
+        var credentials = new FakeCredentials();
+        var viewModel = CreateViewModel(settings, credentials);
+
+        var geminiProfileId = viewModel.CreateProfileFromPreset("gemini", "Gemini Work");
+        Assert.Equal(geminiProfileId, viewModel.SelectedProfileId);
+        Assert.Equal("Gemini Work", viewModel.ProfileDisplayName);
+        Assert.Equal("https://generativelanguage.googleapis.com/v1beta/openai", viewModel.BaseUrl);
+        viewModel.UpsertDraftModel("gemini-2.5-pro", "Gemini 2.5 Pro", contextWindowOverride: 65536, maxOutputTokens: 8192);
+        viewModel.SetApiKey("gemini-secret");
+        await viewModel.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("gemini-secret", credentials.Values[$"fgo-pet/provider/{geminiProfileId}"]);
+
+        var ollamaProfileId = viewModel.CreateProfileFromPreset("ollama", "Local Ollama");
+        Assert.True(viewModel.IsKeyOptional);
+        viewModel.UpsertDraftModel("qwen2.5:14b", "Qwen 2.5 14B", maxOutputTokens: 4096);
+        // Save local loopback preset without any API key
+        await viewModel.SaveCommand.ExecuteAsync(null);
+        Assert.Empty(viewModel.ErrorText);
+        Assert.Equal(ollamaProfileId, settings.Saved!.ModelConnection!.ProfileId);
+        Assert.Equal("qwen2.5:14b", settings.Saved.ModelConnection.ModelId);
+        Assert.False(credentials.Values.ContainsKey($"fgo-pet/provider/{ollamaProfileId}"));
+
+        // Edit unsaved draft on Local Ollama, switch to Gemini Work, then switch back
+        viewModel.BaseUrl = "http://127.0.0.1:11434/v1";
+        viewModel.UpsertDraftModel("llama3.3:70b", "Llama 3.3 70B");
+        Assert.True(viewModel.SelectProfile(geminiProfileId));
+        Assert.Equal("https://generativelanguage.googleapis.com/v1beta/openai", viewModel.BaseUrl);
+        Assert.Contains(viewModel.SavedModels, m => m.ModelId == "gemini-2.5-pro");
+
+        Assert.True(viewModel.SelectProfile(ollamaProfileId));
+        Assert.Equal("http://127.0.0.1:11434/v1", viewModel.BaseUrl);
+        Assert.Contains(viewModel.SavedModels, m => m.ModelId == "llama3.3:70b");
+    }
+
+    [Fact]
+    public async Task Local_preset_requires_api_key_once_base_url_leaves_loopback()
+    {
+        var settings = new FakeSettings { Current = DialogueSettings.Defaults with { ModelConnection = null } };
+        var credentials = new FakeCredentials();
+        var viewModel = CreateViewModel(settings, credentials);
+
+        viewModel.CreateProfileFromPreset("ollama", "Remote Ollama");
+        Assert.True(viewModel.IsKeyOptional);
+        viewModel.BaseUrl = "https://ollama.example.com/v1";
+        Assert.False(viewModel.IsKeyOptional);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+        Assert.Contains("请先输入 API Key", viewModel.ErrorText);
+        Assert.Null(settings.Saved);
+    }
+
+    [Fact]
+    public async Task Delete_profile_removes_credential_and_falls_back_to_remaining_saved_profile()
+    {
+        var settings = new FakeSettings();
+        var credentials = new FakeCredentials();
+        var viewModel = CreateViewModel(settings, credentials);
+
+        viewModel.SetApiKey("openai-key");
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        var customId = viewModel.CreateProfileFromPreset("siliconflow", "SiliconFlow");
+        viewModel.SetApiKey("sf-key");
+        await viewModel.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(customId, settings.Saved!.ModelConnection!.ProfileId);
+        Assert.True(credentials.Values.ContainsKey($"fgo-pet/provider/{customId}"));
+
+        var deleted = await viewModel.DeleteProfileAsync(customId);
+        Assert.True(deleted);
+        Assert.False(credentials.Values.ContainsKey($"fgo-pet/provider/{customId}"));
+        Assert.Equal("openai", settings.Saved.ModelConnection!.ProfileId);
+        Assert.Equal("openai", viewModel.SelectedProfileId);
+    }
+
+    [Fact]
+    public void Custom_headers_can_be_upserted_removed_and_sanitized()
+    {
+        var settings = new FakeSettings();
+        var credentials = new FakeCredentials();
+        var model = CreateViewModel(settings, credentials);
+
+        model.UpsertDraftCustomHeader("HTTP-Referer", "https://fgo.pet");
+        model.UpsertDraftCustomHeader("X-Title", "FGO Pet");
+        Assert.Equal(2, model.CustomHeaders.Count);
+        Assert.Equal("https://fgo.pet", model.CustomHeaders["HTTP-Referer"]);
+        Assert.Equal("FGO Pet", model.CustomHeaders["X-Title"]);
+
+        Assert.Throws<ArgumentException>(() => model.UpsertDraftCustomHeader("", "val"));
+        Assert.Throws<ArgumentException>(() => model.UpsertDraftCustomHeader("Authorization", "Bearer fake"));
+
+        Assert.True(model.RemoveDraftCustomHeader("X-Title"));
+        Assert.False(model.CustomHeaders.ContainsKey("X-Title"));
+        Assert.Single(model.CustomHeaders);
+    }
+
+    [Fact]
+    public async Task Custom_headers_survive_save_and_reload()
+    {
+        var settings = new FakeSettings();
+        var credentials = new FakeCredentials();
+        credentials.Values["fgo-pet/provider/openai"] = "synthetic-key";
+        var model = CreateViewModel(settings, credentials);
+        await model.InitializeAsync();
+
+        model.UpsertDraftCustomHeader("CF-Access-Client-Id", "client-id-123");
+        await model.SaveCommand.ExecuteAsync(null);
+
+        Assert.NotNull(settings.Saved?.ModelConnection?.CustomHeaders);
+        Assert.Equal("client-id-123", settings.Saved!.ModelConnection!.CustomHeaders["CF-Access-Client-Id"]);
+
+        var profile = settings.Saved.ModelLibrary.FindProfile("openai");
+        Assert.NotNull(profile?.CustomHeaders);
+        Assert.Equal("client-id-123", profile!.CustomHeaders["CF-Access-Client-Id"]);
+    }
+
+    [Fact]
+    public void ApplyPresetToCurrentDraft_configures_preset_defaults_and_headers()
+    {
+        var settings = new FakeSettings();
+        var credentials = new FakeCredentials();
+        var model = CreateViewModel(settings, credentials);
+
+        model.ApplyPresetToCurrentDraft("openrouter");
+        Assert.Equal("openrouter", model.SelectedPresetId);
+        Assert.Equal("custom-openai-compatible", model.SelectedProviderId);
+        Assert.Equal("https://openrouter.ai/api/v1", model.BaseUrl);
+        Assert.Contains("HTTP-Referer", model.CustomHeaders.Keys);
+        Assert.Contains("X-Title", model.CustomHeaders.Keys);
+    }
+
     private static ModelConnectionViewModel CreateViewModel(FakeSettings settings, FakeCredentials credentials,
         HttpMessageHandler? handler = null, TimeProvider? clock = null)
     {

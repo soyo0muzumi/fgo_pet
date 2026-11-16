@@ -30,8 +30,8 @@ public sealed class MarginMemoryDataWebTests
                 await Wait(() => Task.FromResult(host.State == WebSurfaceState.Ready));
                 var web = Assert.Single(host.Children.OfType<WebView2>());
                 await Ready(web, prefix);
-                Assert.Equal(prefix == "cm" ? "删除所有用户数据" : "Delete all user data", await Text(web, "document.querySelector('[data-delete-all]').textContent"));
-                Assert.Equal("7px", await Text(web, "getComputedStyle(document.querySelector('[data-delete-all]')).borderRadius"));
+                Assert.Equal("删除所有用户数据", await Text(web, "document.querySelector('[data-delete-all]').textContent"));
+                Assert.Equal(prefix == "cm" ? "7px" : "999px", await Text(web, "getComputedStyle(document.querySelector('[data-delete-all]')).borderRadius"));
                 Assert.Equal("false", await Script(web, $"document.querySelector('.{prefix}-maintenance').open"));
                 await Capture(web, prefix + "-normal");
                 if (prefix == "cm")
@@ -90,7 +90,7 @@ public sealed class MarginMemoryDataWebTests
                 await Wait(() => Task.FromResult(owner.Calls.Contains(owner.CommandPrefix + ".deleteAll")));
                 await Ready(web, prefix);
                 Assert.Equal("true", await Script(web,
-                    "document.querySelector('#settings-back').hidden && document.querySelector('.navigation-page[aria-current=page]') !== null"));
+                    "document.querySelector('#settings-back').hidden && document.querySelector('#settings-navigation [data-settings-section][aria-current=page]') !== null"));
                 Assert.Equal(pageId == "Privacy" ? "app" : "knowledge", await Text(web,
                     "document.body.dataset.settingsSection"));
             }
@@ -115,7 +115,7 @@ public sealed class MarginMemoryDataWebTests
                 await Wait(() => Task.FromResult(host.State == WebSurfaceState.Ready));
                 var web = Assert.Single(host.Children.OfType<WebView2>());
                 await Wait(async () => await Text(web, $"document.querySelector('.{prefix}-page')?.dataset.state ?? ''") == "error");
-                Assert.Equal(prefix == "cm" ? "此页面暂时不可用。" : "This page is temporarily unavailable.", await Text(web, "document.querySelector('[data-error]').textContent"));
+                Assert.Equal("此页面暂时不可用。", await Text(web, "document.querySelector('[data-error]').textContent"));
                 Assert.Equal("false", await Script(web, "document.body.innerText.includes('SYNTHETIC_PRIVATE_ERROR')"));
                 await Capture(web, prefix + "-read-error");
             }

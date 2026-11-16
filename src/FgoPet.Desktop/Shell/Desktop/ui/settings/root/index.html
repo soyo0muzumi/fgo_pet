@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Settings</title>
+  <title>FGO Pet 设置</title>
   <link rel="stylesheet" href="margin.css">
   <link rel="stylesheet" href="settings-components.css">
   <link rel="stylesheet" href="root.css">
+  <link rel="stylesheet" href="react/settings.css">
   <script defer src="margin-select.js"></script>
   <script defer src="root-i18n.js"></script>
   <script type="module" src="root.js"></script>
@@ -15,15 +16,14 @@
 <body>
   <div class="settings-layout">
     <aside class="settings-sidebar" aria-label="Settings navigation" data-i18n-aria-label="settings.navigation">
-      <div class="sidebar-brand"><span aria-hidden="true">m·</span><div class="sidebar-heading" data-i18n="settings.title">Settings</div></div>
-      <nav id="settings-navigation" class="settings-navigation" aria-label="Settings groups" data-i18n-aria-label="settings.groups">
+      <div class="sidebar-brand"><div class="sidebar-heading">FGO Pet 设置</div></div>
+      <section id="settings-navigation" class="settings-navigation" aria-label="Settings groups" data-i18n-aria-label="settings.groups">
         <p class="navigation-loading" role="status">Loading settings…</p>
-      </nav>
-      <label class="settings-mobile-navigation"><span class="settings-visually-hidden" data-i18n="settings.page">Settings page</span><select id="settings-mobile-page" data-margin-select="true" aria-label="Settings page" data-i18n-aria-label="settings.page"></select></label>
+      </section>
     </aside>
 
     <main class="settings-main">
-      <div class="settings-location"><span data-i18n="settings.title">Settings</span><span aria-hidden="true">/</span><span id="settings-parent"></span></div>
+      <div class="settings-location"><span>设置</span><span aria-hidden="true">/</span><span id="settings-parent"></span></div>
       <div class="settings-scroll" id="settings-scroll">
       <header class="page-heading">
         <button id="settings-back" class="crumb" type="button" hidden><span class="back-chevron" aria-hidden="true">‹</span><span data-i18n="settings.back">Back</span></button>
@@ -33,10 +33,13 @@
       <nav id="relationship-tabs" class="relationship-pivot" role="tablist" aria-label="关系与成长" hidden>
         <button type="button" role="tab" data-relationship-page="ConversationMemory">她记得的</button>
         <button type="button" role="tab" data-relationship-page="Understanding">她的想法</button>
-        <span data-relationship-hint>记忆可以纠正，想法可以改变</span>
+        <button type="button" role="tab" data-relationship-page="Understanding" data-relationship-item="topic-materials">话题与素材</button>
       </nav>
       <p id="root-status" class="root-status" role="status" aria-live="polite"></p>
       <section id="page-content" class="page-content" aria-label="Settings page" data-i18n-aria-label="settings.page"></section>
+      <h2 id="shortcuts-heading" class="shortcuts-heading" hidden></h2>
+      <section id="settings-shortcuts" aria-label="同类设置" hidden></section>
+      <section id="settings-inline" class="settings-inline" aria-label="行内设置" hidden></section>
       </div>
     </main>
   </div>

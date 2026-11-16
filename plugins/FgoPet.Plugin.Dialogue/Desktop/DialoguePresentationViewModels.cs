@@ -31,16 +31,17 @@ public sealed class DialogueModelConnectionSource : IConfiguredModelAuthority, I
         _connection.ConnectionSaved += OnSaved;
     }
     public event EventHandler? Changed;
-    public IReadOnlyList<DialogueModelChoice> AvailableModels => _connection.ConfiguredModels.Models;
+    public IReadOnlyList<DialogueModelChoice> AvailableModels => _connection.GetActiveProfileChoices();
     public bool IsRefreshing => _connection.ConfiguredModels.IsRefreshing;
     public string Status => _connection.ConfiguredModels.Status;
-    public string? SelectedModelId => _connection.ConfiguredModels.SelectedModelId;
+    public string? SelectedModelId => _connection.ActiveModelId ?? _connection.ConfiguredModels.SelectedModelId;
     public Task RefreshAsync(CancellationToken token = default) => _connection.ConfiguredModels.RefreshAsync(token);
     public bool IsAvailable(string modelId) => AvailableModels.Any(model => model.Id == modelId);
     private void OnCatalogChanged(object? sender, EventArgs e) => Changed?.Invoke(this, EventArgs.Empty);
     private void OnSaved(FgoPet.Core.Settings.ModelConnectionSettings connection)
     {
         _connection.ConfiguredModels.Invalidate();
+        Changed?.Invoke(this, EventArgs.Empty);
         _ = RefreshAsync();
     }
     public void Dispose()

@@ -57,6 +57,14 @@ public sealed class WebAccessWebTests
                 await Script(web, "document.querySelector('[data-search-test]').click()");
                 await Wait(() => Task.FromResult(checks == 1));
                 await Ready(web);
+                Assert.Equal("true", await Script(web,
+                    "!document.querySelector('[data-search-provider]') && document.querySelector('[data-search-recipient]').textContent.includes('Exa')"));
+                if (Environment.GetEnvironmentVariable("FGO_PET_ACCEPTANCE_ARTIFACTS") is { Length: > 0 } searchArtifacts)
+                {
+                    Directory.CreateDirectory(searchArtifacts);
+                    using var capture = File.Create(Path.Combine(searchArtifacts, "WebAccess-automatic-fallback.png"));
+                    await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, capture);
+                }
                 await Script(web, "document.querySelector('[data-search-toggle]').click()");
                 await Wait(() => Task.FromResult(WebSearchSettings.Load(searchPath) is null));
                 await Ready(web);
@@ -88,8 +96,7 @@ public sealed class WebAccessWebTests
     private static Task<string> Script(WebView2 web, string script) => web.CoreWebView2.ExecuteScriptAsync(script);
     private static Task Ready(WebView2 web) => Wait(async () => await Script(web,
         "!!document.querySelector('.web-access-page') && document.querySelector('.web-access-page').getAttribute('aria-busy')==='false' && !document.querySelector('[data-search-toggle]').disabled") == "true");
-    private static Task Navigate(WebView2 web, string id) => Script(web,
-        $"(()=>{{const select=document.getElementById('settings-mobile-page'); select.value={JsonSerializer.Serialize(id)}; select.dispatchEvent(new Event('change',{{bubbles:true}}));}})()");
+    private static Task Navigate(WebView2 web, string id) => SettingsSearch.Open(web, id);
     private static async Task Wait(Func<Task<bool>> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(15);

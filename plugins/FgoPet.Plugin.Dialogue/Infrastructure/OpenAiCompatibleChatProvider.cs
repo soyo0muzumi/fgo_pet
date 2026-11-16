@@ -19,6 +19,8 @@ public sealed class OpenAiCompatibleChatProvider : IChatProvider, IChatImageInpu
     private readonly IChatDispatchGate? _dispatchGate;
     private readonly ModelRouteKey _route;
     private readonly IChatImageResolver? _images;
+    private readonly bool _allowAnonymousLoopback;
+    private readonly IReadOnlyDictionary<string, string>? _customHeaders;
 
     public OpenAiCompatibleChatProvider(
         string providerId,
@@ -28,7 +30,10 @@ public sealed class OpenAiCompatibleChatProvider : IChatProvider, IChatImageInpu
         HttpClient httpClient,
         IChatDispatchGate? dispatchGate = null,
         ModelRouteKey? route = null,
-        IChatImageResolver? images = null)
+        IChatImageResolver? images = null,
+        string? profileId = null,
+        bool allowAnonymousLoopback = false,
+        IReadOnlyDictionary<string, string>? customHeaders = null)
     {
         if (baseUri is null || !baseUri.IsAbsoluteUri || baseUri.Scheme is not ("https" or "http"))
         {
@@ -41,20 +46,29 @@ public sealed class OpenAiCompatibleChatProvider : IChatProvider, IChatImageInpu
         }
 
         ProviderId = string.IsNullOrWhiteSpace(providerId) ? throw new ArgumentException("Provider ID is required.", nameof(providerId)) : providerId.Trim();
+        ProfileId = string.IsNullOrWhiteSpace(profileId) ? ProviderId : profileId.Trim();
         ModelId = string.IsNullOrWhiteSpace(modelId) ? throw new ArgumentException("Model ID is required.", nameof(modelId)) : modelId.Trim();
         _baseUri = new Uri(baseUri.ToString().TrimEnd('/') + "/", UriKind.Absolute);
         _credentialReader = credentialReader ?? throw new ArgumentNullException(nameof(credentialReader));
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _dispatchGate = dispatchGate;
-        var physicalRoute=ModelRouteKey.From(new ModelConnectionSettings(ProviderId,_baseUri.AbsoluteUri,ModelId));
-        if(route is not null&&(route.ProviderId!=physicalRoute.ProviderId||route.ModelId!=physicalRoute.ModelId||route.EndpointKey!=physicalRoute.EndpointKey))
-            throw new ArgumentException("MODEL_DISPATCH_ROUTE_MISMATCH",nameof(route));
-        _route=route??physicalRoute;
+        _customHeaders = customHeaders;
+        var physicalRoute = ModelRouteKey.From(new ModelConnectionSettings(ProviderId, _baseUri.AbsoluteUri, ModelId)
+        {
+            ProfileId = ProfileId,
+            CustomHeaders = customHeaders
+        });
+        if (route is not null && (route.ProviderId != physicalRoute.ProviderId || route.ModelId != physicalRoute.ModelId || route.EndpointKey != physicalRoute.EndpointKey))
+            throw new ArgumentException("MODEL_DISPATCH_ROUTE_MISMATCH", nameof(route));
+        _route = route ?? physicalRoute;
         _images = images;
-        CredentialTarget = $"fgo-pet/provider/{ProviderId}";
+        _allowAnonymousLoopback = allowAnonymousLoopback && _baseUri.IsLoopback;
+        CredentialTarget = $"fgo-pet/provider/{ProfileId}";
     }
 
     public string ProviderId { get; }
+
+    public string ProfileId { get; }
 
     public string ModelId { get; }
 
@@ -409,13 +423,26 @@ public sealed class OpenAiCompatibleChatProvider : IChatProvider, IChatImageInpu
         CancellationToken cancellationToken)
     {
         var secret = await _credentialReader.ReadAsync(CredentialTarget, cancellationToken);
-        if (string.IsNullOrWhiteSpace(secret))
+        if (string.IsNullOrWhiteSpace(secret) && !_allowAnonymousLoopback)
         {
             throw new ProviderRequestException(ProviderFailureCategory.Configuration, "尚未配置模型 API Key。");
         }
 
         var request = new HttpRequestMessage(method, new Uri(_baseUri, relativePath));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+        if (!string.IsNullOrWhiteSpace(secret))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+        }
+        if (_customHeaders is { Count: > 0 })
+        {
+            foreach (var (headerName, headerVal) in _customHeaders)
+            {
+                if (!string.IsNullOrWhiteSpace(headerName) && headerVal is not null)
+                {
+                    request.Headers.TryAddWithoutValidation(headerName, headerVal);
+                }
+            }
+        }
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         return request;
     }

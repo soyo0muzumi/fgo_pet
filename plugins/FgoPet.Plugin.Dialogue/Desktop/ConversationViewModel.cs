@@ -47,6 +47,9 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
     [ObservableProperty]
     private bool _filterHistoryByProject = true;
     partial void OnFilterHistoryByProjectChanged(bool value) => LoadHistory();
+
+    [ObservableProperty]
+    private IReadOnlyList<ConversationToolCallSummary> _activeToolCalls = [];
     private bool _acceptRequestUpdates;
     private string? _activeRequestId;
     private string _activeConversationId = string.Empty;
@@ -226,15 +229,83 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
     public bool SelectModelForFutureRequests(string modelId)
     {
         if (IsStreaming || HasPendingRun || string.IsNullOrWhiteSpace(modelId)) return false;
-        var current = _settings.Load().ModelConnection;
+        var loaded = _settings.Load();
+        var current = loaded.ModelConnection;
         if (current is null) return false;
         var normalized = modelId.Trim();
         if (_modelAuthority is null || !_modelAuthority.IsAvailable(normalized)) return false;
         if (string.Equals(current.ModelId, normalized, StringComparison.Ordinal)) return true;
-        _settings.Save(_settings.Load() with
+
+        var activeProfile = loaded.ModelLibrary.Active is { } activeRef
+            ? loaded.ModelLibrary.FindProfile(activeRef.ProfileId)
+            : null;
+        ModelConnectionSettings nextConnection;
+        ModelLibrary nextLibrary;
+        if (activeProfile is not null && string.Equals(activeProfile.ProfileId, current.ProfileId, StringComparison.Ordinal))
         {
-            ModelConnection = new ModelConnectionSettings(current.ProviderId, current.BaseUrl, normalized,
-                current.ToolsSupported, current.ContextWindowOverride, current.MaxOutputTokens),
+            if (activeProfile.FindModel(normalized) is { } entry)
+            {
+                if (!entry.Enabled) return false;
+                nextConnection = activeProfile.ToConnection(entry);
+                var updatedProfile = new ModelProfile(
+                    activeProfile.ProfileId,
+                    activeProfile.Kind,
+                    activeProfile.BaseUrl,
+                    activeProfile.Models,
+                    activeProfile.DisplayName,
+                    activeProfile.PresetId,
+                    entry.ModelId);
+                var profiles = loaded.ModelLibrary.Profiles
+                    .Select(p => string.Equals(p.ProfileId, updatedProfile.ProfileId, StringComparison.Ordinal) ? updatedProfile : p)
+                    .ToArray();
+                nextLibrary = new ModelLibrary(profiles, new ActiveModelRef(activeProfile.ProfileId, entry.ModelId));
+            }
+            else
+            {
+                nextConnection = new ModelConnectionSettings(current.ProviderId, current.BaseUrl, normalized,
+                    current.ToolsSupported, current.ContextWindowOverride, current.MaxOutputTokens)
+                {
+                    ProfileId = current.ProfileId,
+                    PresetId = current.PresetId,
+                };
+                var models = activeProfile.Models.ToList();
+                models.Add(new ModelEntry(
+                    normalized,
+                    normalized,
+                    enabled: true,
+                    source: ModelEntrySource.Discovered,
+                    toolsSupported: current.ToolsSupported,
+                    contextWindowOverride: current.ContextWindowOverride,
+                    maxOutputTokens: current.MaxOutputTokens));
+                var updatedProfile = new ModelProfile(
+                    activeProfile.ProfileId,
+                    activeProfile.Kind,
+                    activeProfile.BaseUrl,
+                    models,
+                    activeProfile.DisplayName,
+                    activeProfile.PresetId,
+                    normalized);
+                var profiles = loaded.ModelLibrary.Profiles
+                    .Select(p => string.Equals(p.ProfileId, updatedProfile.ProfileId, StringComparison.Ordinal) ? updatedProfile : p)
+                    .ToArray();
+                nextLibrary = new ModelLibrary(profiles, new ActiveModelRef(updatedProfile.ProfileId, normalized));
+            }
+        }
+        else
+        {
+            nextConnection = new ModelConnectionSettings(current.ProviderId, current.BaseUrl, normalized,
+                current.ToolsSupported, current.ContextWindowOverride, current.MaxOutputTokens)
+            {
+                ProfileId = current.ProfileId,
+                PresetId = current.PresetId,
+            };
+            nextLibrary = ModelLibrary.Reconcile(loaded.ModelLibrary, nextConnection);
+        }
+
+        _settings.Save(loaded with
+        {
+            ModelConnection = nextConnection,
+            ModelLibrary = nextLibrary,
         });
         ModelStatusText = normalized;
         ClearWindowSelection();
@@ -318,6 +389,7 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
         InvalidateSession();
         SessionChanged?.Invoke();
         Turns.Clear();
+        ActiveToolCalls = [];
         StopThinkingTimer();
         _pendingReasoning.Clear();
 
@@ -432,12 +504,14 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
             RememberCurrentDraft();
             InputText = string.Empty;
             InvalidateSession();
+            var generation = _sessionGeneration;
             SessionChanged?.Invoke();
             var messages = _orchestrator.LoadConversation(conversationId, ActiveServantId);
             Turns.Clear();
+            ActiveToolCalls = [];
 
-
-            RestoreProjectContext(_orchestrator.GetConversation(conversationId, ActiveServantId));
+            var loadedConversation = _orchestrator.GetConversation(conversationId, ActiveServantId);
+            RestoreProjectContext(loadedConversation);
             _activeConversationId = conversationId;
             InputText = _conversationDrafts.GetValueOrDefault((ActiveServantId, conversationId), string.Empty);
             foreach (var message in messages.Where(m => m.Role is ChatMessageRole.User or ChatMessageRole.Assistant))
@@ -450,8 +524,15 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
                     continue;
                 }
 
-                Turns.Add(new ConversationTurnViewModel(message.MessageId, message.Role, message.Text) { Sticker = message.Sticker });
+                Turns.Add(new ConversationTurnViewModel(message.MessageId, message.Role, message.Text)
+                {
+                    Sticker = message.Sticker,
+                    IsStopped = message.Role == ChatMessageRole.Assistant
+                        && message.Status is ChatMessageStatus.Failed or ChatMessageStatus.Cancelled
+                        && !string.IsNullOrWhiteSpace(message.Text),
+                });
             }
+            _ = HydrateHistoricalToolCallsAsync(generation, conversationId, ActiveServantId, loadedConversation?.ProjectId, messages);
             ErrorText = string.Empty;
             OnPropertyChanged(nameof(IsConversationEmpty));
             OnPropertyChanged(nameof(IsEmptyStateVisible));
@@ -910,6 +991,7 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
             if (!_disposed && generation == _sessionGeneration && _waitingRunId == runId)
             {
                 ClearInputWait();
+                ActiveToolCalls = [];
                 _activeRequestId = null;
                 _acceptRequestUpdates = false;
                 RequestStatusText = status;
@@ -1054,6 +1136,7 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
         CancelHistoryDeletion();
         SessionChanged?.Invoke();
         Turns.Clear();
+        ActiveToolCalls = [];
         StopThinkingTimer();
         _pendingReasoning.Clear();
 
@@ -1109,6 +1192,7 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
             OnPropertyChanged(nameof(CurrentConversationId));
             RequestStatusText = "正在准备请求…";
             ErrorText = string.Empty;
+            ActiveToolCalls = [];
             Turns.Add(new ConversationTurnViewModel(
                 update.MessageId ?? "user",
                 ChatMessageRole.User,
@@ -1153,6 +1237,23 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
                     activeAssistant.SetReasoningSummary(RequestStatusText);
                 }
                 break;
+            case ConversationUpdateType.ToolCalls:
+                var toolCalls = update.ToolCalls ?? [];
+                var activeToolTurn = Turns.LastOrDefault(item => item.IsStreaming && item.IsAssistant);
+                if (activeToolTurn is not null)
+                {
+                    activeToolTurn.ToolCalls = toolCalls;
+                    if (ActiveToolCalls.Count > 0) ActiveToolCalls = [];
+                }
+                else
+                {
+                    ActiveToolCalls = toolCalls;
+                }
+                if (toolCalls.Any(call => call.Status == ConversationToolCallStatus.Running) && !HasPendingRun)
+                {
+                    RequestStatusText = "正在调用工具…";
+                }
+                break;
             case ConversationUpdateType.AssistantDelta:
                 var turn = Turns.FirstOrDefault(item => item.MessageId == update.MessageId);
                 if (turn is null)
@@ -1174,6 +1275,11 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
                     }
 
                     turn = new ConversationTurnViewModel(update.MessageId ?? "assistant", ChatMessageRole.Assistant, string.Empty, true);
+                    if (ActiveToolCalls.Count > 0)
+                    {
+                        turn.ToolCalls = ActiveToolCalls;
+                        ActiveToolCalls = [];
+                    }
                     if (_pendingReasoning.Length > 0)
                     {
                         turn.AppendReasoning(_pendingReasoning.ToString());
@@ -1214,6 +1320,14 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
                 {
                     completedTurn.IsStreaming = false;
                     completedTurn.Sticker = update.Sticker;
+                    if (update.ToolCalls is { Count: > 0 } finalToolCalls)
+                    {
+                        completedTurn.ToolCalls = finalToolCalls;
+                    }
+                    else if (ActiveToolCalls.Count > 0 && completedTurn.ToolCalls.Count == 0)
+                    {
+                        completedTurn.ToolCalls = ActiveToolCalls;
+                    }
                     if (completedTurn.Text.Length == 0)
                     {
                         completedTurn.IsThinkingActive = false;
@@ -1228,6 +1342,7 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
                         ? update.CreatedItemId
                         : null;
                 }
+                ActiveToolCalls = [];
                 if (completedTurn is not null && update.Expression is { } expression) ExpressionRequested?.Invoke(expression);
                 RequestStatusText = string.Empty;
                 StopThinkingTimer();
@@ -1242,6 +1357,7 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
                 break;
             case ConversationUpdateType.Cancelled:
                 RemoveStreamingTurns();
+                ActiveToolCalls = [];
                 StopThinkingTimer();
                 _pendingReasoning.Clear();
                 ErrorText = "已取消。";
@@ -1308,10 +1424,91 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
 
     private void PreserveFailedStreamingTurns()
     {
+        ConversationTurnViewModel? lastPreserved = null;
         foreach (var turn in Turns.Where(turn => turn.IsStreaming).ToArray())
         {
             turn.IsStreaming = false;
             turn.IsThinkingActive = false;
+            turn.IsStopped = !string.IsNullOrWhiteSpace(turn.Text);
+            lastPreserved = turn;
+        }
+        if (lastPreserved is not null && ActiveToolCalls.Count > 0 && lastPreserved.ToolCalls.Count == 0)
+        {
+            lastPreserved.ToolCalls = ActiveToolCalls;
+            ActiveToolCalls = [];
+        }
+    }
+
+    private async Task HydrateHistoricalToolCallsAsync(long generation, string conversationId, string servantId,
+        string? projectId, IReadOnlyList<ChatMessage> messages)
+    {
+        try
+        {
+            var rootUserIds = messages.Where(m => m.Role == ChatMessageRole.User).Select(m => m.MessageId).ToArray();
+            if (rootUserIds.Length == 0) return;
+            var byRootUser = await _orchestrator.LoadHistoricalToolCallsAsync(
+                new(conversationId, servantId, projectId), rootUserIds, CancellationToken.None);
+            if (_disposed || generation != _sessionGeneration || ActiveServantId != servantId
+                || _activeConversationId != conversationId || byRootUser.Count == 0)
+            {
+                return;
+            }
+
+            var byAssistantId = new Dictionary<string, IReadOnlyList<ConversationToolCallSummary>>(StringComparer.Ordinal);
+            IReadOnlyList<ConversationToolCallSummary>? pending = null;
+            foreach (var message in messages.Where(m => m.Role is ChatMessageRole.User or ChatMessageRole.Assistant))
+            {
+                if (message.Role == ChatMessageRole.User)
+                {
+                    pending = byRootUser.TryGetValue(message.MessageId, out var found) && found.Count > 0 ? found : null;
+                    continue;
+                }
+
+                if (message.Status == ChatMessageStatus.Completed
+                    && (string.Equals(message.Text, ToolProposalHistoryPlaceholder, StringComparison.Ordinal)
+                        || string.Equals(message.Text, "[工具调用]", StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                if (pending is not null)
+                {
+                    byAssistantId[message.MessageId] = pending;
+                    pending = null;
+                }
+            }
+
+            if (byAssistantId.Count == 0) return;
+
+            void Apply()
+            {
+                if (_disposed || generation != _sessionGeneration || ActiveServantId != servantId
+                    || _activeConversationId != conversationId)
+                {
+                    return;
+                }
+                foreach (var turn in Turns)
+                {
+                    if (turn.IsAssistant && turn.ToolCalls.Count == 0
+                        && byAssistantId.TryGetValue(turn.MessageId, out var calls))
+                    {
+                        turn.ToolCalls = calls;
+                    }
+                }
+            }
+
+            if (_dispatcher is not null && !_dispatcher.CheckAccess())
+            {
+                _ = _dispatcher.BeginInvoke(Apply);
+            }
+            else
+            {
+                Apply();
+            }
+        }
+        catch (Exception)
+        {
+            // Historical tool call projection is secondary display metadata.
         }
     }
 

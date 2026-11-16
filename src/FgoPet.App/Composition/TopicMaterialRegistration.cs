@@ -21,7 +21,8 @@ internal sealed record MaterialResearchGrant(bool Enabled = false, string? RoleI
     ModelRouteKey? ApprovedRoute = null, string SearchProvider = "duckduckgo", int DailyLimit = 6);
 
 internal sealed class ConfiguredMaterialResearchHost(Func<MaterialResearchGrant> grant, Func<ToolScope?> current,
-    Func<ModelConnectionSettings?> connection, UnderstandingService understanding, object authorityGate) : IMaterialResearchHost
+    Func<ModelConnectionSettings?> connection, UnderstandingService understanding, object authorityGate,
+    Func<WebSearchSettings?> webSearchGrant) : IMaterialResearchHost
 {
     public MaterialResearchConfiguration? Capture()
     {
@@ -30,14 +31,16 @@ internal sealed class ConfiguredMaterialResearchHost(Func<MaterialResearchGrant>
             try
             {
                 var scope = current(); var model = connection(); var consent = grant();
+                var search = webSearchGrant();
                 if (scope is null || model is null || !consent.Enabled || consent.DailyLimit is < 1 or > 6
                     || consent.RoleId != scope.RoleId || consent.ProjectId != scope.ProjectId
-                    || consent.ApprovedRoute != ModelRouteKey.From(model) || consent.SearchProvider != "duckduckgo") return null;
+                    || consent.ApprovedRoute != ModelRouteKey.From(model) || consent.SearchProvider != "duckduckgo"
+                    || search is not { Enabled: true } || !WebSearchSettings.AllowsDuckDuckGo(search.Provider)) return null;
                 var state = understanding.State(new(scope.RoleId, scope.ProjectId));
                 var policy = state.Policy;
                 if (!policy.Enabled || policy.Mode == UnderstandingMode.Off || !policy.ReadSources
                     || !policy.ExternalProcessing || !policy.SaveCandidates || !policy.UseInDialogue) return null;
-                var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { consent, state.Revision, state.Generation })));
+                var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { consent, search, state.Revision, state.Generation })));
                 return new(scope, model, revision, consent.DailyLimit);
             }
             catch { return null; }
@@ -98,6 +101,8 @@ internal sealed class SingleToolMaterialResearchSource(IToolProvider search) : I
 internal static class TopicMaterialRegistration
 {
     internal static IServiceCollection AddTopicMaterialResearch(this IServiceCollection services) => services
+        .AddSingleton(p => new PreparedMaterialLibrary(Path.Combine(p.GetRequiredService<AppPaths>().StorageRoot,
+            "prepared-material-settings.json"), p.GetRequiredService<TimeProvider>()))
         .AddSingleton(p => new TopicMaterialStore(p.GetRequiredService<RuntimeDatabase>(), p.GetRequiredService<TimeProvider>()))
         .AddSingleton<ITopicMaterialStore>(p => p.GetRequiredService<TopicMaterialStore>())
         .AddSingleton<ITopicMaterialEvidence>(p => p.GetRequiredService<TopicMaterialStore>())
@@ -110,14 +115,17 @@ internal static class TopicMaterialRegistration
             p.GetRequiredService<ITopicMaterialStore>().MarkUsed,
             p.GetRequiredService<IUnderstandingReader>(), p.GetRequiredService<IConversationScopeAuthority>().IsActive,
             p.GetRequiredService<IAgentQueryResolver>(), p.GetRequiredService<TimeProvider>(),
-            p.GetRequiredService<IShortTermTopicSource>()))
+            p.GetRequiredService<IShortTermTopicSource>(), p.GetRequiredService<PreparedMaterialLibrary>(),
+            scope => p.GetRequiredService<IConversationScopeAuthority>().ActiveConversation == scope
+                && !p.GetRequiredService<IndependentConversationScope>().IsActive(scope)))
         .AddSingleton<IMaterialResearchHost>(p => new ConfiguredMaterialResearchHost(
             () => LoadGrant(Path.Combine(p.GetRequiredService<AppPaths>().StorageRoot, "topic-material-research.json")),
             () => p.GetRequiredService<IConversationScopeAuthority>().ActiveConversation,
             () => p.GetRequiredService<IDialogueSettingsStore>().Load().ModelConnection,
-            p.GetRequiredService<UnderstandingService>(), p.GetRequiredService<IDialogueSettingsStore>()))
+            p.GetRequiredService<UnderstandingService>(), p.GetRequiredService<IDialogueSettingsStore>(),
+            p.GetRequiredService<WebSearchSettingsStore>().Load))
         .AddSingleton<IMaterialResearchSource>(p => new SingleToolMaterialResearchSource(
-            p.GetRequiredService<WebSearchPlugin>().Contributions.Tools.Single()))
+            p.GetRequiredService<WebSearchPlugin>().DuckDuckGoOnly))
         .AddSingleton<IMaterialResearchModel>(p => new MaterialResearchModel(p.GetRequiredService<IChatProviderResolver>(),
             p.GetRequiredService<IRequestTokenMeter>(), p.GetRequiredService<IModelContextResolver>()))
         .AddSingleton(p => new MaterialResearchActivity(p.GetRequiredService<IMaterialResearchHost>(),

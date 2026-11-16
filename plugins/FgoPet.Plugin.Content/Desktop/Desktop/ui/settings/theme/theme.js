@@ -1,72 +1,123 @@
-const english = {
-  "appearance.heading": "Color theme",
-  "appearance.lead": "Changes apply immediately. Follow Windows to switch with your system.",
-  "appearance.choose": "Choose appearance",
-  "appearance.systemAria": "Follow Windows light or dark appearance",
-  "appearance.system": "Follow Windows",
-  "appearance.systemHint": "Switch with your Windows setting",
-  "appearance.lightAria": "FGO Light appearance",
-  "appearance.darkAria": "FGO Dark appearance",
-  "appearance.lightHint": "Light appearance",
-  "appearance.darkHint": "Dark appearance",
-  "appearance.light": "Light",
-  "appearance.dark": "Dark",
-  "appearance.reload": "Reload",
-  "appearance.closed": "Settings window closed.",
-  "appearance.changed": "The page changed. Choose an appearance again.",
-  "appearance.invalid": "Invalid appearance. Choose again.",
-  "appearance.failed": "The appearance change could not be confirmed. Try again.",
-  "appearance.readFailed": "Appearance settings could not be loaded. Try again.",
-  "appearance.readAfterFailed": "The change and current appearance could not be confirmed. Try again.",
-  "appearance.retrying": "Retrying…",
-  "appearance.styleFailed": "The page style could not be loaded. Try again.",
-  "appearance.retry": "Retry",
-  "appearance.effectiveDark": "Dark (FGO Dark)",
-  "appearance.effectiveLight": "Light (FGO Light)",
-  "appearance.effective": "Current appearance: {name}"
+const zhCN = {
+  "appearance.heading": "色彩外观",
+  "appearance.lead": "选择后立即生效；设为「跟随系统」时会随 Windows 浅色或深色模式自动切换。",
+  "appearance.choose": "选择界面外观",
+  "appearance.systemAria": "跟随 Windows 浅色或深色外观",
+  "appearance.system": "跟随系统",
+  "appearance.systemHint": "随 Windows 外观自动切换",
+  "appearance.lightAria": "浅色主题（FGO Light）",
+  "appearance.darkAria": "深色主题（FGO Dark）",
+  "appearance.lightHint": "FGO Light · 暖白纸面与樱粉色",
+  "appearance.darkHint": "FGO Dark · 柔和暗夜与淡粉点缀",
+  "appearance.light": "浅色主题",
+  "appearance.dark": "深色主题",
+  "appearance.miniLight": "浅色",
+  "appearance.miniDark": "深色",
+  "appearance.miniSampleTitle": "玛修",
+  "appearance.selectedTag": "使用中",
+  "appearance.reload": "重新加载",
+  "appearance.closed": "设置窗口已关闭。",
+  "appearance.changed": "当前页面已切换，请重新选择外观。",
+  "appearance.invalid": "外观选项无效，请重新选择。",
+  "appearance.failed": "未能确认外观切换结果，请重试。",
+  "appearance.readFailed": "无法读取外观设置，请重试。",
+  "appearance.readAfterFailed": "切换未完成，且无法读取当前外观状态，请重试。",
+  "appearance.retrying": "重试中…",
+  "appearance.styleFailed": "页面样式加载失败，请重试。",
+  "appearance.retry": "重试",
+  "appearance.effectiveDark": "深色（FGO Dark）",
+  "appearance.effectiveLight": "浅色（FGO Light）",
+  "appearance.effective": "当前生效：{name}"
 };
-const t = (key, values = {}) => (english[key] || key).replace(/\{(\w+)\}/g, (match, name) => values[name] === undefined ? match : String(values[name]));
+
+const t = (key, values = {}) => (zhCN[key] || key).replace(
+  /\{(\w+)\}/g,
+  (match, name) => (values[name] === undefined ? match : String(values[name])));
 
 const THEMES = ["System", "FgoLight", "FgoDark"];
 
+const CHECK_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.2 3 3 6-6.2"/></svg>`;
+const RELOAD_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 0-1.6 3.9"/><path d="M13.5 3.5v3.2h-3.2"/></svg>`;
+
+function renderMiniWindow(variant, label) {
+  return `
+    <span class="theme-preview-window theme-preview-window--${variant}" aria-hidden="true">
+      <span class="theme-preview-bar"><i></i><i></i></span>
+      <span class="theme-preview-body">
+        <span class="theme-preview-line is-long"></span>
+        <span class="theme-preview-line is-short"></span>
+        <span class="theme-preview-pill"></span>
+      </span>
+      ${label ? `<span class="theme-preview-caption">${label}</span>` : ""}
+    </span>`;
+}
+
 const MARKUP = `
   <section class="theme-page settings-page-body" data-state="loading" aria-labelledby="theme-card-heading">
-    <article class="theme-card settings-section">
-      <header class="theme-card-heading settings-section-copy">
-        <div>
-          <h2 class="settings-section-heading" id="theme-card-heading">${t("appearance.heading")}</h2>
-          <p class="settings-help">${t("appearance.lead")}</p>
+    <article class="theme-card">
+      <header class="theme-card-head">
+        <div class="theme-card-copy">
+          <h2 class="theme-section-title" id="theme-card-heading">${t("appearance.heading")}</h2>
+          <p class="theme-section-desc">${t("appearance.lead")}</p>
         </div>
+        <span class="theme-effective-pill" data-theme-effective hidden></span>
       </header>
+
       <fieldset class="theme-options">
         <legend class="theme-visually-hidden">${t("appearance.choose")}</legend>
+
         <label class="theme-choice" data-theme-choice="System">
           <input type="radio" name="theme-choice" value="System" aria-label="${t("appearance.systemAria")}">
           <span class="theme-swatch theme-swatch--system" aria-hidden="true">
-            <span class="theme-system-mini theme-system-mini--light"><span class="theme-system-window"></span><small>${t("appearance.light")}</small></span>
-            <span class="theme-system-switch">↔</span>
-            <span class="theme-system-mini theme-system-mini--dark"><span class="theme-system-window"></span><small>${t("appearance.dark")}</small></span>
+            ${renderMiniWindow("light", t("appearance.miniLight"))}
+            <span class="theme-system-switch">⇄</span>
+            ${renderMiniWindow("dark", t("appearance.miniDark"))}
           </span>
-          <span class="theme-choice-title">${t("appearance.system")}</span>
-          <span class="theme-choice-description">${t("appearance.systemHint")}</span>
+          <span class="theme-choice-body">
+            <span class="theme-choice-top">
+              <span class="theme-choice-title">${t("appearance.system")}</span>
+              <span class="theme-check" aria-hidden="true">${CHECK_ICON}</span>
+            </span>
+            <span class="theme-choice-description">${t("appearance.systemHint")}</span>
+          </span>
         </label>
+
         <label class="theme-choice" data-theme-choice="FgoLight">
           <input type="radio" name="theme-choice" value="FgoLight" aria-label="${t("appearance.lightAria")}">
-          <span class="theme-swatch theme-swatch--light" aria-hidden="true"><i></i><i></i></span>
-          <span class="theme-choice-title">${t("appearance.light")}</span>
-          <span class="theme-choice-description">${t("appearance.lightHint")}</span>
+          <span class="theme-swatch theme-swatch--light" aria-hidden="true">
+            ${renderMiniWindow("light-full", "")}
+          </span>
+          <span class="theme-choice-body">
+            <span class="theme-choice-top">
+              <span class="theme-choice-title">${t("appearance.light")}</span>
+              <span class="theme-check" aria-hidden="true">${CHECK_ICON}</span>
+            </span>
+            <span class="theme-choice-description">${t("appearance.lightHint")}</span>
+          </span>
         </label>
+
         <label class="theme-choice" data-theme-choice="FgoDark">
           <input type="radio" name="theme-choice" value="FgoDark" aria-label="${t("appearance.darkAria")}">
-          <span class="theme-swatch theme-swatch--dark" aria-hidden="true"><i></i><i></i></span>
-          <span class="theme-choice-title">${t("appearance.dark")}</span>
-          <span class="theme-choice-description">${t("appearance.darkHint")}</span>
+          <span class="theme-swatch theme-swatch--dark" aria-hidden="true">
+            ${renderMiniWindow("dark-full", "")}
+          </span>
+          <span class="theme-choice-body">
+            <span class="theme-choice-top">
+              <span class="theme-choice-title">${t("appearance.dark")}</span>
+              <span class="theme-check" aria-hidden="true">${CHECK_ICON}</span>
+            </span>
+            <span class="theme-choice-description">${t("appearance.darkHint")}</span>
+          </span>
         </label>
       </fieldset>
-      <p class="theme-effective" data-theme-effective></p>
-      <p class="theme-status settings-status" data-theme-status role="status" aria-live="polite"></p>
-      <p class="theme-error settings-status is-error" data-theme-error role="alert" aria-live="assertive"></p>
-      <button class="theme-retry settings-secondary" type="button" data-retry hidden>${t("appearance.reload")}</button>
+
+      <footer class="theme-footer" data-theme-footer>
+        <p class="theme-status settings-status" data-theme-status role="status" aria-live="polite"></p>
+        <p class="theme-error settings-status is-error" data-theme-error role="alert" aria-live="assertive"></p>
+        <button class="theme-retry settings-secondary" type="button" data-retry hidden>
+          ${RELOAD_ICON}<span data-retry-label>${t("appearance.reload")}</span>
+        </button>
+      </footer>
     </article>
   </section>`;
 
@@ -140,6 +191,8 @@ export async function mount(container, context) {
   const status = container.querySelector("[data-theme-status]");
   const errorText = container.querySelector("[data-theme-error]");
   const retry = container.querySelector("[data-retry]");
+  const retryLabel = container.querySelector("[data-retry-label]");
+  const footer = container.querySelector("[data-theme-footer]");
 
   function render() {
     root.dataset.state = mode;
@@ -155,12 +208,17 @@ export async function mount(container, context) {
       }
       const label = snapshot.effective === "FgoDark" ? t("appearance.effectiveDark") : t("appearance.effectiveLight");
       effective.textContent = t("appearance.effective", { name: label });
+      effective.hidden = false;
       status.textContent = snapshot.statusText;
     } else {
+      for (const choice of container.querySelectorAll(".theme-choice"))
+        choice.classList.remove("is-selected");
       effective.textContent = "";
+      effective.hidden = true;
       status.textContent = "";
     }
     errorText.textContent = localError;
+    footer.hidden = !status.textContent && !localError && retry.hidden;
   }
 
   async function readLatestSnapshot() {
@@ -246,12 +304,18 @@ export async function mount(container, context) {
       void selectTheme(input.value);
   });
 
+  container.addEventListener("change", event => {
+    const input = event.target;
+    if (input instanceof HTMLInputElement && input.name === "theme-choice" && input.checked)
+      void selectTheme(input.value);
+  });
+
   retry.addEventListener("click", async () => {
     if (mode === "busy" || mode === "loading") return;
     if (stylesheetFailed) {
       mode = "busy";
       localError = "";
-      retry.textContent = t("appearance.retrying");
+      retryLabel.textContent = t("appearance.retrying");
       render();
       stylesheet.href = new URL(`./theme.css?retry=${Date.now()}`, import.meta.url).href;
       stylesheetFailed = !(await waitForStylesheet(stylesheet, signal));
@@ -259,13 +323,13 @@ export async function mount(container, context) {
       if (stylesheetFailed) {
         mode = "read-error";
         localError = t("appearance.styleFailed");
-        retry.textContent = t("appearance.retry");
+        retryLabel.textContent = t("appearance.retry");
         render();
         return;
       }
       mode = "read-error";
       localError = "";
-      retry.textContent = t("appearance.reload");
+      retryLabel.textContent = t("appearance.reload");
       render();
     }
     void refreshSnapshot();
@@ -295,7 +359,7 @@ export async function mount(container, context) {
     stylesheetFailed = true;
     mode = "read-error";
     localError = t("appearance.styleFailed");
-    retry.textContent = t("appearance.retry");
+    retryLabel.textContent = t("appearance.retry");
     render();
     return dispose;
   }

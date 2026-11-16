@@ -38,6 +38,59 @@ public sealed class ModelConnectionWebPageTests
     }
 
     [Fact]
+    public async Task UpsertHeader_and_RemoveHeader_commands_update_custom_headers_in_snapshot()
+    {
+        var page = new ModelConnectionWebPage(CreateViewModel(new FakeSettings(), new FakeCredentials()));
+
+        var upsert1 = await Send(page, "modelConnection.upsertHeader",
+            "{\"pageId\":\"ModelConnection\",\"name\":\"HTTP-Referer\",\"value\":\"https://fgo.pet\"}");
+        Assert.True(upsert1.Success);
+        using var doc1 = JsonDocument.Parse(JsonSerializer.Serialize(upsert1.Payload));
+        var headers1 = doc1.RootElement.GetProperty("customHeaders").EnumerateArray().ToArray();
+        Assert.Single(headers1);
+        Assert.Equal("HTTP-Referer", headers1[0].GetProperty("name").GetString());
+        Assert.Equal("https://fgo.pet", headers1[0].GetProperty("value").GetString());
+
+        var upsert2 = await Send(page, "modelConnection.upsertHeader",
+            "{\"pageId\":\"ModelConnection\",\"name\":\"X-Title\",\"value\":\"FGO Pet\"}");
+        Assert.True(upsert2.Success);
+        using var doc2 = JsonDocument.Parse(JsonSerializer.Serialize(upsert2.Payload));
+        var headers2 = doc2.RootElement.GetProperty("customHeaders").EnumerateArray().ToArray();
+        Assert.Equal(2, headers2.Length);
+
+        // Invalid input (empty name or reserved header)
+        var invalid = await Send(page, "modelConnection.upsertHeader",
+            "{\"pageId\":\"ModelConnection\",\"name\":\"Authorization\",\"value\":\"Bearer fake\"}");
+        Assert.False(invalid.Success);
+        Assert.Equal("SETTINGS_INVALID_INPUT", invalid.ErrorCode);
+
+        // Remove header
+        var remove = await Send(page, "modelConnection.removeHeader",
+            "{\"pageId\":\"ModelConnection\",\"name\":\"HTTP-Referer\"}");
+        Assert.True(remove.Success);
+        using var docRemove = JsonDocument.Parse(JsonSerializer.Serialize(remove.Payload));
+        var headersRemove = docRemove.RootElement.GetProperty("customHeaders").EnumerateArray().ToArray();
+        Assert.Single(headersRemove);
+        Assert.Equal("X-Title", headersRemove[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task ApplyPreset_command_updates_endpoint_and_preset_metadata()
+    {
+        var page = new ModelConnectionWebPage(CreateViewModel(new FakeSettings(), new FakeCredentials()));
+
+        var result = await Send(page, "modelConnection.applyPreset",
+            "{\"pageId\":\"ModelConnection\",\"presetId\":\"openrouter\"}");
+        Assert.True(result.Success);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result.Payload));
+        var root = doc.RootElement;
+        Assert.Equal("openrouter", root.GetProperty("presetId").GetString());
+        Assert.Equal("https://openrouter.ai/api/v1", root.GetProperty("baseUrl").GetString());
+        var headers = root.GetProperty("customHeaders").EnumerateArray().ToArray();
+        Assert.True(headers.Length >= 2);
+    }
+
+    [Fact]
     public async Task Get_returns_full_snapshot_and_does_not_write()
     {
         var settings = new FakeSettings();
@@ -360,6 +413,38 @@ public sealed class ModelConnectionWebPageTests
         Assert.NotNull(settings.Saved);
         Assert.True(settings.Saved!.ShowReasoning);
         Assert.NotNull(settings.Saved.ModelConnection);
+    }
+
+    [Fact]
+    public async Task Profile_and_model_commands_manage_multiple_profiles_and_models_over_web_contract()
+    {
+        var settings = new FakeSettings();
+        var credentials = new FakeCredentials();
+        var viewModel = CreateViewModel(settings, credentials);
+        var page = new ModelConnectionWebPage(viewModel);
+
+        var created = await Send(page, "modelConnection.createProfile",
+            "{\"pageId\":\"ModelConnection\",\"presetId\":\"ollama\",\"displayName\":\"My Ollama\"}");
+        Assert.True(created.Success);
+        using var createdDoc = JsonDocument.Parse(JsonSerializer.Serialize(created.Payload));
+        var ollamaProfileId = createdDoc.RootElement.GetProperty("selectedProfileId").GetString()!;
+        Assert.StartsWith("p-", ollamaProfileId, StringComparison.Ordinal);
+        Assert.True(createdDoc.RootElement.GetProperty("isKeyOptional").GetBoolean());
+
+        var upserted = await Send(page, "modelConnection.upsertModel",
+            "{\"pageId\":\"ModelConnection\",\"modelId\":\"deepseek-r1:14b\",\"displayName\":\"DeepSeek R1 14B\",\"enabled\":true}");
+        Assert.True(upserted.Success);
+
+        var saved = await Send(page, "modelConnection.save", "{\"pageId\":\"ModelConnection\"}");
+        Assert.True(saved.Success);
+        Assert.Equal(ollamaProfileId, settings.Saved!.ModelConnection!.ProfileId);
+        Assert.Equal("deepseek-r1:14b", settings.Saved.ModelConnection.ModelId);
+
+        var switched = await Send(page, "modelConnection.selectProfile",
+            "{\"pageId\":\"ModelConnection\",\"profileId\":\"openai\"}");
+        Assert.True(switched.Success);
+        using var switchedDoc = JsonDocument.Parse(JsonSerializer.Serialize(switched.Payload));
+        Assert.Equal("openai", switchedDoc.RootElement.GetProperty("selectedProfileId").GetString());
     }
 
     private static async Task DraftConnection(ModelConnectionWebPage page, string providerId,

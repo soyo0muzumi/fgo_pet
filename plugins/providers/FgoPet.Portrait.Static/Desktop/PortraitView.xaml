@@ -3,14 +3,31 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="Transparent"
              SnapsToDevicePixels="True"
-             UseLayoutRounding="True">
+             UseLayoutRounding="True"
+             MouseEnter="OnPortraitMouseEnter"
+             MouseLeave="OnPortraitMouseLeave"
+             PreviewMouseLeftButtonDown="OnPortraitMouseDown">
     <Canvas x:Name="Root"
             Background="Transparent"
             ClipToBounds="True"
             SnapsToDevicePixels="True"
-            UseLayoutRounding="True">
+            UseLayoutRounding="True"
+            RenderTransformOrigin="0.5,0.92">
+        <Canvas.RenderTransform>
+            <TransformGroup>
+                <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
+                <TranslateTransform x:Name="RootTranslate" X="0" Y="0" />
+            </TransformGroup>
+        </Canvas.RenderTransform>
         <Image x:Name="BodyImage"
                Stretch="Fill"
+               SnapsToDevicePixels="True"
+               UseLayoutRounding="True"
+               RenderOptions.BitmapScalingMode="HighQuality" />
+        <Image x:Name="PreviousExpressionImage"
+               Stretch="Fill"
+               Opacity="0"
+               IsHitTestVisible="False"
                SnapsToDevicePixels="True"
                UseLayoutRounding="True"
                RenderOptions.BitmapScalingMode="HighQuality" />

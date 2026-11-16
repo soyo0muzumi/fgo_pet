@@ -291,15 +291,15 @@ public sealed class AttachedPanelViewIntegrationTests
 
             var phase = Assert.IsType<TextBlock>(FocusView(view).FindName("CompactPhaseText"));
             var pause = Assert.IsType<Button>(FocusView(view).FindName("PauseResumeButton"));
-            Assert.Equal("Focusing", phase.Text);
-            Assert.Equal("Pause", pause.ToolTip?.ToString());
+            Assert.Equal(FocusStrings.Get("focus.running"), phase.Text);
+            Assert.Equal(FocusStrings.Get("focus.pause"), pause.ToolTip?.ToString());
 
             focus.Pause();
             focus.RaiseChanged();
             view.UpdateLayout();
 
-            Assert.Equal("Paused", phase.Text);
-            Assert.Equal("Resume", pause.ToolTip?.ToString());
+            Assert.Equal(FocusStrings.Get("focus.paused"), phase.Text);
+            Assert.Equal(FocusStrings.Get("focus.resume"), pause.ToolTip?.ToString());
             Assert.NotEqual(Visibility.Collapsed, pause.Visibility);
         });
     }

@@ -67,6 +67,12 @@ public sealed partial class ConversationTurnViewModel : ObservableObject
     [ObservableProperty]
     private StickerSelection? _sticker;
 
+    [ObservableProperty]
+    private IReadOnlyList<ConversationToolCallSummary> _toolCalls = [];
+
+    [ObservableProperty]
+    private bool _isStopped;
+
     /// <summary>Capability item identity created by this live assistant reply.</summary>
     [ObservableProperty]
     private string? _createdItemId;

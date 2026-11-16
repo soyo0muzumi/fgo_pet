@@ -337,3 +337,110 @@ test("model refresh remains available before the host has supplied choices", asy
   host.publish();
   await assert.rejects(driver.action("refreshModels"), /CHAT_NOT_AVAILABLE/);
 });
+
+
+test("projects active tool calls into tool phase and maps completed turn tool calls and partial stop state", async t => {
+  const { host, driver } = setup(t);
+  host.state.conversation.isStreaming = true;
+  host.state.conversation.canStop = true;
+  host.state.conversation.turns = [
+    {
+      id: "user-1",
+      role: "user",
+      text: "查一下日志",
+      isStreaming: false,
+      reasoningText: "",
+      reasoningSummary: "",
+      reasoningDurationText: "",
+      isThinkingActive: false,
+      isReasoningExpanded: false,
+      canCopy: true,
+      canReadAloud: false,
+      canOpenWorkspace: false,
+      speechBusy: false,
+      speechActionText: "",
+      speechStatusText: "",
+      speechNeedsConfiguration: false,
+    },
+    {
+      id: "assistant-current",
+      role: "assistant",
+      text: "",
+      isStreaming: true,
+      reasoningText: "",
+      reasoningSummary: "",
+      reasoningDurationText: "",
+      isThinkingActive: true,
+      isReasoningExpanded: false,
+      canCopy: false,
+      canReadAloud: false,
+      canOpenWorkspace: false,
+      speechBusy: false,
+      speechActionText: "",
+      speechStatusText: "",
+      speechNeedsConfiguration: false,
+    },
+  ];
+  host.state.conversation.activeToolCalls = [
+    { id: "c1", name: "workspace.read", status: "complete", target: "notes.md", durationText: "18ms" },
+    { id: "c2", name: "web.search", status: "running", target: "FGO" },
+  ];
+  await driver.connect();
+
+  const live = driver.getSnapshot();
+  assert.equal(live.phase, "tool");
+  assert.equal(live.status, "正在调用工具…");
+  assert.equal(live.toolCalls?.length, 2);
+  assert.equal(live.toolCalls?.[1]?.name, "web.search");
+
+  host.state.conversation.isStreaming = false;
+  host.state.conversation.canStop = false;
+  host.state.conversation.activeToolCalls = null;
+  host.state.conversation.turns[1] = {
+    ...host.state.conversation.turns[1],
+    id: "assistant-1",
+    text: "查了一半被中断",
+    isStreaming: false,
+    isThinkingActive: false,
+    isStopped: true,
+    toolCalls: [
+      { id: "c1", name: "workspace.read", status: "complete", target: "notes.md", durationText: "18ms" },
+      { id: "c2", name: "shell.exec", status: "error", target: "git status", errorMessage: "未获得操作授权" },
+    ],
+  };
+  host.publish();
+
+  const finished = driver.getSnapshot();
+  assert.equal(finished.toolCalls, undefined);
+  assert.equal(finished.messages[1].stopped, true);
+  assert.equal(finished.messages[1].toolCalls?.length, 2);
+  assert.equal(finished.messages[1].toolCalls?.[1]?.errorMessage, "未获得操作授权");
+});
+
+
+test("maps model refresh loading state and status into presentation snapshot", async t => {
+  const { host, driver } = setup(t);
+  host.state.presentation.isModelsLoading = true;
+  host.state.presentation.modelsStatus = "正在拉取最新模型…";
+  await driver.connect();
+
+  const snapshot = driver.getSnapshot();
+  assert.equal(snapshot.modelsLoading, true);
+  assert.equal(snapshot.modelsStatus, "正在拉取最新模型…");
+});
+
+
+test("omits retired configureBrowserImages from available actions and rejects calls", async t => {
+  const { host, driver } = setup(t);
+  await driver.connect();
+
+  const available = driver.getSnapshot().availableActions as Record<string, unknown> | undefined;
+  assert.ok(available);
+  assert.equal("configureBrowserImages" in available, false);
+  const before = host.posts.length;
+  await assert.rejects(
+    (driver as { action: (name: string) => Promise<void> }).action("configureBrowserImages"),
+    /CHAT_COMMAND_INVALID/,
+  );
+  assert.equal(host.posts.length, before);
+});

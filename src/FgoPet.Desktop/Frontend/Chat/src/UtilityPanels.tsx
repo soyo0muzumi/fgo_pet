@@ -86,11 +86,11 @@ export function UtilityPanels({
         ? todayTasks(state.tasks)
         : state.tasks.filter((t) => (taskTab === "done" ? t.done : !t.done));
     return (
-      <Sheet title="Little things." kicker="TASKS" onClose={onClose}>
+      <Sheet title="待办事项" kicker="待办" onClose={onClose}>
         {native ? (
           <>
             <p className="panel-note">
-              待办由桌面内核管理。您可以在对话里查看和整理，也可以打开工作区。
+              待办由桌面内核管理，可在此直达工作区与日程。
             </p>
             <button
               className="primary-button full-width"
@@ -235,13 +235,13 @@ export function UtilityPanels({
   }
   if (panel === "focus")
     return (
-      <Sheet title="One small step." kicker="FOCUS TOGETHER" onClose={onClose}>
-        <p className="panel-note">先留一小段时间，我陪您。</p>
+      <Sheet title="专注计时" kicker="专注" onClose={onClose}>
+        <p className="panel-note">留出一小段专注时间，我陪您一起。</p>
         {native ? (
           <>
             <div className="focus-hero">
               <Timer size={32} />
-              <span>Stay with one thing.</span>
+              <span>{state.focus?.endAt ? "正在一起专注" : "保持专注，从这一刻开始"}</span>
             </div>
             <button
               className="primary-button full-width"
@@ -331,7 +331,7 @@ export function UtilityPanels({
     );
   if (panel === "history")
     return (
-      <Sheet title="Our conversations." kicker="HISTORY" onClose={onClose}>
+      <Sheet title="对话历史" kicker="历史" onClose={onClose}>
         <button
           className="new-conversation-button"
           disabled={!state.actions.newConversation}
@@ -454,7 +454,7 @@ export function UtilityPanels({
     return (
       <Sheet
         title="图片与上下文"
-        kicker="BRING IT ALONG"
+        kicker="上下文"
         className="context-sheet"
         onClose={onClose}
       >
@@ -528,90 +528,163 @@ export function UtilityPanels({
   if (panel === "settings")
     return (
       <Sheet
-        title="Make yourself at home."
-        kicker="PREFERENCES"
+        title="偏好与连接"
+        kicker="设置"
         onClose={onClose}
       >
-        <div className="settings-list">
-          <div className="setting-row">
-            <span>
-              {theme === "dark" ? <Moon size={18} /> : <Sun size={18} />}
-              <span>
-                Night mode
-                <small>
-                  {native ? "跟随宿主提供的配色" : "给夜晚留一点柔和的光"}
-                </small>
-              </span>
-            </span>
-            <button
-              role="switch"
-              aria-label="夜间主题"
-              aria-checked={theme === "dark"}
-              disabled={native}
-              className={`toggle ${theme === "dark" ? "on" : ""}`}
-              onClick={onTheme}
-            >
-              <i />
-            </button>
-          </div>
-          <div className="setting-row">
-            <span>
-              <Settings2 size={18} />
-              <span>
-                Less motion<small>保留反馈，减少位移与循环动画</small>
-              </span>
-            </span>
-            <button
-              role="switch"
-              aria-label="减少动效"
-              aria-checked={reduced}
-              className={`toggle ${reduced ? "on" : ""}`}
-              onClick={onReduced}
-            >
-              <i />
-            </button>
-          </div>
-        </div>
         {native ? (
-          <div className="context-actions">
-            <button
-              disabled={!available("openPersonalizationSettings")}
-              onClick={() => void act("openPersonalizationSettings")}
-            >
-              <Settings2 size={18} />
-              <span>
-                <strong>个性化设置</strong>
-                <small>角色、外观与陪伴偏好</small>
-              </span>
-              <ArrowUpRight size={15} />
-            </button>
-            <button
-              disabled={!available("openSpeechSettings")}
-              onClick={() => void act("openSpeechSettings")}
-            >
-              <Volume2 size={18} />
-              <span>
-                <strong>语音设置</strong>
-                <small>朗读与声音</small>
-              </span>
-              <ArrowUpRight size={15} />
-            </button>
-            <button
-              disabled={!available("openModelSettings")}
-              onClick={() => void act("openModelSettings")}
-            >
-              <MessageCircle size={18} />
-              <span>
-                <strong>模型设置</strong>
-                <small>连接与模型能力</small>
-              </span>
-              <ArrowUpRight size={15} />
-            </button>
-          </div>
+          <>
+            <div className="settings-section">
+              <span className="section-label">当前工作目录</span>
+              <div className="workspace-card">
+                <div className="workspace-info">
+                  <Folder size={16} />
+                  <div className="workspace-texts">
+                    <strong>{state.contextLabel || state.projectLabel || "未选择工作文件夹"}</strong>
+                    <small>{state.contextLabel ? "对话可按需读取此文件夹中的资料" : "为对话授权可访问的工作目录"}</small>
+                  </div>
+                </div>
+                <div className="workspace-card-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={!state.actions.context || !available("chooseWorkspace")}
+                    onClick={() => void act("chooseWorkspace")}
+                  >
+                    <FolderOpen size={14} />
+                    {state.contextLabel ? "更换目录" : "选择目录"}
+                  </button>
+                  {state.contextLabel && available("clearWorkspace") && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => void act("clearWorkspace")}
+                    >
+                      清除
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="settings-section">
+              <span className="section-label">连接状态</span>
+              <div className="status-overview-card">
+                <div className="status-overview-row">
+                  <span className="status-dot-active" />
+                  <div className="status-overview-info">
+                    <strong>{state.modelLabel || "默认模型"}</strong>
+                    <small>{state.providerStatus || (state.connectionError ? "连接异常" : "已连接桌面内核")}</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="context-actions">
+              <button
+                disabled={!available("openPersonalizationSettings")}
+                onClick={() => {
+                  void act("openPersonalizationSettings");
+                  onClose();
+                }}
+              >
+                <Settings2 size={18} />
+                <span>
+                  <strong>打开设置中心</strong>
+                  <small>角色立绘、外观与桌面伴侣偏好</small>
+                </span>
+                <ArrowUpRight size={15} />
+              </button>
+              <button
+                disabled={!available("openModelSettings")}
+                onClick={() => {
+                  void act("openModelSettings");
+                  onClose();
+                }}
+              >
+                <MessageCircle size={18} />
+                <span>
+                  <strong>模型与连接</strong>
+                  <small>配置 API Key、提供商与参数</small>
+                </span>
+                <ArrowUpRight size={15} />
+              </button>
+              <button
+                disabled={!available("openSpeechSettings")}
+                onClick={() => {
+                  void act("openSpeechSettings");
+                  onClose();
+                }}
+              >
+                <Volume2 size={18} />
+                <span>
+                  <strong>语音设置</strong>
+                  <small>伴侣朗读声音与语速</small>
+                </span>
+                <ArrowUpRight size={15} />
+              </button>
+            </div>
+            <div className="settings-list" style={{ marginTop: "12px" }}>
+              <div className="setting-row">
+                <span>
+                  <Settings2 size={18} />
+                  <span>
+                    减少动效<small>保留反馈，减少位移与循环动画</small>
+                  </span>
+                </span>
+                <button
+                  role="switch"
+                  aria-label="减少动效"
+                  aria-checked={reduced}
+                  className={`toggle ${reduced ? "on" : ""}`}
+                  onClick={onReduced}
+                >
+                  <i />
+                </button>
+              </div>
+            </div>
+          </>
         ) : (
-          <p className="rule-note">
-            偏好与示例对话保存在这个浏览器中。桌面版本使用宿主自己的主题与会话。
-          </p>
+          <>
+            <div className="settings-list">
+              <div className="setting-row">
+                <span>
+                  {theme === "dark" ? <Moon size={18} /> : <Sun size={18} />}
+                  <span>
+                    Night mode
+                    <small>给夜晚留一点柔和的光</small>
+                  </span>
+                </span>
+                <button
+                  role="switch"
+                  aria-label="夜间主题"
+                  aria-checked={theme === "dark"}
+                  className={`toggle ${theme === "dark" ? "on" : ""}`}
+                  onClick={onTheme}
+                >
+                  <i />
+                </button>
+              </div>
+              <div className="setting-row">
+                <span>
+                  <Settings2 size={18} />
+                  <span>
+                    Less motion<small>保留反馈，减少位移与循环动画</small>
+                  </span>
+                </span>
+                <button
+                  role="switch"
+                  aria-label="减少动效"
+                  aria-checked={reduced}
+                  className={`toggle ${reduced ? "on" : ""}`}
+                  onClick={onReduced}
+                >
+                  <i />
+                </button>
+              </div>
+            </div>
+            <p className="rule-note">
+              偏好与示例对话保存在这个浏览器中。桌面版本使用宿主自己的主题与会话。
+            </p>
+          </>
         )}
       </Sheet>
     );

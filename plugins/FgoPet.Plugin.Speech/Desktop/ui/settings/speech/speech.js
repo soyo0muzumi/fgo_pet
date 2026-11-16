@@ -1,247 +1,363 @@
-const english = {
-  "speech.feedback.initial": "Speech is off by default. Save settings, then preview manually beside a companion reply.",
-  "speech.feedback.voiceSaved": "Voice saved locally. Select it to preview. Reference audio is sent only to your configured local service.",
-  "speech.feedback.recordDeleted": "Voice record deleted. Restored backups do not include local reference audio.",
-  "speech.feedback.copyDeleted": "Local voice copy deleted. Manage the IndexTTS service cache in that service.",
-  "speech.feedback.stopped": "Playback stopped. The local service may still be generating; late audio will not play.",
-  "speech.feedback.saved": "Voice settings saved.",
-  "speech.feedback.savedOff": "Voice settings saved. Speech remains off.",
-  "speech.feedback.previewDone": "Preview completed.",
-  "speech.feedback.keyCleared": "Cloud voice key cleared.",
-  "speech.feedback.voiceLimit": "The limit of 32 voices has been reached.",
-  "speech.feedback.voiceName": "Enter a voice name of 1 to 80 characters.",
-  "speech.feedback.voiceSaveFailed": "Voice could not be saved. Use a WAV up to 20 MB and check local storage permissions.",
-  "speech.feedback.deleteFailed": "Deletion did not complete. If the file was deleted but settings were not saved, delete this record again. Files outside the voice directory will not be deleted.",
-  "speech.feedback.invalidSettings": "Voice settings are invalid. Check the endpoint, language and text length.",
-  "speech.feedback.saveFailed": "Save failed. Check local storage permissions or credential storage.",
-  "speech.feedback.previewFailed": "Preview did not complete.",
-  "speech.feedback.invalidPreview": "Preview settings are invalid. Check the current provider configuration.",
-  "speech.dirty": "You have unsaved changes. Save voice settings to apply them.",
-  "speech.reading": "Speech",
-  "speech.enabled": "Speak replies",
-  "speech.enabledHint": "Read completed replies. Local services must already be running; Margin does not install or start them.",
-  "speech.provider": "Voice Service",
-  "speech.openai": "OpenAI-compatible service",
-  "speech.endpoint": "Endpoint",
-  "speech.endpointAria": "Voice endpoint",
-  "speech.model": "Model",
-  "speech.modelAria": "Voice model",
-  "speech.voice": "Voice",
-  "speech.voiceAria": "Voice name",
-  "speech.key": "API key",
-  "speech.clearKeyAria": "Clear saved key",
-  "speech.clearKey": "Clear key",
-  "speech.indextts": "Local IndexTTS service",
-  "speech.indexEndpoint": "IndexTTS endpoint",
-  "speech.indexHint": "Connect to an IndexTTS service you have already started.",
-  "speech.voices": "Saved voices",
-  "speech.chooseVoice": "Choose a reference voice",
-  "speech.deleteCopy": "Delete selected copy",
-  "speech.confirm": "Confirm deletion",
-  "speech.cancel": "Cancel",
-  "speech.delete": "Delete",
-  "speech.newVoice": "New voice name",
-  "speech.import": "Import WAV",
-  "speech.importHint": "Use a clear recording of one speaker with no background music (WAV, up to 20 MB). A local copy is sent to your local service for voice cloning; no model training is performed.",
-  "speech.playback": "Playback",
-  "speech.rate": "Speed",
-  "speech.volume": "Volume",
-  "speech.autoRead": "Automatically read new replies in this conversation",
-  "speech.dnd": "Do not read automatically during Do Not Disturb",
-  "speech.limit": "Automatic reading limit (characters per reply)",
-  "speech.limitAria": "Automatic reading limit",
-  "speech.limitHint": "Automatic reading is off by default and limited to the current conversation, with at most 300 characters per reply.",
-  "speech.preview": "Preview voice",
-  "speech.stop": "Stop preview",
-  "speech.save": "Save voice settings",
-  "speech.immediateHint": "Preview saves a pending key before playback. Clearing a key, importing a voice and deleting a voice take effect immediately.",
-  "speech.retry": "Retry",
-  "speech.retryChange": "Retry change",
-  "speech.reload": "Reload",
-  "speech.noVoice": "No voice selected",
-  "speech.loadFailed": "Voice settings could not be loaded. Try again.",
-  "speech.notCompleted": "The action did not complete. Current settings were reloaded; you can retry.",
-  "speech.styleFailed": "The page style could not be loaded. Reopen the page.",
-  "speech.advanced": "Playback options",
-  "speech.keySaved": "Key saved in Windows Credential Manager.",
-  "speech.keyNotSaved": "No key saved.",
-  "speech.speedValue": "Speed {value}x",
-  "speech.volumeValue": "Volume {value}%",
-  "speech.deletePrompt": "Delete “{name}” and its local copy? The original imported file is kept.",
-  "speech.provider.IndexTts": "IndexTTS local voice cloning",
-  "speech.provider.OpenAiCompatible": "OpenAI-compatible service"
+const OPENAI_VOICE_PRESETS = [
+  "alloy",
+  "coral",
+  "nova",
+  "sage",
+  "shimmer",
+  "echo",
+  "fable",
+  "onyx",
+];
+
+const OPENAI_MODEL_PRESETS = [
+  "gpt-4o-mini-tts",
+  "tts-1",
+  "tts-1-hd",
+];
+
+const AUTO_READ_LIMIT_PRESETS = [100, 200, 300];
+
+const TEXT = {
+  lead: "管理角色回复的朗读开关、试听效果与语音服务；声音始终在本机播放，朗读文本按所选服务发送。",
+  stateOnAuto: "朗读已开启 · 自动朗读",
+  stateOnManual: "朗读已开启 · 手动触发",
+  stateOff: "朗读已关闭 · 可先试听",
+  dirty: "有未保存更改",
+  enableSectionLabel: "朗读状态与试听",
+  enabledTitle: "启用角色朗读",
+  enabledDesc: "开启后，角色每条文字回复旁会显示手动朗读按钮；本机服务需由你自行启动，本应用不会代为安装或拉起。",
+  heroVoiceLabel: "当前音色",
+  heroVoiceUnset: "尚未选择参考音色",
+  heroTransferOpenAi: "朗读文本会发往所填 OpenAI 兼容服务地址合成，音频返回后在本机播放。",
+  heroTransferIndexTts: "朗读文本与参考 WAV 会发往所填本机 IndexTTS 服务合成，音频返回后在本机播放。",
+  heroPreviewBusy: "正在发送试听文本并准备本机播放…",
+  providerSectionLabel: "配置语音服务",
+  providerHeading: "配置语音服务",
+  providerNoteOpenAi: "朗读文本会发送到上方填写的服务地址合成音频，返回后在本机播放（远程服务须使用 https://，仅本机回环可用 http://）。",
+  providerNoteIndexTts: "朗读文本与参考 WAV 会发送到本机自建 IndexTTS WebUI（Gradio）合成，并在本机播放；两种服务互不自动回退。",
+  channelPillOpenAi: "云端 / HTTP",
+  channelPillIndexTts: "本机克隆",
+  openAiHeading: "OpenAI 兼容接口配置",
+  endpointLabel: "接口地址",
+  endpointAria: "OpenAI 兼容接口地址",
+  endpointDefaultHint: "默认 https://api.openai.com/v1",
+  endpointHelp: "远程服务须使用 https://；仅本机回环地址可使用 http://。",
+  modelLabel: "合成模型",
+  modelAria: "OpenAI 兼容语音模型",
+  modelPlaceholder: "例如 gpt-4o-mini-tts",
+  voiceLabel: "音色名称",
+  voiceAria: "OpenAI 兼容音色名称",
+  voicePlaceholder: "例如 alloy",
+  voiceHelp: "点击常用预设或直接输入第三方兼容接口支持的音色标识。",
+  keyLabel: "API 密钥",
+  keyPlaceholderSaved: "已保存密钥（如需更换请直接输入新密钥）",
+  keyPlaceholderEmpty: "粘贴云端服务 API 密钥（如 sk-...）",
+  clearKey: "清除密钥",
+  clearKeyAria: "清除已保存的语音 API 密钥",
+  keySaved: "已保存在 Windows 凭据管理器中（只写不读，不会回显）。",
+  keyNotSaved: "尚未保存云端密钥；使用本机 IndexTTS 时无需填写。",
+  indexHeading: "IndexTTS 本机克隆配置",
+  indexEndpointLabel: "本机服务地址",
+  indexEndpointAria: "IndexTTS 本机服务地址",
+  indexDefaultHint: "默认 http://127.0.0.1:7860",
+  indexHelp: "仅连接你已启动的本地 Gradio WebUI；本应用不会代为安装模型或启动服务端。",
+  voicesLabel: "参考音色库",
+  voicesAria: "选择参考音色",
+  noVoiceOption: "尚未选择参考音色",
+  voicesEmptyTitle: "还没有导入参考音色",
+  voicesEmptyDesc: "先在下方填写音色名称，再导入一段 5–15 秒清晰单人说话的 WAV 音频（上限 20 MB）。",
+  voiceActiveTag: "当前选中",
+  deleteCopy: "删除所选音色",
+  confirmTitle: "确认删除音色",
+  deletePrompt: "确定删除「{name}」及本机缓存的音频副本？你原本选择的源 WAV 文件不会被删改。",
+  cancel: "取消",
+  confirmDelete: "确认删除",
+  importTitle: "导入新音色",
+  importImmediateBadge: "立即生效",
+  newVoiceLabel: "音色名称",
+  newVoicePlaceholder: "步骤 1：输入名称（1–80 字，如：玛修·日常）",
+  importButton: "导入 WAV…",
+  importHint: "步骤 2：选择单人、无背景音的清晰 WAV（≤ 20 MB）。音频仅发往上方设置的本机服务，不做训练，备份还原也不包含本机音频。",
+  advancedSummary: "播放参数与自动朗读",
+  playbackHeading: "播放与自动朗读",
+  rateLabel: "朗读语速",
+  rateReset: "恢复 1.0x",
+  volumeLabel: "播放音量",
+  autoReadTitle: "新回复自动朗读",
+  autoReadDesc: "仅对当前会话中新建的回复生效；默认保持关闭，也可随时手动点播。",
+  dndTitle: "专注 / 免打扰时暂停自动朗读",
+  dndDesc: "处于免打扰状态时跳过自动朗读，手动点击消息旁按钮仍可播放。",
+  limitLabel: "单条自动朗读上限（1–300 字）",
+  limitAria: "单条自动朗读字数上限",
+  limitUnit: "字",
+  limitHint: "超过字数上限的回复不会自动播报，可由你在消息旁分段手动点播（上限 300 字）。",
+  limitInvalid: "请输入 1 到 300 之间的整数。",
+  preview: "试听示例",
+  stopPreview: "停止播放",
+  save: "保存语音设置",
+  immediateHint: "「试听示例」会写入刚输入的 API 密钥并在顶部播放反馈；「清除密钥」、「导入 WAV」与「确认删除」立即生效，其余调整需点击「保存语音设置」。",
+  reload: "重新加载",
+  retryChange: "重试刚才的操作",
+  loadFailed: "语音设置读取失败，请检查桌宠后端状态后重试。",
+  notCompleted: "未能完成该操作，已保留当前已知配置；你可以重试。",
+  styleFailed: "语音设置页面样式加载失败，请重新打开此页面。",
+  summaryRate: "{rate}x",
+  summaryVolume: "{volume}%",
+  summaryAutoOn: "自动朗读 ≤{limit} 字",
+  summaryAutoOff: "仅手动朗读",
 };
-const t = (key, values = {}) => (english[key] || key).replace(/\{(\w+)\}/g, (match, name) => values[name] === undefined ? match : String(values[name]));
 
-// Translate only known owner UI feedback. Service names and unrecognized content
-// remain literal text; the owner snapshot and command behavior are unchanged.
-const ownerFeedbackKeys = new Map([
-  ["朗读默认关闭；保存后可在角色消息旁手动试听。", "speech.feedback.initial"],
-  ["音色已保存到本机；选择后可试听。参考音频仅发送给你配置的本机服务。", "speech.feedback.voiceSaved"],
-  ["音色记录已删除；恢复备份不包含本机参考音频。", "speech.feedback.recordDeleted"],
-  ["本机音色副本已删除。IndexTTS 服务自己的缓存需在该服务中管理。", "speech.feedback.copyDeleted"],
-  ["已停止播放；本地服务可能仍在生成，迟到音频不会播放。", "speech.feedback.stopped"],
-  ["朗读设置已保存。", "speech.feedback.saved"],
-  ["朗读设置已保存；当前保持关闭。", "speech.feedback.savedOff"],
-  ["试听完成。", "speech.feedback.previewDone"],
-  ["朗读云端密钥已清除。", "speech.feedback.keyCleared"],
-  ["音色数量已达 32 个。", "speech.feedback.voiceLimit"],
-  ["请填写 1 至 80 字的音色名称。", "speech.feedback.voiceName"],
-  ["音色保存失败。请使用不超过 20 MB 的 WAV，并检查本机存储权限。", "speech.feedback.voiceSaveFailed"],
-  ["删除未完成。若文件已删除但设置未保存，可再次删除此记录；不会删除音色目录外的文件。", "speech.feedback.deleteFailed"],
-  ["朗读设置无效，请检查地址、语言和文本长度。", "speech.feedback.invalidSettings"],
-  ["保存失败，请检查本机存储权限或凭据存储。", "speech.feedback.saveFailed"],
-  ["试听未完成。", "speech.feedback.previewFailed"],
-  ["试听设置无效，请检查当前 provider 的配置。", "speech.feedback.invalidPreview"],
+const PROVIDER_LABELS = new Map([
+  ["OpenAiCompatible", "OpenAI 兼容服务（云端 / HTTP）"],
+  ["openai", "OpenAI 兼容服务（云端 / HTTP）"],
+  ["IndexTts", "IndexTTS 本地音色克隆"],
+  ["indextts", "IndexTTS 本地音色克隆"],
 ]);
-function ownerFeedback(text) {
-  const key = ownerFeedbackKeys.get(text);
-  if (key) return t(key);
 
-  return text;
+const OWNER_FEEDBACK_NORMALIZATION = new Map([
+  ["试听设置无效，请检查当前 provider 的配置。", "试听设置无效，请检查当前语音服务的配置。"],
+]);
+
+function formatText(template, values = {}) {
+  return template.replace(/\{(\w+)\}/g, (match, key) => (values[key] === undefined ? match : String(values[key])));
 }
 
-// Speech (voice reading) settings page — Web module, dynamically imported by the
-// unified settings root. Presents the original WPF SpeechConnectionPage capabilities
-// without adding business semantics.
-//
-// Command contract (pageId is injected by the root, never authored here):
-//   speech.get / setDraft / selectVoice / save / preview / stopPreview
-//   / clearKey / importVoice / deleteVoice
-//
-// Security boundary: API Key input is type=password and write-only — its value is
-// sent as a pending draft but never echoed back into the DOM. Voice entries only
-// ever expose { id, name }; the on-disk reference audio path is never returned.
+function ownerFeedback(text) {
+  return OWNER_FEEDBACK_NORMALIZATION.get(text) ?? text;
+}
+
+function providerDisplayLabel(provider) {
+  return PROVIDER_LABELS.get(provider.id) || provider.displayName;
+}
+
 const MARKUP = `
   <div class="sc-page settings-page-body" data-state="loading">
-    <p class="sc-dirty settings-status" data-dirty role="status" aria-live="polite" hidden>${t("speech.dirty")}</p>
-
-    <section class="sc-card settings-section" aria-label="${t("speech.reading")}">
-      <label class="sc-switch-row settings-row">
-        <span class="sc-switch-copy settings-row-copy">
-          <span class="sc-switch-title settings-label">${t("speech.enabled")}</span>
-          <span class="sc-switch-description settings-help">${t("speech.enabledHint")}</span>
+    <header class="sc-header">
+      <p class="sc-lead">${TEXT.lead}</p>
+      <div class="sc-header-meta">
+        <span class="sc-pill" data-speech-pill data-tone="neutral">
+          <span class="sc-dot" aria-hidden="true"></span>
+          <span data-speech-pill-text>${TEXT.stateOff}</span>
         </span>
-        <input type="checkbox" role="switch" data-field="enabled" aria-label="${t("speech.enabled")}">
+        <span class="sc-pill sc-dirty" data-dirty data-tone="warn" role="status" aria-live="polite" hidden>${TEXT.dirty}</span>
+      </div>
+    </header>
+
+    <section class="sc-panel sc-hero" aria-label="${TEXT.enableSectionLabel}">
+      <label class="sc-switch-row">
+        <span class="sc-switch-copy">
+          <span class="sc-switch-title">${TEXT.enabledTitle}</span>
+          <span class="sc-switch-description">${TEXT.enabledDesc}</span>
+        </span>
+        <input class="sc-switch" type="checkbox" role="switch" data-field="enabled" aria-label="${TEXT.enabledTitle}">
       </label>
-    </section>
 
-    <section class="sc-card settings-section" aria-labelledby="sc-provider-heading">
-      <div class="sc-card-heading settings-section-copy"><h2 class="settings-section-heading" id="sc-provider-heading">${t("speech.provider")}</h2></div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-provider">${t("speech.provider")}</label>
-        <select id="sc-provider" class="sc-input settings-input" data-field="provider" aria-label="${t("speech.provider")}"></select>
-      </div>
-    </section>
+      <hr class="sc-divider">
 
-    <section class="sc-card settings-section" data-card="openai" aria-labelledby="sc-openai-heading">
-      <div class="sc-card-heading settings-section-copy"><h2 class="settings-section-heading" id="sc-openai-heading">${t("speech.openai")}</h2></div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-openai-base">${t("speech.endpoint")}</label>
-        <input id="sc-openai-base" class="sc-input settings-input" type="text" inputmode="url" autocomplete="off"
-               data-field="openAiBaseUrl" aria-label="${t("speech.endpointAria")}">
-      </div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-openai-model">${t("speech.model")}</label>
-        <input id="sc-openai-model" class="sc-input settings-input" type="text" autocomplete="off"
-               data-field="openAiModel" aria-label="${t("speech.modelAria")}">
-      </div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-openai-voice">${t("speech.voice")}</label>
-        <input id="sc-openai-voice" class="sc-input settings-input" type="text" autocomplete="off"
-               data-field="openAiVoice" aria-label="${t("speech.voiceAria")}">
-      </div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-key">${t("speech.key")}</label>
-        <div class="sc-key">
-          <input id="sc-key" class="sc-input settings-input" type="password" autocomplete="new-password" data-field="apiKey"
-                 aria-label="${t("speech.key")}" aria-describedby="sc-key-state">
-          <button type="button" class="sc-button sc-immediate settings-secondary" data-clear-key aria-label="${t("speech.clearKeyAria")}">${t("speech.clearKey")}</button>
+      <div class="sc-hero-audition">
+        <div class="sc-hero-summary">
+          <p class="sc-hero-voice">
+            <span class="sc-hero-voice-label">${TEXT.heroVoiceLabel}：</span>
+            <strong class="sc-hero-voice-value" data-hero-voice>正在读取…</strong>
+          </p>
+          <p class="sc-hero-transfer" data-hero-transfer>${TEXT.heroTransferOpenAi}</p>
         </div>
-        <p class="sc-field-hint settings-help" id="sc-key-state" data-key-state></p>
+        <div class="sc-hero-actions">
+          <button type="button" class="sc-btn sc-immediate" data-preview>${TEXT.preview}</button>
+          <button type="button" class="sc-btn sc-btn--quiet" data-stop-preview>${TEXT.stopPreview}</button>
+        </div>
       </div>
+
+      <p class="sc-hero-feedback" data-hero-feedback data-tone="neutral" role="status" hidden></p>
     </section>
 
-    <section class="sc-card settings-section" data-card="indextts" aria-labelledby="sc-indextts-heading">
-      <div class="sc-card-heading settings-section-copy"><h2 class="settings-section-heading" id="sc-indextts-heading">${t("speech.indextts")}</h2></div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-indextts-base">${t("speech.indexEndpoint")}</label>
-        <input id="sc-indextts-base" class="sc-input settings-input" type="text" inputmode="url" autocomplete="off"
-               data-field="indexTtsBaseUrl" aria-label="${t("speech.indexEndpoint")}">
-      </div>
-      <p class="sc-field-hint settings-help">${t("speech.indexHint")}</p>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-voice">${t("speech.voices")}</label>
-        <div class="sc-voice-row">
-          <select id="sc-voice" class="sc-input settings-input" data-voice-select aria-label="${t("speech.chooseVoice")}"></select>
-          <button type="button" class="sc-button sc-immediate settings-secondary" data-delete-voice hidden>${t("speech.deleteCopy")}</button>
+    <section class="sc-panel sc-workspace" aria-labelledby="sc-provider-heading">
+      <div class="sc-provider-bar">
+        <div class="sc-provider-copy">
+          <div class="sc-title-row">
+            <h2 class="sc-panel-title" id="sc-provider-heading">${TEXT.providerHeading}</h2>
+            <span class="sc-pill sc-pill--sm" data-channel-pill data-tone="neutral">${TEXT.channelPillOpenAi}</span>
+          </div>
+          <p class="sc-panel-sub" data-channel-note>${TEXT.providerNoteOpenAi}</p>
         </div>
-        <div class="sc-delete-confirm" data-delete-confirm hidden role="group" aria-label="${t("speech.confirm")}">
-          <p class="sc-delete-text" data-delete-text></p>
-          <div class="sc-delete-actions">
-            <button type="button" class="sc-button settings-secondary" data-delete-cancel>${t("speech.cancel")}</button>
-            <button type="button" class="sc-button sc-immediate settings-secondary" data-delete-confirm-btn>${t("speech.delete")}</button>
+        <div class="sc-provider-control">
+          <select id="sc-provider" class="sc-input settings-input" data-field="provider" aria-label="${TEXT.providerHeading}">
+            <option value="" disabled selected>正在加载…</option>
+          </select>
+        </div>
+      </div>
+
+      <hr class="sc-divider">
+
+      <div class="sc-subpanel" data-card="openai" role="region" aria-labelledby="sc-openai-heading">
+        <h3 class="sc-visually-hidden" id="sc-openai-heading">${TEXT.openAiHeading}</h3>
+        <div class="sc-grid-2">
+          <div class="sc-field">
+            <div class="sc-label-row">
+              <label class="sc-label" for="sc-openai-base">${TEXT.endpointLabel}</label>
+              <span class="sc-label-hint">${TEXT.endpointDefaultHint}</span>
+            </div>
+            <input id="sc-openai-base" class="sc-input settings-input" type="text" inputmode="url" autocomplete="off"
+                   data-field="openAiBaseUrl" aria-label="${TEXT.endpointAria}">
+            <p class="sc-field-hint">${TEXT.endpointHelp}</p>
+          </div>
+
+          <div class="sc-field">
+            <label class="sc-label" for="sc-openai-model">${TEXT.modelLabel}</label>
+            <input id="sc-openai-model" class="sc-input settings-input" type="text" autocomplete="off"
+                   data-field="openAiModel" aria-label="${TEXT.modelAria}" placeholder="${TEXT.modelPlaceholder}">
+            <div class="sc-chip-row" data-model-presets role="group" aria-label="常用语音模型预设"></div>
           </div>
         </div>
-      </div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-voice-name">${t("speech.newVoice")}</label>
-        <div class="sc-voice-row">
-          <input id="sc-voice-name" class="sc-input settings-input" type="text" maxlength="80" autocomplete="off"
-                 data-field="voiceName" aria-label="${t("speech.newVoice")}">
-          <button type="button" class="sc-button sc-immediate settings-secondary" data-import-voice>${t("speech.import")}</button>
+
+        <div class="sc-field">
+          <label class="sc-label" for="sc-openai-voice">${TEXT.voiceLabel}</label>
+          <input id="sc-openai-voice" class="sc-input settings-input" type="text" autocomplete="off"
+                 data-field="openAiVoice" aria-label="${TEXT.voiceAria}" placeholder="${TEXT.voicePlaceholder}">
+          <div class="sc-chip-row" data-voice-presets role="group" aria-label="常用音色预设"></div>
+          <p class="sc-field-hint">${TEXT.voiceHelp}</p>
         </div>
-        <p class="sc-field-hint settings-help">${t("speech.importHint")}</p>
+
+        <div class="sc-field">
+          <label class="sc-label" for="sc-key">${TEXT.keyLabel}</label>
+          <div class="sc-key">
+            <input id="sc-key" class="sc-input settings-input" type="password" autocomplete="new-password" data-field="apiKey"
+                   aria-label="${TEXT.keyLabel}" aria-describedby="sc-key-state" placeholder="${TEXT.keyPlaceholderEmpty}">
+            <button type="button" class="sc-btn sc-immediate" data-clear-key aria-label="${TEXT.clearKeyAria}">${TEXT.clearKey}</button>
+          </div>
+          <p class="sc-field-hint" id="sc-key-state" data-key-state></p>
+        </div>
+      </div>
+
+      <div class="sc-subpanel" data-card="indextts" role="region" aria-labelledby="sc-indextts-heading" hidden>
+        <h3 class="sc-visually-hidden" id="sc-indextts-heading">${TEXT.indexHeading}</h3>
+        <div class="sc-field">
+          <div class="sc-label-row">
+            <label class="sc-label" for="sc-indextts-base">${TEXT.indexEndpointLabel}</label>
+            <span class="sc-label-hint">${TEXT.indexDefaultHint}</span>
+          </div>
+          <input id="sc-indextts-base" class="sc-input settings-input" type="text" inputmode="url" autocomplete="off"
+                 data-field="indexTtsBaseUrl" aria-label="${TEXT.indexEndpointAria}">
+          <p class="sc-field-hint">${TEXT.indexHelp}</p>
+        </div>
+
+        <div class="sc-field sc-voice-library">
+          <div class="sc-label-row sc-voice-header">
+            <div class="sc-title-row">
+              <label class="sc-label" for="sc-voice">${TEXT.voicesLabel}</label>
+              <span class="sc-pill sc-pill--sm sc-num-pill" data-voice-count>0 / 32</span>
+            </div>
+            <button type="button" class="sc-btn sc-btn--sm sc-btn--danger-outline sc-immediate" data-delete-voice hidden>${TEXT.deleteCopy}</button>
+          </div>
+          <div class="sc-voice-proxy" aria-hidden="true">
+            <select id="sc-voice" class="sc-input settings-input" data-voice-select tabindex="-1" aria-label="${TEXT.voicesAria}"></select>
+          </div>
+          <div class="sc-voice-empty" data-voice-empty hidden>
+            <strong>${TEXT.voicesEmptyTitle}</strong>
+            <span>${TEXT.voicesEmptyDesc}</span>
+          </div>
+          <div class="sc-voice-list" data-voice-list role="listbox" aria-label="${TEXT.voicesLabel}"></div>
+          <div class="sc-delete-confirm" data-delete-confirm hidden role="group" aria-label="${TEXT.confirmTitle}">
+            <p class="sc-delete-text" data-delete-text></p>
+            <div class="sc-delete-actions">
+              <button type="button" class="sc-btn sc-btn--sm" data-delete-cancel>${TEXT.cancel}</button>
+              <button type="button" class="sc-btn sc-btn--sm sc-btn--danger sc-immediate" data-delete-confirm-btn>${TEXT.confirmDelete}</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sc-import-box">
+          <div class="sc-label-row">
+            <label class="sc-label" for="sc-voice-name">${TEXT.importTitle}</label>
+            <span class="sc-pill sc-pill--sm" data-tone="accent">${TEXT.importImmediateBadge}</span>
+          </div>
+          <div class="sc-voice-row">
+            <input id="sc-voice-name" class="sc-input settings-input" type="text" maxlength="80" autocomplete="off"
+                   data-field="voiceName" aria-label="${TEXT.newVoiceLabel}" placeholder="${TEXT.newVoicePlaceholder}">
+            <button type="button" class="sc-btn sc-immediate" data-import-voice>${TEXT.importButton}</button>
+          </div>
+          <p class="sc-field-hint">${TEXT.importHint}</p>
+        </div>
       </div>
     </section>
 
     <details class="sc-advanced settings-advanced">
-      <summary>${t("speech.advanced")}</summary>
-    <section class="sc-card settings-section" aria-labelledby="sc-play-heading">
-      <div class="sc-card-heading settings-section-copy"><h2 class="settings-section-heading" id="sc-play-heading">${t("speech.playback")}</h2></div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-rate">${t("speech.rate")}</label>
-        <div class="sc-slider-row">
-          <input id="sc-rate" type="range" min="0.5" max="2" step="0.1" data-field="rate" aria-label="${t("speech.rate")}">
-          <span class="sc-slider-value" data-rate-value></span>
+      <summary class="sc-advanced-summary">
+        <span class="sc-advanced-title">${TEXT.advancedSummary}</span>
+        <span class="sc-pill sc-pill--sm sc-advanced-meta" data-advanced-summary>1.0x · 80% · ${TEXT.summaryAutoOff}</span>
+      </summary>
+      <section class="sc-panel sc-advanced-panel" aria-labelledby="sc-play-heading">
+        <h2 class="sc-visually-hidden" id="sc-play-heading">${TEXT.playbackHeading}</h2>
+
+        <div class="sc-slider-grid">
+          <div class="sc-field sc-slider-card">
+            <div class="sc-label-row">
+              <label class="sc-label" for="sc-rate">${TEXT.rateLabel}</label>
+              <div class="sc-slider-badges">
+                <span class="sc-slider-value" data-rate-value>1.0x</span>
+                <button type="button" class="sc-chip sc-chip--mini" data-reset-rate>${TEXT.rateReset}</button>
+              </div>
+            </div>
+            <div class="sc-slider-row">
+              <input id="sc-rate" class="sc-range" type="range" min="0.5" max="2" step="0.1" data-field="rate" aria-label="${TEXT.rateLabel}">
+            </div>
+          </div>
+
+          <div class="sc-field sc-slider-card">
+            <div class="sc-label-row">
+              <label class="sc-label" for="sc-volume">${TEXT.volumeLabel}</label>
+              <span class="sc-slider-value" data-volume-value>100%</span>
+            </div>
+            <div class="sc-slider-row">
+              <input id="sc-volume" class="sc-range" type="range" min="0" max="1" step="0.05" data-field="volume" aria-label="${TEXT.volumeLabel}">
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-volume">${t("speech.volume")}</label>
-        <div class="sc-slider-row">
-          <input id="sc-volume" type="range" min="0" max="1" step="0.05" data-field="volume" aria-label="${t("speech.volume")}">
-          <span class="sc-slider-value" data-volume-value></span>
+
+        <div class="sc-switch-list">
+          <label class="sc-switch-row">
+            <span class="sc-switch-copy">
+              <span class="sc-switch-title">${TEXT.autoReadTitle}</span>
+              <span class="sc-switch-description">${TEXT.autoReadDesc}</span>
+            </span>
+            <input class="sc-switch" type="checkbox" role="switch" data-field="autoReadEnabled" aria-label="${TEXT.autoReadTitle}">
+          </label>
+          <label class="sc-switch-row">
+            <span class="sc-switch-copy">
+              <span class="sc-switch-title">${TEXT.dndTitle}</span>
+              <span class="sc-switch-description">${TEXT.dndDesc}</span>
+            </span>
+            <input class="sc-switch" type="checkbox" role="switch" data-field="doNotDisturb" aria-label="${TEXT.dndTitle}">
+          </label>
         </div>
-      </div>
-      <label class="sc-switch-row settings-row">
-        <span class="sc-switch-copy settings-row-copy"><span class="sc-switch-title settings-label">${t("speech.autoRead")}</span></span>
-        <input type="checkbox" role="switch" data-field="autoReadEnabled" aria-label="${t("speech.autoRead")}">
-      </label>
-      <label class="sc-switch-row settings-row">
-        <span class="sc-switch-copy settings-row-copy"><span class="sc-switch-title settings-label">${t("speech.dnd")}</span></span>
-        <input type="checkbox" role="switch" data-field="doNotDisturb" aria-label="${t("speech.dnd")}">
-      </label>
-      <div class="sc-field settings-field">
-        <label class="sc-label settings-label" for="sc-limit">${t("speech.limit")}</label>
-        <input id="sc-limit" class="sc-input sc-input--narrow settings-input" type="text" inputmode="numeric" autocomplete="off"
-               data-field="autoReadLimit" aria-label="${t("speech.limitAria")}">
-        <p class="sc-field-hint settings-help" data-limit-hint>${t("speech.limitHint")}</p>
+
+        <div class="sc-field sc-limit-field">
+          <label class="sc-label" for="sc-limit">${TEXT.limitLabel}</label>
+          <div class="sc-limit-row">
+            <div class="sc-limit-input-wrap">
+              <input id="sc-limit" class="sc-input sc-input--narrow settings-input" type="text" inputmode="numeric" autocomplete="off"
+                     data-field="autoReadLimit" aria-label="${TEXT.limitAria}" aria-describedby="sc-limit-error sc-limit-hint">
+              <span class="sc-limit-unit">${TEXT.limitUnit}</span>
+            </div>
+            <div class="sc-chip-row" data-limit-presets role="group" aria-label="常用字数上限"></div>
+          </div>
+          <p class="sc-field-error" id="sc-limit-error" data-limit-error role="alert"></p>
+          <p class="sc-field-hint" id="sc-limit-hint" data-limit-hint>${TEXT.limitHint}</p>
+        </div>
+      </section>
+    </details>
+
+    <section class="sc-panel sc-footer-panel" aria-label="保存语音设置">
+      <div class="sc-actions">
+        <p class="sc-footer-note">${TEXT.immediateHint}</p>
+        <button type="button" class="sc-btn sc-btn--primary" data-save>${TEXT.save}</button>
       </div>
     </section>
 
-    </details>
-
-    <div class="sc-actions settings-actions">
-      <button type="button" class="sc-button sc-immediate settings-secondary" data-preview>${t("speech.preview")}</button>
-      <button type="button" class="sc-button settings-secondary" data-stop-preview>${t("speech.stop")}</button>
-      <button type="button" class="sc-button sc-button--primary settings-secondary settings-primary" data-save>${t("speech.save")}</button>
-    </div>
-    <p class="sc-test-note settings-help">${t("speech.immediateHint")}</p>
-
     <div class="sc-feedback" aria-live="polite" aria-atomic="true">
-      <p class="sc-status settings-status" role="status" data-status></p>
-      <p class="sc-error settings-status is-error" role="alert" aria-live="assertive" data-error></p>
-      <button type="button" class="sc-button sc-retry settings-secondary" data-retry hidden>${t("speech.retry")}</button>
+      <p class="sc-banner sc-banner--status sc-status" role="status" data-status></p>
+      <p class="sc-banner sc-banner--error sc-error" role="alert" aria-live="assertive" data-error></p>
+      <button type="button" class="sc-btn sc-btn--sm sc-retry" data-retry hidden>${TEXT.reload}</button>
     </div>
   </div>`;
 
@@ -350,13 +466,42 @@ function clampVolume(value) {
   return Math.min(1, Math.max(0, n));
 }
 
+function parseAutoReadLimit(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const n = Number.parseInt(trimmed, 10);
+  if (n < 1 || n > 300) return null;
+  return n;
+}
+
 function formatRate(value) {
-  return t("speech.speedValue", { value: clampRate(value).toFixed(1) });
+  return formatText(TEXT.summaryRate, { rate: clampRate(value).toFixed(1) });
 }
 
 function formatVolume(value) {
-  const n = clampVolume(value);
-  return t("speech.volumeValue", { value: Math.round(n * 100) });
+  return formatText(TEXT.summaryVolume, { volume: Math.round(clampVolume(value) * 100) });
+}
+
+function setInputValueIfUnfocused(input, value) {
+  if (document.activeElement !== input && input.value !== value) {
+    input.value = value;
+  }
+}
+
+function syncSelectOptions(select, desiredOptions) {
+  const same = select.options.length === desiredOptions.length
+    && desiredOptions.every((item, index) => {
+      const existing = select.options[index];
+      return existing.value === item.value && existing.textContent === item.label;
+    });
+  if (same) return;
+  select.replaceChildren();
+  for (const item of desiredOptions) {
+    const option = document.createElement("option");
+    option.value = item.value;
+    option.textContent = item.label;
+    select.append(option);
+  }
 }
 
 export async function mount(container, context) {
@@ -366,6 +511,7 @@ export async function mount(container, context) {
   stylesheet.href = new URL("./speech.css", import.meta.url).href;
   stylesheet.dataset.settingsOwner = "speech";
   container.innerHTML = MARKUP;
+
   const advanced = container.querySelector(".sc-advanced");
   advanced.open = context?.state?.advancedOpen === true;
 
@@ -374,28 +520,43 @@ export async function mount(container, context) {
   let snapshot = null;
   let localError = "";
   let styleError = "";
-  let dirty = false;
+  let dirty = context?.state?.dirty === true;
   let retryCommand = null;
   let deleting = false;
+  let draftQueue = Promise.resolve();
 
   const root = container.querySelector(".sc-page");
+  const speechPill = container.querySelector("[data-speech-pill]");
+  const speechPillText = container.querySelector("[data-speech-pill-text]");
   const dirtyBanner = container.querySelector("[data-dirty]");
   const status = container.querySelector("[data-status]");
   const error = container.querySelector("[data-error]");
   const retry = container.querySelector("[data-retry]");
+  const heroVoiceValue = container.querySelector("[data-hero-voice]");
+  const heroTransferText = container.querySelector("[data-hero-transfer]");
+  const heroFeedback = container.querySelector("[data-hero-feedback]");
 
   const enabledSwitch = container.querySelector('[data-field="enabled"]');
   const providerSelect = container.querySelector("#sc-provider");
+  const channelPill = container.querySelector("[data-channel-pill]");
+  const channelNote = container.querySelector("[data-channel-note]");
   const openAiCard = container.querySelector('[data-card="openai"]');
   const indexTtsCard = container.querySelector('[data-card="indextts"]');
+
   const openAiBase = container.querySelector("#sc-openai-base");
   const openAiModel = container.querySelector("#sc-openai-model");
   const openAiVoice = container.querySelector("#sc-openai-voice");
+  const modelPresetsContainer = container.querySelector("[data-model-presets]");
+  const voicePresetsContainer = container.querySelector("[data-voice-presets]");
   const keyInput = container.querySelector("#sc-key");
   const keyState = container.querySelector("[data-key-state]");
   const clearKeyButton = container.querySelector("[data-clear-key]");
+
   const indexTtsBase = container.querySelector("#sc-indextts-base");
+  const voiceCountPill = container.querySelector("[data-voice-count]");
   const voiceSelect = container.querySelector("[data-voice-select]");
+  const voiceEmptyState = container.querySelector("[data-voice-empty]");
+  const voiceList = container.querySelector("[data-voice-list]");
   const deleteVoiceButton = container.querySelector("[data-delete-voice]");
   const deleteConfirm = container.querySelector("[data-delete-confirm]");
   const deleteText = container.querySelector("[data-delete-text]");
@@ -403,16 +564,112 @@ export async function mount(container, context) {
   const deleteConfirmButton = container.querySelector("[data-delete-confirm-btn]");
   const voiceNameInput = container.querySelector("#sc-voice-name");
   const importVoiceButton = container.querySelector("[data-import-voice]");
+
+  const advancedSummaryPill = container.querySelector("[data-advanced-summary]");
   const rateInput = container.querySelector("#sc-rate");
   const rateValue = container.querySelector("[data-rate-value]");
+  const resetRateButton = container.querySelector("[data-reset-rate]");
   const volumeInput = container.querySelector("#sc-volume");
   const volumeValue = container.querySelector("[data-volume-value]");
   const autoReadSwitch = container.querySelector('[data-field="autoReadEnabled"]');
   const doNotDisturbSwitch = container.querySelector('[data-field="doNotDisturb"]');
   const limitInput = container.querySelector("#sc-limit");
+  const limitError = container.querySelector("[data-limit-error]");
+  const limitPresetsContainer = container.querySelector("[data-limit-presets]");
+
   const previewButton = container.querySelector("[data-preview]");
   const stopPreviewButton = container.querySelector("[data-stop-preview]");
   const saveButton = container.querySelector("[data-save]");
+
+  function buildPresetChips() {
+    modelPresetsContainer.replaceChildren();
+    for (const model of OPENAI_MODEL_PRESETS) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "sc-chip";
+      chip.dataset.modelPreset = model;
+      chip.textContent = model;
+      chip.setAttribute("aria-pressed", "false");
+      chip.addEventListener("click", () => {
+        if (mode !== "ready") return;
+        openAiModel.value = model;
+        updatePresetHighlights();
+        if (model !== snapshot?.openAiModel) {
+          markDirty();
+          enqueueDraft("openAiModel", model);
+        }
+        renderHeroSummary();
+      });
+      modelPresetsContainer.append(chip);
+    }
+
+    voicePresetsContainer.replaceChildren();
+    for (const voice of OPENAI_VOICE_PRESETS) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "sc-chip";
+      chip.dataset.voicePreset = voice;
+      chip.textContent = voice;
+      chip.setAttribute("aria-pressed", "false");
+      chip.addEventListener("click", () => {
+        if (mode !== "ready") return;
+        openAiVoice.value = voice;
+        updatePresetHighlights();
+        if (voice !== snapshot?.openAiVoice) {
+          markDirty();
+          enqueueDraft("openAiVoice", voice);
+        }
+        renderHeroSummary();
+      });
+      voicePresetsContainer.append(chip);
+    }
+
+    limitPresetsContainer.replaceChildren();
+    for (const limit of AUTO_READ_LIMIT_PRESETS) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "sc-chip";
+      chip.dataset.limitPreset = String(limit);
+      chip.textContent = `${limit} ${TEXT.limitUnit}`;
+      chip.setAttribute("aria-pressed", "false");
+      chip.addEventListener("click", () => {
+        if (mode !== "ready") return;
+        limitInput.value = String(limit);
+        clearLimitError();
+        updatePresetHighlights();
+        if (limit !== snapshot?.autoReadLimit) {
+          markDirty();
+          enqueueDraft("autoReadLimit", limit);
+        }
+      });
+      limitPresetsContainer.append(chip);
+    }
+  }
+
+  function updatePresetHighlights() {
+    const currentModel = openAiModel.value.trim().toLowerCase();
+    for (const chip of modelPresetsContainer.querySelectorAll("[data-model-preset]")) {
+      chip.setAttribute("aria-pressed", String(chip.dataset.modelPreset.toLowerCase() === currentModel));
+    }
+    const currentVoice = openAiVoice.value.trim().toLowerCase();
+    for (const chip of voicePresetsContainer.querySelectorAll("[data-voice-preset]")) {
+      chip.setAttribute("aria-pressed", String(chip.dataset.voicePreset.toLowerCase() === currentVoice));
+    }
+    const currentLimit = parseAutoReadLimit(limitInput.value);
+    for (const chip of limitPresetsContainer.querySelectorAll("[data-limit-preset]")) {
+      chip.setAttribute("aria-pressed", String(currentLimit !== null && Number(chip.dataset.limitPreset) === currentLimit));
+    }
+  }
+
+  function clearLimitError() {
+    limitInput.removeAttribute("aria-invalid");
+    limitError.textContent = "";
+  }
+
+  function setLimitError(message) {
+    limitInput.setAttribute("aria-invalid", "true");
+    limitError.textContent = message;
+  }
 
   function setMode(nextMode) {
     mode = nextMode;
@@ -422,28 +679,142 @@ export async function mount(container, context) {
   function renderMode() {
     root.dataset.state = mode;
     const interactive = mode === "ready";
-    for (const control of container.querySelectorAll("input, select, button[data-save], button[data-preview], button[data-stop-preview], button[data-clear-key], button[data-import-voice], button[data-delete-voice], button[data-delete-confirm-btn], button[data-delete-cancel]"))
+    for (const control of container.querySelectorAll(
+      "input, select, button[data-save], button[data-preview], button[data-stop-preview], button[data-clear-key], button[data-import-voice], button[data-delete-voice], button[data-delete-confirm-btn], button[data-delete-cancel], button[data-model-preset], button[data-voice-preset], button[data-limit-preset], button[data-reset-rate], button[data-voice-id]"
+    )) {
       control.disabled = !interactive;
-    // API Key 输入框永不因读取失败而禁用：用户必须仍能输入。
+    }
+    if (interactive && resetRateButton) {
+      resetRateButton.disabled = Math.abs(Number(rateInput.value || 1) - 1) < 0.05;
+    }
+    // API Key 输入框永不因读取失败而禁用，保持只写可达。
     keyInput.disabled = mode === "busy";
-    // 删除确认态不受整体禁用影响：确认是页面内即时控件。
     if (deleting) {
       deleteConfirmButton.disabled = false;
       deleteCancel.disabled = false;
     }
     retry.hidden = mode === "loading" || mode === "busy" || !(localError || (snapshot && snapshot.errorText));
-    retry.textContent = retryCommand ? t("speech.retryChange") : t("speech.reload");
+    retry.textContent = retryCommand ? TEXT.retryChange : TEXT.reload;
     retry.disabled = mode === "loading" || mode === "busy";
   }
 
   function renderDirty() {
     dirtyBanner.hidden = !dirty;
+    context?.onDirtyChanged?.(dirty);
+  }
+
+  function setHeroFeedback(text = "", tone = "neutral") {
+    if (!heroFeedback) return;
+    heroFeedback.textContent = text;
+    heroFeedback.dataset.tone = tone;
+    heroFeedback.hidden = !text;
+  }
+
+  function renderHeroSummary() {
+    if (!snapshot || !heroVoiceValue || !heroTransferText) return;
+    if (snapshot.isIndexTts) {
+      const selectedVoice = snapshot.voices.find(v => v.id === (voiceSelect.value || snapshot.selectedVoiceId));
+      heroVoiceValue.textContent = selectedVoice
+        ? `IndexTTS · ${selectedVoice.name}`
+        : `IndexTTS · ${TEXT.heroVoiceUnset}`;
+      heroTransferText.textContent = TEXT.heroTransferIndexTts;
+      return;
+    }
+
+    const voice = (openAiVoice.value || snapshot.openAiVoice || "").trim() || "未填写";
+    const model = (openAiModel.value || snapshot.openAiModel || "").trim();
+    heroVoiceValue.textContent = model ? `OpenAI 兼容 · ${voice}（${model}）` : `OpenAI 兼容 · ${voice}`;
+    heroTransferText.textContent = TEXT.heroTransferOpenAi;
+  }
+
+  function renderHeaderBadges() {
+    if (!snapshot) return;
+    if (!snapshot.enabled) {
+      speechPill.dataset.tone = "neutral";
+      speechPillText.textContent = TEXT.stateOff;
+    } else if (snapshot.autoReadEnabled) {
+      speechPill.dataset.tone = "ok";
+      speechPillText.textContent = TEXT.stateOnAuto;
+    } else {
+      speechPill.dataset.tone = "ok";
+      speechPillText.textContent = TEXT.stateOnManual;
+    }
+
+    const rateText = formatRate(snapshot.rate);
+    const volText = formatVolume(snapshot.volume);
+    const autoText = snapshot.autoReadEnabled
+      ? formatText(TEXT.summaryAutoOn, { limit: snapshot.autoReadLimit })
+      : TEXT.summaryAutoOff;
+    advancedSummaryPill.textContent = `${rateText} · ${volText} · ${autoText}`;
   }
 
   function renderProviderCards() {
     if (!snapshot) return;
     openAiCard.hidden = !snapshot.isOpenAiCompatible;
     indexTtsCard.hidden = !snapshot.isIndexTts;
+    channelPill.textContent = snapshot.isIndexTts ? TEXT.channelPillIndexTts : TEXT.channelPillOpenAi;
+    channelPill.dataset.tone = "neutral";
+    channelNote.textContent = snapshot.isIndexTts ? TEXT.providerNoteIndexTts : TEXT.providerNoteOpenAi;
+  }
+
+  function renderVoices() {
+    if (!snapshot) return;
+    const previous = voiceSelect.value;
+    voiceCountPill.textContent = `${snapshot.voiceCount} / ${snapshot.voiceLimit}`;
+
+    syncSelectOptions(voiceSelect, [
+      { value: "", label: TEXT.noVoiceOption },
+      ...snapshot.voices.map(voice => ({ value: voice.id, label: voice.name })),
+    ]);
+
+    const selected = snapshot.voices.some(v => v.id === snapshot.selectedVoiceId) ? snapshot.selectedVoiceId : "";
+    if (voiceSelect.value !== selected) {
+      voiceSelect.value = selected;
+      voiceSelect.dispatchEvent(new Event("change"));
+    }
+    if (selected !== previous && deleting) exitDeleteConfirm();
+    deleteVoiceButton.hidden = selected === "";
+    deleteVoiceButton.disabled = mode !== "ready";
+
+    voiceEmptyState.hidden = snapshot.voices.length > 0;
+    voiceList.hidden = snapshot.voices.length === 0;
+    voiceList.replaceChildren();
+    for (const voice of snapshot.voices) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "sc-voice-item";
+      item.setAttribute("role", "option");
+      item.dataset.voiceId = voice.id;
+      const isSelected = voice.id === selected;
+      item.setAttribute("aria-selected", String(isSelected));
+      item.disabled = mode !== "ready";
+
+      const dot = document.createElement("span");
+      dot.className = "sc-voice-radio";
+      dot.setAttribute("aria-hidden", "true");
+
+      const name = document.createElement("span");
+      name.className = "sc-voice-name";
+      name.textContent = voice.name;
+
+      item.append(dot, name);
+      if (isSelected) {
+        const badge = document.createElement("span");
+        badge.className = "sc-pill sc-pill--sm";
+        badge.dataset.tone = "accent";
+        badge.textContent = TEXT.voiceActiveTag;
+        item.append(badge);
+      }
+
+      item.addEventListener("click", () => {
+        if (mode !== "ready" || voice.id === snapshot?.selectedVoiceId) return;
+        markDirty();
+        if (deleting) exitDeleteConfirm();
+        enqueueDraftCommand("speech.selectVoice", { voiceId: voice.id });
+      });
+
+      voiceList.append(item);
+    }
   }
 
   function renderSnapshot() {
@@ -451,64 +822,59 @@ export async function mount(container, context) {
     status.textContent = ownerFeedback(snapshot.statusText);
     error.textContent = localError || ownerFeedback(snapshot.errorText) || styleError;
 
-    providerSelect.replaceChildren();
-    for (const provider of snapshot.providers) {
-      const option = document.createElement("option");
-      option.value = provider.id;
-      option.textContent = english[`speech.provider.${provider.id}`] || provider.displayName;
-      providerSelect.append(option);
+    syncSelectOptions(
+      providerSelect,
+      snapshot.providers.map(provider => ({
+        value: provider.id,
+        label: providerDisplayLabel(provider),
+      }))
+    );
+    if (providerSelect.value !== snapshot.provider) {
+      providerSelect.value = snapshot.provider;
+      providerSelect.dispatchEvent(new Event("change"));
     }
-    providerSelect.value = snapshot.provider;
 
-    openAiBase.value = snapshot.openAiBaseUrl;
-    openAiModel.value = snapshot.openAiModel;
-    openAiVoice.value = snapshot.openAiVoice;
-    keyState.textContent = t("speech." + (snapshot.isKeySaved ? "keySaved" : "keyNotSaved"));
+    setInputValueIfUnfocused(openAiBase, snapshot.openAiBaseUrl);
+    setInputValueIfUnfocused(openAiModel, snapshot.openAiModel);
+    setInputValueIfUnfocused(openAiVoice, snapshot.openAiVoice);
+    keyState.textContent = snapshot.isKeySaved ? TEXT.keySaved : TEXT.keyNotSaved;
+    keyInput.placeholder = snapshot.isKeySaved ? TEXT.keyPlaceholderSaved : TEXT.keyPlaceholderEmpty;
 
-    indexTtsBase.value = snapshot.indexTtsBaseUrl;
+    setInputValueIfUnfocused(indexTtsBase, snapshot.indexTtsBaseUrl);
     renderVoices();
+    setInputValueIfUnfocused(voiceNameInput, snapshot.voiceName);
 
-    voiceNameInput.value = snapshot.voiceName;
+    const rate = clampRate(snapshot.rate);
+    rateInput.value = String(rate);
+    rateValue.textContent = formatRate(rate);
+    resetRateButton.disabled = mode !== "ready" || Math.abs(rate - 1) < 0.05;
 
-    rateInput.value = String(clampRate(snapshot.rate));
-    rateValue.textContent = formatRate(snapshot.rate);
-    volumeInput.value = String(clampVolume(snapshot.volume));
-    volumeValue.textContent = formatVolume(snapshot.volume);
+    const volume = clampVolume(snapshot.volume);
+    volumeInput.value = String(volume);
+    volumeValue.textContent = formatVolume(volume);
 
     enabledSwitch.checked = snapshot.enabled;
     autoReadSwitch.checked = snapshot.autoReadEnabled;
     doNotDisturbSwitch.checked = snapshot.doNotDisturb;
-    limitInput.value = String(snapshot.autoReadLimit);
 
-    renderProviderCards();
-  }
-
-  function renderVoices() {
-    if (!snapshot) return;
-    const previous = voiceSelect.value;
-    voiceSelect.replaceChildren();
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = t("speech.noVoice");
-    voiceSelect.append(placeholder);
-    for (const voice of snapshot.voices) {
-      const option = document.createElement("option");
-      option.value = voice.id;
-      option.textContent = voice.name;
-      voiceSelect.append(option);
+    if (document.activeElement !== limitInput && limitError.textContent === "") {
+      limitInput.value = String(snapshot.autoReadLimit);
     }
-    const selected = snapshot.voices.some(v => v.id === snapshot.selectedVoiceId) ? snapshot.selectedVoiceId : "";
-    voiceSelect.value = selected;
-    if (selected !== previous && deleting) exitDeleteConfirm();
-    deleteVoiceButton.hidden = selected === "";
-    deleteVoiceButton.disabled = mode !== "ready";
+
+    updatePresetHighlights();
+    renderHeaderBadges();
+    renderProviderCards();
+    renderHeroSummary();
   }
 
   function renderDeleteConfirm() {
     if (!snapshot || !deleting) return;
     const voice = snapshot.voices.find(v => v.id === snapshot.selectedVoiceId);
-    if (!voice) { exitDeleteConfirm(); return; }
-    deleteText.textContent = t("speech.deletePrompt", { name: voice.name });
+    if (!voice) {
+      exitDeleteConfirm();
+      return;
+    }
+    deleteText.textContent = formatText(TEXT.deletePrompt, { name: voice.name });
     deleteVoiceButton.hidden = true;
     deleteConfirm.hidden = false;
   }
@@ -552,22 +918,74 @@ export async function mount(container, context) {
       if (disposed) return;
       snapshot = current;
       renderSnapshot();
+      renderDirty();
       setMode("ready");
     } catch {
       if (disposed) return;
-      localError = t("speech.loadFailed");
+      localError = TEXT.loadFailed;
       retryCommand = null;
+      if (providerSelect.options.length === 1 && providerSelect.options[0].value === "") {
+        providerSelect.options[0].textContent = "未能读取通道";
+        providerSelect.dispatchEvent(new Event("change"));
+      }
       if (snapshot) renderSnapshot();
       else error.textContent = localError;
       setMode("read-error");
     }
   }
 
+  // 在执行保存 / 试听 / 导入前冲刷尚未失去焦点的文本输入，确保最新草稿先抵达后端。
+  async function flushPendingInputsBeforeAction() {
+    if (!snapshot) return true;
+    if (limitInput.value !== String(snapshot.autoReadLimit)) {
+      const parsed = parseAutoReadLimit(limitInput.value);
+      if (parsed === null) {
+        setLimitError(TEXT.limitInvalid);
+        limitInput.focus({ preventScroll: true });
+        return false;
+      }
+      clearLimitError();
+      await applyDraftCommand("speech.setDraft", { field: "autoReadLimit", value: parsed });
+    }
+    const textDrafts = [
+      ["openAiBaseUrl", openAiBase.value, snapshot.openAiBaseUrl],
+      ["openAiModel", openAiModel.value, snapshot.openAiModel],
+      ["openAiVoice", openAiVoice.value, snapshot.openAiVoice],
+      ["indexTtsBaseUrl", indexTtsBase.value, snapshot.indexTtsBaseUrl],
+      ["voiceName", voiceNameInput.value, snapshot.voiceName],
+    ];
+    for (const [field, currentValue, knownValue] of textDrafts) {
+      if (currentValue !== knownValue) {
+        await applyDraftCommand("speech.setDraft", { field, value: currentValue });
+      }
+    }
+    return true;
+  }
+
   async function sendCommand(type, payload = {}) {
     if (disposed || mode !== "ready") return;
+    if (type === "speech.save") {
+      const parsed = parseAutoReadLimit(limitInput.value);
+      if (parsed === null) {
+        advanced.open = true;
+        setLimitError(TEXT.limitInvalid);
+        limitInput.focus({ preventScroll: true });
+        return;
+      }
+    }
+
     setMode("busy");
     localError = "";
     retryCommand = null;
+    const isAudition = type === "speech.preview" || type === "speech.stopPreview";
+    if (type === "speech.preview") setHeroFeedback(TEXT.heroPreviewBusy, "neutral");
+    else if (!isAudition) setHeroFeedback("");
+    await draftQueue;
+    if (type === "speech.save" || type === "speech.preview" || type === "speech.importVoice") {
+      await flushPendingInputsBeforeAction();
+    }
+    if (disposed) return;
+
     const previousSnapshot = snapshot;
     try {
       const result = await context.request(type, payload);
@@ -579,21 +997,28 @@ export async function mount(container, context) {
       if (type === "speech.clearKey") keyInput.value = "";
       renderSnapshot();
       renderDirty();
+      if (isAudition) {
+        const notice = ownerFeedback(updated.errorText || updated.statusText);
+        setHeroFeedback(notice, updated.errorText ? "danger" : "ok");
+      }
       setMode("ready");
     } catch (caught) {
       if (disposed) return;
-      const message = t("speech.notCompleted");
+      const message = TEXT.notCompleted;
       const failedSnapshot = normalizeSnapshot(caught?.details);
       if (failedSnapshot) {
         snapshot = failedSnapshot;
         renderSnapshot();
         renderDirty();
-        presentFailure(failedSnapshot.errorText || message, { type, payload });
+        const err = failedSnapshot.errorText || message;
+        if (isAudition) setHeroFeedback(ownerFeedback(err), "danger");
+        presentFailure(err, { type, payload });
         return;
       }
       snapshot = previousSnapshot;
       if (snapshot) renderSnapshot();
       else error.textContent = message;
+      if (isAudition) setHeroFeedback(message, "danger");
       setMode("ready");
     }
   }
@@ -605,7 +1030,6 @@ export async function mount(container, context) {
     }
   }
 
-  // 草稿/选择类命令：不占用全局 busy，避免连续输入（如拖动滑块）时后续事件被丢弃。
   async function applyDraftCommand(type, payload = {}) {
     if (disposed) return;
     localError = "";
@@ -624,23 +1048,32 @@ export async function mount(container, context) {
         snapshot = failedSnapshot;
         renderSnapshot();
         renderDirty();
-        localError = failedSnapshot.errorText || "";
-        error.textContent = localError || snapshot.errorText;
+        localError = ownerFeedback(failedSnapshot.errorText || "");
+        error.textContent = localError || ownerFeedback(snapshot.errorText);
       } else {
-        error.textContent = t("speech.notCompleted");
+        error.textContent = TEXT.notCompleted;
       }
     }
   }
 
-  // 四类立即副作用（试听 / 清除密钥 / 导入 / 删除）与普通草稿字段视觉区分：
-  // 这些按钮带 .sc-immediate 样式（左侧强调条），与草稿输入框明显不同；保存按钮为填充主色。
+  function enqueueDraftCommand(type, payload = {}) {
+    draftQueue = draftQueue.then(() => applyDraftCommand(type, payload));
+    return draftQueue;
+  }
+
+  function enqueueDraft(field, value) {
+    return enqueueDraftCommand("speech.setDraft", { field, value });
+  }
+
+  buildPresetChips();
+  renderDirty();
 
   providerSelect.addEventListener("change", () => {
     if (mode !== "ready") return;
     const value = providerSelect.value;
     if (value !== snapshot?.provider) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "provider", value });
+      enqueueDraft("provider", value);
     }
   });
 
@@ -649,33 +1082,41 @@ export async function mount(container, context) {
     const value = openAiBase.value;
     if (value !== snapshot?.openAiBaseUrl) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "openAiBaseUrl", value });
+      enqueueDraft("openAiBaseUrl", value);
     }
   });
 
+  openAiModel.addEventListener("input", () => {
+    updatePresetHighlights();
+    renderHeroSummary();
+  });
   openAiModel.addEventListener("change", () => {
     if (mode !== "ready") return;
     const value = openAiModel.value;
     if (value !== snapshot?.openAiModel) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "openAiModel", value });
+      enqueueDraft("openAiModel", value);
     }
   });
 
+  openAiVoice.addEventListener("input", () => {
+    updatePresetHighlights();
+    renderHeroSummary();
+  });
   openAiVoice.addEventListener("change", () => {
     if (mode !== "ready") return;
     const value = openAiVoice.value;
     if (value !== snapshot?.openAiVoice) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "openAiVoice", value });
+      enqueueDraft("openAiVoice", value);
     }
   });
 
-  // 密钥只写不读：输入即提交到 pending，但值从不回显到 DOM 文本或其它控件。
+  // 密钥只写不读：输入即提交到后端待写入区，值永不存入页面快照或 DOM。
   keyInput.addEventListener("input", () => {
     if (mode !== "ready") return;
     markDirty();
-    void applyDraftCommand("speech.setDraft", { field: "apiKey", value: keyInput.value });
+    enqueueDraft("apiKey", keyInput.value);
   });
 
   clearKeyButton.addEventListener("click", () => {
@@ -688,7 +1129,7 @@ export async function mount(container, context) {
     const value = indexTtsBase.value;
     if (value !== snapshot?.indexTtsBaseUrl) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "indexTtsBaseUrl", value });
+      enqueueDraft("indexTtsBaseUrl", value);
     }
   });
 
@@ -703,12 +1144,11 @@ export async function mount(container, context) {
     }
     markDirty();
     if (deleting) exitDeleteConfirm();
-    void applyDraftCommand("speech.selectVoice", { voiceId: value });
+    enqueueDraftCommand("speech.selectVoice", { voiceId: value });
   });
 
   deleteVoiceButton.addEventListener("click", () => {
     if (mode !== "ready" || !snapshot?.selectedVoiceId) return;
-    // 页面内联二段式确认：不使用 window.confirm / alert。
     enterDeleteConfirm();
   });
 
@@ -730,13 +1170,12 @@ export async function mount(container, context) {
     const value = voiceNameInput.value;
     if (value !== snapshot?.voiceName) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "voiceName", value });
+      enqueueDraft("voiceName", value);
     }
   });
 
   importVoiceButton.addEventListener("click", () => {
     if (mode !== "ready") return;
-    // 文件选取由宿主原生 picker 完成，命令不带路径；此处只发信令。
     void sendCommand("speech.importVoice", {});
   });
 
@@ -745,7 +1184,7 @@ export async function mount(container, context) {
     const value = enabledSwitch.checked;
     if (value !== snapshot?.enabled) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "enabled", value });
+      enqueueDraft("enabled", value);
     }
   });
 
@@ -754,7 +1193,7 @@ export async function mount(container, context) {
     const value = autoReadSwitch.checked;
     if (value !== snapshot?.autoReadEnabled) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "autoReadEnabled", value });
+      enqueueDraft("autoReadEnabled", value);
     }
   });
 
@@ -763,7 +1202,7 @@ export async function mount(container, context) {
     const value = doNotDisturbSwitch.checked;
     if (value !== snapshot?.doNotDisturb) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "doNotDisturb", value });
+      enqueueDraft("doNotDisturb", value);
     }
   });
 
@@ -771,8 +1210,20 @@ export async function mount(container, context) {
     if (mode !== "ready") return;
     const value = Number(rateInput.value);
     rateValue.textContent = formatRate(value);
+    resetRateButton.disabled = Math.abs(value - 1) < 0.05;
     markDirty();
-    void applyDraftCommand("speech.setDraft", { field: "rate", value });
+    enqueueDraft("rate", value);
+  });
+
+  resetRateButton.addEventListener("click", () => {
+    if (mode !== "ready") return;
+    rateInput.value = "1";
+    rateValue.textContent = formatRate(1);
+    resetRateButton.disabled = true;
+    if (snapshot && Math.abs(snapshot.rate - 1) >= 0.05) {
+      markDirty();
+      enqueueDraft("rate", 1);
+    }
   });
 
   volumeInput.addEventListener("input", () => {
@@ -780,15 +1231,30 @@ export async function mount(container, context) {
     const value = Number(volumeInput.value);
     volumeValue.textContent = formatVolume(value);
     markDirty();
-    void applyDraftCommand("speech.setDraft", { field: "volume", value });
+    enqueueDraft("volume", value);
+  });
+
+  limitInput.addEventListener("input", () => {
+    const parsed = parseAutoReadLimit(limitInput.value);
+    if (parsed !== null) {
+      clearLimitError();
+    }
+    updatePresetHighlights();
   });
 
   limitInput.addEventListener("change", () => {
     if (mode !== "ready") return;
-    const value = limitInput.value;
-    if (value !== String(snapshot?.autoReadLimit)) {
+    const parsed = parseAutoReadLimit(limitInput.value);
+    if (parsed === null) {
+      setLimitError(TEXT.limitInvalid);
+      return;
+    }
+    clearLimitError();
+    limitInput.value = String(parsed);
+    updatePresetHighlights();
+    if (parsed !== snapshot?.autoReadLimit) {
       markDirty();
-      void applyDraftCommand("speech.setDraft", { field: "autoReadLimit", value });
+      enqueueDraft("autoReadLimit", parsed);
     }
   });
 
@@ -818,10 +1284,11 @@ export async function mount(container, context) {
     : () => {};
 
   function getState() {
+    const parsedLimit = parseAutoReadLimit(limitInput.value);
     return {
       dirty,
       advancedOpen: advanced.open,
-      // 注意：apiKey 不写入页面状态（只写不读，避免把密钥暂存到内存快照）。
+      // 注意：apiKey 不进入页面状态快照，避免凭据被临时缓存在内存态。
       draft: {
         enabled: enabledSwitch.checked,
         provider: providerSelect.value,
@@ -832,7 +1299,7 @@ export async function mount(container, context) {
         voiceName: voiceNameInput.value,
         autoReadEnabled: autoReadSwitch.checked,
         doNotDisturb: doNotDisturbSwitch.checked,
-        autoReadLimit: limitInput.value,
+        autoReadLimit: parsedLimit ?? limitInput.value,
         rate: Number(rateInput.value),
         volume: Number(volumeInput.value),
       },
@@ -853,7 +1320,7 @@ export async function mount(container, context) {
   const stylesheetLoaded = await waitForStylesheet(stylesheet, signal);
   if (disposed) return dispose;
   if (!stylesheetLoaded) {
-    styleError = t("speech.styleFailed");
+    styleError = TEXT.styleFailed;
     error.textContent = styleError;
   }
   void refreshSnapshot(true);

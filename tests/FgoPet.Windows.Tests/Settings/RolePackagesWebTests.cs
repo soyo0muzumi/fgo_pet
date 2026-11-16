@@ -72,14 +72,14 @@ public sealed class RolePackagesWebTests
                 LogBoundary("webview-ready", "role-packages-root", "rolePackages.get", "success");
 
                 Assert.Equal("1", await Script(web, "document.querySelectorAll('main h1#page-title').length"));
-                Assert.Equal("Characters", await Script(web, "document.querySelector('#page-title').textContent"));
+                Assert.Equal("角色包", await Script(web, "document.querySelector('#page-title').textContent"));
                 Assert.Equal("0", await Script(web, "document.querySelector('[data-role-packages-page] h1') ? '1' : '0'"));
                 Assert.Equal("community.sample", await Script(web,
                     "document.querySelector('[data-package-card]')?.dataset.packageId ?? ''"));
                 Assert.Equal(0, installer.InstallCount);
                 Assert.Empty(portrait.Activations);
                 window.Width = 824;
-                Assert.Equal("Choose local file", await Script(web, "document.querySelector('[data-select-file]').textContent.trim()"));
+                Assert.Equal("选择本地文件", await Script(web, "document.querySelector('[data-select-file]').textContent.trim()"));
                 Assert.Equal("true", await Script(web, "(() => { const input=document.querySelector('[data-catalog-search]').getBoundingClientRect(), picker=document.querySelector('[data-select-file]').getBoundingClientRect(); return input.width>0 && picker.width>0 && picker.height>=32 && picker.top>=input.bottom; })()"));
                 Assert.Equal("true", await Script(web, "(() => { const input=document.querySelector('[data-catalog-search]').getBoundingClientRect(); return input.height>=36 && input.left>=0 && input.right<=innerWidth; })()"));
                 await MarginCharacterCapture.Save(web, "characters-catalog");
@@ -95,7 +95,7 @@ public sealed class RolePackagesWebTests
                 await WaitUntil(async () => await Script(web,
                     "document.querySelector('[data-detail-header] [data-detail-name]')?.textContent ?? ''") == "测试角色");
                 LogBoundary("webview-navigation", "role-packages-root", "rolePackages.open", "success");
-                Assert.Contains("Back", await Script(web, "document.querySelector('[data-back-to-catalog]').textContent"));
+                Assert.Contains("返回", await Script(web, "document.querySelector('[data-back-to-catalog]').textContent"));
                 Assert.Equal("inline-flex", await Script(web, "getComputedStyle(document.querySelector('#settings-back')).display"));
                 Assert.Equal("none", await Script(web, "getComputedStyle(document.querySelector('[data-back-to-catalog]')).display"));
                 Assert.Equal("true", await Script(web, "document.querySelector('#settings-back').getBoundingClientRect().bottom < document.querySelector('#page-title').getBoundingClientRect().top"));

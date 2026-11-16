@@ -1,55 +1,1206 @@
-/* Character catalogue and detail content; the shared shell owns headings and scrolling. */
-.rp-page { container-type:inline-size; }
-.rp-feedback,.rp-catalog,.rp-detail { display:grid; gap:16px; min-width:0; }
-.rp-feedback p:empty,.rp-scan-status:empty,.rp-inline-status:empty { display:none; }
-.rp-feedback:has([data-busy][hidden]):has([data-error][hidden]):has([data-status]:empty):has([data-diagnostic][hidden]):has([data-retry][hidden]) { display:none; }
-.rp-feedback [data-error],.rp-detail-unavailable,.rp-availability[data-state=unavailable] { color:var(--danger); }
-.rp-diagnostic { display:grid; gap:6px; padding:12px; border-left:2px solid var(--accent); background:var(--paper-sunk); }
-.rp-toolbar { display:grid; gap:12px; padding-bottom:18px; border-bottom:1px solid var(--rule); }
-.rp-import-actions { padding:0; }
-.rp-file-name,.rp-scan-status,.rp-inline-status,.rp-safety-note,.rp-compatibility,.rp-availability { color:var(--muted); font-size:12px; line-height:1.75; overflow-wrap:anywhere; }
-.rp-file-name { margin:0!important; }
-.rp-safety-note { color:var(--faint); font-size:11px; }
-.rp-text-button { justify-self:start; }
-.rp-package-grid { display:grid; gap:12px; min-width:0; }
-.rp-package-card { display:grid; grid-template-columns:88px minmax(0,1fr); align-items:start; gap:18px; }
-.rp-package-art { position:relative; display:grid; place-items:center; min-width:0; height:126px; overflow:hidden; border-radius:7px; background:var(--paper-sunk); }
-.rp-package-image { width:100%; height:126px; object-fit:contain; }
-.rp-package-fallback { padding:8px; color:var(--faint); font-size:11px; text-align:center; }
-.rp-package-copy { display:grid; gap:7px; min-width:0; justify-items:start; }
-.rp-package-name { color:var(--ink); font:400 20px/1.35 var(--voice); overflow-wrap:anywhere; }
-.rp-package-meta,.rp-package-state,.rp-active-label { color:var(--muted); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
-.rp-active-label { color:var(--accent); }
-.rp-badge,.rp-current-tag { display:inline-flex; max-width:100%; padding:2px 7px; border-radius:4px; background:var(--paper-sunk); color:var(--muted); font-size:10px; line-height:1.6; overflow-wrap:anywhere; }
-.rp-current-tag { background:var(--accent-soft); color:var(--accent); }
-.rp-detail-header { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:10px 18px; padding-bottom:18px; border-bottom:1px solid var(--rule); }
-.rp-detail-title { min-width:0; }
-.rp-detail-title h2 { color:var(--ink); font:400 22px/1.4 var(--voice); overflow-wrap:anywhere; }
-.rp-detail-title p { margin-top:4px; color:var(--muted); font-size:12px; }
-.rp-detail-preview { grid-column:2; grid-row:1 / 3; width:78px; height:108px; object-fit:contain; border-radius:7px; background:var(--paper-sunk); }
-.rp-detail-header>.rp-badge { justify-self:start; }
-.rp-detail-unavailable { grid-column:1 / -1; font-size:12px; }
-.rp-tabs { display:flex; flex-wrap:wrap; gap:7px; padding-bottom:16px; border-bottom:1px solid var(--rule); }
-.rp-tabs button.is-selected { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
-.rp-section-panel,.rp-card,.rp-settings-list { display:grid; gap:18px; min-width:0; }
-.rp-card-heading { display:flex; align-items:start; justify-content:space-between; gap:14px; min-width:0; }
-.rp-card-heading>div { min-width:0; }
-.rp-card-heading p { margin-top:5px; }
-.rp-appearance-list { display:grid; gap:8px; }
-.rp-appearance-choice { display:flex; align-items:center; gap:10px; padding:12px; border:1px solid var(--rule); border-radius:7px; background:var(--paper); cursor:pointer; }
-.rp-appearance-choice:has(input:checked) { border-color:var(--accent); background:var(--accent-soft); }
-.rp-appearance-choice input,.rp-address-modes input { flex:none; accent-color:var(--accent); }
-.rp-appearance-copy { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
-.rp-appearance-copy strong { font-size:13px; font-weight:500; overflow-wrap:anywhere; }
-.rp-address-modes { margin:0; padding:0; border:0; }
-.rp-address-modes legend { margin-bottom:8px; padding:0; color:var(--ink); font-size:12px; font-weight:500; }
-.rp-address-modes label { display:flex; gap:9px; align-items:center; font-size:13px; }
-.rp-default-address { padding:12px; border-left:2px solid var(--rule-2); color:var(--muted); font-size:12px; line-height:1.7; overflow-wrap:anywhere; }
-.rp-info-list { gap:0; margin:0; }
-.rp-info-list>div { display:grid; grid-template-columns:minmax(80px,.35fr) minmax(0,1fr); gap:18px; padding:12px 0; border-bottom:1px solid var(--rule); }
-.rp-info-list dt { color:var(--muted); font-size:12px; }
-.rp-info-list dd { margin:0; min-width:0; overflow-wrap:anywhere; font-size:13px; }
-.rp-notice { padding:12px; border-left:2px solid var(--accent); background:var(--paper-sunk); color:var(--muted); font-size:12px; line-height:1.7; }
-.rp-availability[data-state=available] { color:var(--ok); }
-.rp-page[data-state=busy] .rp-package-card { opacity:.65; }
-@container(max-width:400px) { .rp-package-card { grid-template-columns:64px minmax(0,1fr); gap:12px; } .rp-package-art,.rp-package-image { height:104px; } .rp-card-heading { flex-direction:column; } .rp-detail-preview { width:62px; height:90px; } }
+/* 角色包（RolePackages）：暖纸留白与低饱和玛修粉樱点缀，对齐「桌宠外观 / 语音」统一视觉系统。 */
+
+:root[data-theme="dark"] .rp-page { color-scheme: dark; }
+:root[data-theme="light"] .rp-page { color-scheme: light; }
+
+.settings-main:has(.rp-page) {
+  background-color: light-dark(#faf7f2, var(--page, #201e20));
+}
+
+.page-content > div:has(.rp-page) {
+  animation: none;
+}
+
+.rp-page {
+  --rp-sheet: light-dark(#ffffff, var(--paper, #292629));
+  --rp-well: light-dark(#f6f2ec, var(--paper-sunk, #343033));
+  --rp-hover: light-dark(#f4efe8, #383337);
+  --rp-ink: light-dark(#2e2a26, var(--ink, #f2ede6));
+  --rp-muted: light-dark(#6d665e, var(--muted, #b6aea5));
+  --rp-line: light-dark(#e8e0d5, var(--rule, #3b3538));
+  --rp-control-line: light-dark(#d8cfc3, var(--rule-2, #4c4448));
+
+  --rp-accent: light-dark(#f5bfd9, #e796be);
+  --rp-accent-hover: light-dark(#efa8cb, #efa9cb);
+  --rp-accent-line: light-dark(#e397bd, #cf7ca5);
+  --rp-on-accent: light-dark(#4a1c33, #28101c);
+  --rp-accent-text: light-dark(#9e436c, #f3b3d2);
+  --rp-accent-soft: light-dark(#fdf2f7, rgba(231, 150, 190, .14));
+
+  --rp-ok: light-dark(#156f39, #58bd7b);
+  --rp-ok-soft: light-dark(#eef7f1, rgba(88, 189, 123, .14));
+  --rp-ok-line: light-dark(#cce5d5, rgba(88, 189, 123, .32));
+
+  --rp-danger: light-dark(#b42318, #f87171);
+  --rp-danger-soft: light-dark(#fdf2f2, rgba(248, 113, 113, .13));
+  --rp-danger-line: light-dark(#f1cccc, rgba(248, 113, 113, .32));
+
+  --rp-elevation: none;
+  --primary: var(--rp-accent);
+  --primary-hover: var(--rp-accent-hover);
+  --on-accent: var(--rp-on-accent);
+
+  container-type: inline-size;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-bottom: 24px;
+  color: var(--rp-ink);
+  font: 13.5px/1.6 var(--ui);
+}
+
+.rp-page * { box-sizing: border-box; }
+.rp-page [hidden] { display: none !important; }
+.rp-page h2, .rp-page h3, .rp-page p { margin: 0; overflow-wrap: anywhere; }
+
+.rp-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.rp-page :is(button, input, select, summary):focus-visible,
+.rp-appearance-choice:has(input:focus-visible),
+.rp-mode-option:has(input:focus-visible) {
+  outline: 2px solid var(--rp-accent-line);
+  outline-offset: 2px;
+}
+
+.rp-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.rp-icon-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+/* 顶部状态与错误反馈区：空闲时零占位，不推动正文 */
+.rp-feedback {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rp-feedback:has([data-status][hidden]):has([data-error-banner][hidden]):has([data-diagnostic][hidden]) {
+  display: none;
+}
+
+.rp-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--rp-danger-line);
+  background: var(--rp-danger-soft);
+}
+
+.rp-error-banner .is-error {
+  margin: 0;
+  color: var(--rp-danger);
+  font: 500 13px/1.5 var(--ui);
+}
+
+.rp-diagnostic {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--rp-danger-line);
+  border-left: 3px solid var(--rp-danger);
+  background: var(--rp-danger-soft);
+  color: var(--rp-ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.rp-diagnostic strong {
+  color: var(--rp-danger);
+  font-weight: 600;
+}
+
+.rp-diagnostic p {
+  color: var(--rp-muted);
+}
+
+/* 顶部引导栏与即时状态胶囊 */
+.rp-catalog,
+.rp-detail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rp-line);
+}
+
+.rp-lead {
+  flex: 1 1 240px;
+  color: var(--rp-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.rp-header-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rp-line);
+  background: var(--rp-well);
+  color: var(--rp-muted);
+  font: 500 12px/1.3 var(--ui);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.rp-pill--sm {
+  min-height: 23px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+}
+
+.rp-pill--ok,
+.rp-pill[data-tone="ok"] {
+  border-color: var(--rp-ok-line);
+  background: var(--rp-ok-soft);
+  color: var(--rp-ok);
+}
+
+.rp-pill--accent,
+.rp-pill[data-tone="accent"] {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent-text);
+}
+
+.rp-pill[data-tone="danger"] {
+  border-color: var(--rp-danger-line);
+  background: var(--rp-danger-soft);
+  color: var(--rp-danger);
+}
+
+/* 通用纸面卡片与扁平按钮体系 */
+.rp-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--rp-line);
+  border-radius: 12px;
+  background: var(--rp-sheet);
+  box-shadow: var(--rp-elevation);
+}
+
+.rp-page .rp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--rp-control-line);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  font: 500 12.5px/1.2 var(--ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform .12s ease, background-color .14s ease, border-color .14s ease;
+}
+
+.rp-page .rp-button:hover:not(:disabled) {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-hover);
+}
+
+.rp-page .rp-button:active:not(:disabled) {
+  transform: scale(.98);
+}
+
+.rp-page .rp-button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.rp-page .rp-primary {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent);
+  color: var(--rp-on-accent);
+  font-weight: 600;
+}
+
+.rp-page .rp-primary:hover:not(:disabled) {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-hover);
+}
+
+.rp-page .rp-btn-soft {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent-text);
+}
+
+.rp-page .rp-btn-soft:hover:not(:disabled) {
+  background: light-dark(#fae4ef, rgba(231, 150, 190, .22));
+}
+
+.rp-page .rp-btn-ghost {
+  background: var(--rp-well);
+}
+
+.rp-page .rp-btn-sm {
+  min-height: 31px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.rp-page .rp-danger {
+  border-color: var(--rp-danger-line);
+  background: transparent;
+  color: var(--rp-danger);
+}
+
+.rp-page .rp-danger:hover:not(:disabled) {
+  border-color: var(--rp-danger);
+  background: var(--rp-danger-soft);
+}
+
+/* 搜索与本地 .fgopetpack 导入栏 */
+.rp-toolbar {
+  gap: 12px;
+}
+
+.rp-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.rp-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 !important;
+  min-width: 0;
+}
+
+.rp-search-icon {
+  position: absolute;
+  left: 13px;
+  display: inline-flex;
+  color: var(--rp-muted);
+  pointer-events: none;
+}
+
+.rp-page .rp-search-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 34px 7px 36px;
+  border: 1px solid var(--rp-control-line);
+  border-radius: 9px;
+  background: var(--rp-well);
+  color: var(--rp-ink);
+  font: 13px/1.4 var(--ui);
+}
+
+.rp-page .rp-search-input:focus-visible {
+  background: var(--rp-sheet);
+  border-color: var(--rp-accent-line);
+  box-shadow: 0 0 0 3px var(--rp-accent-soft);
+  outline: none;
+}
+
+.rp-page .rp-clear-btn {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--rp-muted);
+}
+
+.rp-page .rp-clear-btn:hover {
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+}
+
+.rp-import-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px dashed var(--rp-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.rp-import-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.rp-import-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 12.5px/1.3 var(--ui);
+  color: var(--rp-ink);
+  white-space: nowrap;
+}
+
+.rp-file-name {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 9px;
+  margin: 0 !important;
+  border-radius: 999px;
+  border: 1px solid var(--rp-line);
+  background: var(--rp-sheet);
+  color: var(--rp-muted);
+  font: 400 12px/1.4 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+.rp-file-name[data-has-file="true"] {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent-text);
+  font-weight: 500;
+}
+
+.rp-import-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+}
+
+.rp-safety-note {
+  font: 400 11.5px/1.55 var(--ui);
+  color: var(--rp-muted);
+}
+
+/* 角色目录列表 */
+.rp-package-grid {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rp-page .rp-package-card {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--rp-line);
+  border-radius: 12px;
+  background: var(--rp-sheet);
+  box-shadow: var(--rp-elevation);
+  transition: border-color .16s ease, background-color .16s ease;
+}
+
+.rp-page .rp-package-card:hover {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-hover);
+}
+
+.rp-page .rp-package-card.is-active {
+  border-color: var(--rp-accent-line);
+  background: light-dark(#fff9fc, color-mix(in srgb, var(--rp-accent-soft) 72%, var(--rp-sheet)));
+}
+
+.rp-package-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 104px;
+  border-radius: 12px;
+  border: 1px solid var(--rp-line);
+  background: var(--rp-well);
+  overflow: hidden;
+}
+
+.rp-package-card.is-active .rp-package-art {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+}
+
+.rp-package-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: transform .22s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.rp-package-card:hover .rp-package-image {
+  transform: scale(1.03);
+}
+
+.rp-package-fallback,
+.rp-detail-fallback {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 6px;
+  color: var(--rp-muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.rp-fallback-glyph svg,
+.rp-detail-fallback svg {
+  width: 24px;
+  height: 24px;
+  opacity: .75;
+}
+
+.rp-package-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  align-content: center;
+}
+
+.rp-card-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.rp-package-name {
+  font: 600 16px/1.35 var(--ui);
+  color: var(--rp-ink);
+  overflow-wrap: anywhere;
+}
+
+.rp-badge,
+.rp-current-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--rp-line);
+  background: var(--rp-well);
+  color: var(--rp-muted);
+  font: 500 11px/1.3 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+.rp-current-tag {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent-text);
+}
+
+.rp-package-meta {
+  font: 400 12.5px/1.45 var(--ui);
+  color: var(--rp-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-package-id-line {
+  font: 400 11.5px/1.35 var(--num, var(--ui));
+  color: var(--rp-muted);
+  opacity: .82;
+}
+
+.rp-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* 空状态卡片 & 底部桌宠外链 */
+.rp-empty-card {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 26px 18px;
+  border: 1px dashed var(--rp-control-line);
+  border-radius: 16px;
+  background: var(--rp-sheet);
+  text-align: center;
+}
+
+.rp-empty-title {
+  font: 600 14px/1.4 var(--ui);
+  color: var(--rp-ink);
+}
+
+.rp-empty-desc {
+  font: 400 12.5px/1.55 var(--ui);
+  color: var(--rp-muted);
+}
+
+.rp-page .rp-crosslink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 16px;
+  border: 1px solid var(--rp-line);
+  border-radius: 16px;
+  background: var(--rp-sheet);
+  text-align: left;
+  box-shadow: var(--rp-elevation);
+  transition: border-color .16s ease, transform .18s cubic-bezier(.34, 1.56, .64, 1), background-color .16s ease;
+}
+
+.rp-page .rp-crosslink:hover:not(:disabled) {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+  transform: translateY(-1px);
+}
+
+.rp-crosslink-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rp-crosslink-copy strong {
+  font: 600 13.5px/1.35 var(--ui);
+  color: var(--rp-ink);
+}
+
+.rp-crosslink-copy small {
+  font: 400 12px/1.4 var(--ui);
+  color: var(--rp-muted);
+}
+
+.rp-crosslink-arrow {
+  display: inline-flex;
+  color: var(--rp-muted);
+  flex: none;
+}
+
+/* 角色详情：顶栏、头卡与分段胶囊导航 */
+.rp-detail-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rp-detail-topbar:has([data-detail-busy][hidden]) .rp-back-button[hidden] {
+  display: none;
+}
+
+.rp-detail-header {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px 18px;
+}
+
+.rp-detail-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 108px;
+  border-radius: 13px;
+  border: 1px solid var(--rp-line);
+  background: var(--rp-well);
+  overflow: hidden;
+}
+
+.rp-detail-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.rp-detail-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rp-detail-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rp-detail-name-row h2 {
+  font: 600 19px/1.3 var(--ui);
+  color: var(--rp-ink);
+}
+
+.rp-detail-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.rp-detail-ver {
+  font: 500 12.5px/1.4 var(--num, var(--ui));
+  color: var(--rp-muted);
+}
+
+.rp-detail-summary {
+  font: 400 12.5px/1.55 var(--ui);
+  color: var(--rp-muted);
+}
+
+.rp-detail-unavailable {
+  color: var(--rp-danger);
+  font: 500 12.5px/1.5 var(--ui);
+}
+
+.rp-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--rp-line);
+  border-radius: 14px;
+  background: var(--rp-well);
+}
+
+.rp-page .rp-tab-btn {
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--rp-muted);
+  font: 500 13px/1.3 var(--ui);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease, color .16s ease, box-shadow .16s ease;
+}
+
+.rp-page .rp-tab-btn:hover:not(:disabled):not(.is-selected) {
+  color: var(--rp-ink);
+  background: color-mix(in srgb, var(--rp-sheet) 60%, transparent);
+}
+
+.rp-page .rp-tab-btn.is-selected {
+  border-color: var(--rp-accent-line);
+  background: light-dark(#fef8fb, rgba(231, 150, 190, .18));
+  color: var(--rp-accent-text);
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(244, 122, 189, .14), 0 1px 2px rgba(46, 42, 38, .05);
+}
+
+/* 详情子面板 */
+.rp-section-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rp-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  min-width: 0;
+}
+
+.rp-card-heading > div {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.rp-card-heading h3 {
+  font: 600 15px/1.35 var(--ui);
+  color: var(--rp-ink);
+}
+
+.rp-card-heading p {
+  font: 400 12.5px/1.55 var(--ui);
+  color: var(--rp-muted);
+}
+
+/* 外观列表与操作底栏 */
+.rp-appearance-list {
+  display: grid;
+  gap: 8px;
+}
+
+.rp-appearance-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid var(--rp-line);
+  border-radius: 12px;
+  background: var(--rp-well);
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease, transform .15s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.rp-appearance-choice:hover {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-hover);
+}
+
+.rp-appearance-choice:active {
+  transform: scale(.99);
+}
+
+.rp-appearance-choice.is-selected,
+.rp-appearance-choice:has(input:checked) {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+}
+
+.rp-appearance-choice input {
+  flex: none;
+  accent-color: var(--rp-accent-text);
+}
+
+.rp-appearance-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rp-appearance-copy strong {
+  font: 500 13.5px/1.4 var(--ui);
+  color: var(--rp-ink);
+  overflow-wrap: anywhere;
+}
+
+.rp-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0;
+  margin-top: 2px;
+}
+
+/* 专属称呼编辑 */
+.rp-default-address {
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--rp-line);
+  border-left: 3px solid var(--rp-accent-line);
+  background: var(--rp-well);
+  color: var(--rp-muted);
+  font: 400 12.5px/1.6 var(--ui);
+}
+
+.rp-address-modes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rp-address-modes legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--rp-ink);
+  font: 600 12.5px/1.4 var(--ui);
+}
+
+.rp-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--rp-line);
+  border-radius: 12px;
+  background: var(--rp-well);
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease;
+}
+
+.rp-mode-option:hover {
+  border-color: var(--rp-accent-line);
+}
+
+.rp-mode-option.is-selected,
+.rp-mode-option:has(input:checked) {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+}
+
+.rp-mode-option input {
+  margin-top: 3px;
+  flex: none;
+  accent-color: var(--rp-accent-text);
+}
+
+.rp-mode-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rp-mode-copy strong {
+  font: 600 13px/1.35 var(--ui);
+  color: var(--rp-ink);
+}
+
+.rp-mode-copy small {
+  font: 400 12px/1.45 var(--ui);
+  color: var(--rp-muted);
+}
+
+.rp-field-label {
+  display: grid;
+  gap: 6px;
+  margin: 0 !important;
+}
+
+.rp-page .rp-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--rp-control-line);
+  border-radius: 11px;
+  background: var(--rp-well);
+  color: var(--rp-ink);
+  font: 13px/1.45 var(--ui);
+}
+
+.rp-page .rp-input:focus-visible {
+  background: var(--rp-sheet);
+  border-color: var(--rp-accent-line);
+  box-shadow: 0 0 0 3px var(--rp-accent-soft);
+  outline: none;
+}
+
+.rp-page .rp-input:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+/* 元数据表与扩展设置 */
+.rp-info-list {
+  display: grid;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--rp-line);
+  border-radius: 13px;
+  background: var(--rp-well);
+}
+
+.rp-info-list > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rp-line);
+}
+
+.rp-info-list > div:last-child {
+  border-bottom: 0;
+}
+
+.rp-info-list dt {
+  color: var(--rp-muted);
+  font: 500 12px/1.4 var(--ui);
+}
+
+.rp-info-list dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--rp-ink);
+  font: 400 13px/1.45 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+.rp-availability {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font: 500 11.5px/1.3 var(--ui);
+}
+
+.rp-availability[data-state="available"] {
+  border: 1px solid var(--rp-ok-line);
+  background: var(--rp-ok-soft);
+  color: var(--rp-ok);
+}
+
+.rp-availability[data-state="unavailable"] {
+  border: 1px solid var(--rp-danger-line);
+  background: var(--rp-danger-soft);
+  color: var(--rp-danger);
+}
+
+.rp-notice {
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rp-accent-line);
+  border-left: 3px solid var(--rp-accent-line);
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent-text);
+  font: 400 12.5px/1.55 var(--ui);
+}
+
+.rp-settings-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rp-setting {
+  display: grid;
+  gap: 6px;
+  margin: 0 !important;
+  padding: 12px 14px;
+  border: 1px solid var(--rp-line);
+  border-radius: 13px;
+  background: var(--rp-well);
+}
+
+.rp-setting--toggle {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+}
+
+.rp-setting-label {
+  font: 500 13px/1.4 var(--ui);
+  color: var(--rp-ink);
+  margin: 0 !important;
+}
+
+/* 玛修樱花粉拨片开关 */
+.rp-switch {
+  position: relative;
+  flex: none;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 40px;
+  height: 23px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid var(--rp-control-line);
+  background: light-dark(#e7e1d8, #454044);
+  cursor: pointer;
+  transition: background-color .18s ease, border-color .18s ease;
+}
+
+.rp-switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(46, 42, 38, .22);
+  transition: transform .18s cubic-bezier(.34, 1.56, .64, 1), background-color .18s ease;
+}
+
+.rp-switch:checked {
+  border-color: var(--rp-accent-line);
+  background: var(--rp-accent);
+}
+
+.rp-switch:checked::before {
+  transform: translateX(17px);
+  background: var(--rp-on-accent);
+}
+
+.rp-switch:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.rp-empty-inline {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--rp-control-line);
+  background: var(--rp-well);
+  color: var(--rp-muted);
+  font: 400 12.5px/1.5 var(--ui);
+}
+
+/* 卡片页脚操作条 */
+.rp-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rp-line);
+}
+
+.rp-footer-status {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.rp-save-hint {
+  font: 400 12px/1.45 var(--ui);
+  color: var(--rp-muted);
+}
+
+.rp-inline-status {
+  font: 500 12.5px/1.45 var(--ui);
+  color: var(--rp-accent-text);
+  overflow-wrap: anywhere;
+}
+
+.rp-inline-status:empty {
+  display: none;
+}
+
+/* 窄窗口自适应 */
+@container (max-width: 460px) {
+  .rp-panel {
+    padding: 14px;
+    border-radius: 15px;
+  }
+  .rp-page .rp-package-card {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 12px;
+    padding: 13px;
+    border-radius: 15px;
+  }
+  .rp-package-art {
+    width: 64px;
+    height: 92px;
+  }
+  .rp-card-actions {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+  .rp-card-actions .rp-button {
+    width: 100%;
+  }
+  .rp-import-strip {
+    padding: 10px;
+  }
+  .rp-import-actions {
+    width: 100%;
+  }
+  .rp-import-actions .rp-button {
+    flex: 1 1 auto;
+  }
+}
+
+@container (max-width: 340px) {
+  .rp-search-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rp-detail-header {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 10px 12px;
+  }
+  .rp-detail-art {
+    width: 56px;
+    height: 80px;
+  }
+  .rp-detail-name-row h2 {
+    font-size: 16px;
+  }
+  .rp-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .rp-page .rp-tab-btn {
+    flex: 1 1 auto;
+    white-space: nowrap;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .rp-info-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .rp-action-row .rp-button,
+  .rp-card-footer .rp-button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-page .rp-button,
+  .rp-page .rp-package-card,
+  .rp-package-image,
+  .rp-page .rp-crosslink,
+  .rp-page .rp-tab-btn,
+  .rp-appearance-choice,
+  .rp-mode-option,
+  .rp-switch,
+  .rp-switch::before {
+    transition: none;
+  }
+}

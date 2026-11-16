@@ -75,7 +75,7 @@ public sealed class WebSearchSettingsTests
             await store.SetEnabledAsync(true, default);
             Assert.NotEqual(first.AuthorizationId, store.Load()!.AuthorizationId);
             Assert.True(store.Load()!.AuthorizationVersion > first.AuthorizationVersion);
-            Assert.Equal("duckduckgo", store.Load()!.Provider);
+            Assert.Equal("duckduckgo-with-exa-fallback", store.Load()!.Provider);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
     }

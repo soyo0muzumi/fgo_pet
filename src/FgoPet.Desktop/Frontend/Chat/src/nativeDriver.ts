@@ -4,10 +4,12 @@ import {
   type Answer,
   type ChatDriver,
   type Phase,
+  type ToolCall,
   type UiState,
 } from "./domain.ts";
 import type {
   ChatIdentity,
+  ChatToolCall,
   NativeBridge,
   PendingRequestIdentity,
   Snapshot,
@@ -139,15 +141,34 @@ export function createNativeDriver(bridge: NativeBridge): ChatDriver {
   function currentDraft(): Draft | undefined {
     return owner ? drafts.get(identityKey(owner.identity)) : undefined;
   }
+  function mapToolCalls(
+    calls?: readonly ChatToolCall[] | null,
+  ): ToolCall[] | undefined {
+    if (!calls?.length) return undefined;
+    return calls.map((call) => ({
+      id: call.id,
+      name: call.name,
+      status: call.status,
+      ...(call.target ? { target: call.target } : {}),
+      ...(call.durationText ? { durationText: call.durationText } : {}),
+      ...(call.errorMessage ? { errorMessage: call.errorMessage } : {}),
+    }));
+  }
+
   function phaseFor(snapshot: Snapshot): Phase {
     const c = snapshot.conversation;
     if (stopping) return "stopping";
     if (sending) return "submitting";
     if (c.pendingApproval) return "approval";
     if (c.pendingInput) return "input";
-    // The wire contract has no tool-progress percentage or separate tool phase.
     if (c.turns.some((turn) => turn.isStreaming && turn.text.length > 0))
       return "streaming";
+    if (
+      c.activeToolCalls?.some(
+        (call) => call.status === "pending" || call.status === "running",
+      )
+    )
+      return "tool";
     if (c.isThinking || c.isStreaming || c.hasPendingRun) return "waiting";
     if (commandError || c.errorText) return "error";
     return "idle";
@@ -186,7 +207,6 @@ export function createNativeDriver(bridge: NativeBridge): ChatDriver {
       chooseImage: a?.canChooseImage === true && idle && !imagePending,
       clearImage: a?.canClearImage === true && idle && !imagePending,
       cancelImage: !!imagePending,
-      configureBrowserImages: a?.canConfigureBrowserImages === true,
       openWorkspaceOverview: a?.canOpenWorkspaceOverview === true,
       newWorkspaceItem: a?.canCreateWorkspaceItem === true,
       openFocus: a?.canOpenFocus === true,
@@ -195,7 +215,7 @@ export function createNativeDriver(bridge: NativeBridge): ChatDriver {
       openModelSettings:
         a?.canOpenModelSettings === true &&
         (c.canOpenModelSettings || c.configurationRequired),
-      refreshModels: idle,
+      refreshModels: idle && !p.isModelsLoading,
       refreshProjects:
         a?.canRefreshProjects === true &&
         !p.isProjectsLoading &&
@@ -231,9 +251,11 @@ export function createNativeDriver(bridge: NativeBridge): ChatDriver {
             : c.requestStatusText ||
               (phase === "waiting"
                 ? "正在等待回复…"
-                : phase === "streaming"
-                  ? "正在回复…"
-                  : "在这里，陪着您。");
+                : phase === "tool"
+                  ? "正在调用工具…"
+                  : phase === "streaming"
+                    ? "正在回复…"
+                    : "在这里，陪着您。");
     return {
       revision: ++uiRevision,
       ready: connected,
@@ -265,6 +287,8 @@ export function createNativeDriver(bridge: NativeBridge): ChatDriver {
         speechAction: turn.speechActionText,
         speechNeedsConfiguration: turn.speechNeedsConfiguration,
         canOpenWorkspace: turn.canOpenWorkspace,
+        stopped: turn.isStopped || undefined,
+        toolCalls: mapToolCalls(turn.toolCalls),
       })),
       phase,
       status,
@@ -311,8 +335,11 @@ export function createNativeDriver(bridge: NativeBridge): ChatDriver {
       hasStagedMemoryCandidate: c.hasStagedMemoryCandidate === true,
       configurationRequired: c.configurationRequired,
       providerStatus: c.providerStatusText,
+      modelsLoading: p.isModelsLoading,
+      modelsStatus: p.modelsStatus || undefined,
       projectsLoading: p.isProjectsLoading,
       projectsStatus: p.projectsStatus,
+      toolCalls: mapToolCalls(c.activeToolCalls),
       image: imagePending
         ? { label: imagePending, pending: true, status: "正在导入图片…" }
         : p.imageLabel

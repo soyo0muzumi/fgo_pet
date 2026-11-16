@@ -174,8 +174,8 @@ public sealed class ThemeServiceTests
     }
 
     [Theory]
-    [InlineData("FgoLight.xaml", "#FFF1F0F3", "#FFFFFFFF", "#FFF6F5F8", "#FF252137", "#FF6D687B", "#FF827A70", "#FF7050B8", "#FFFFFFFF")]
-    [InlineData("ModernGray.xaml", "#FF18191F", "#FF23242B", "#FF1C1D24", "#FFFAF8FF", "#FFCBC5D7", "#FF5A5069", "#FFC3A8FF", "#FF1A1324")]
+    [InlineData("FgoLight.xaml", "#FFFBFAF8", "#FFFFFFFF", "#FFF5F3EE", "#FF221F1B", "#FF666159", "#FFCFC8BC", "#FF9E6078", "#FFFFFFFF")]
+    [InlineData("ModernGray.xaml", "#FF181715", "#FF2A2723", "#FF22201D", "#FFECE8E1", "#FFA39D93", "#FF3D3933", "#FFC8849E", "#FF181715")]
     public void Theme_palettes_resolve_approved_semantics_compatibility_mappings_and_contrast(
         string fileName,
         string app,
@@ -218,8 +218,8 @@ public sealed class ThemeServiceTests
     }
 
     [Theory]
-    [InlineData("FgoLight.xaml", "#FFF1F0F3", "#FFFFFFFF", "#FF252137", "#FF6D687B", "#FF7050B8")]
-    [InlineData("ModernGray.xaml", "#FF18191F", "#FF23242B", "#FFFAF8FF", "#FFCBC5D7", "#FFC3A8FF")]
+    [InlineData("FgoLight.xaml", "#FFFBFAF8", "#FFFFFFFF", "#FF221F1B", "#FF666159", "#FF9E6078")]
+    [InlineData("ModernGray.xaml", "#FF181715", "#FF2A2723", "#FFECE8E1", "#FFA39D93", "#FFC8849E")]
     public void Ui_foundation_and_shell_brushes_follow_the_loaded_theme_dictionary(
         string fileName,
         string app,
@@ -291,8 +291,8 @@ public sealed class ThemeServiceTests
 
             service.Select(AppTheme.ModernGray);
 
-            Assert.Equal("#23242B", service.CaptureWebPalette()["--surface"]);
-            Assert.Equal("#C3A8FF", service.CaptureWebPalette()["--accent"]);
+            Assert.Equal("#2A2723", service.CaptureWebPalette()["--surface"]);
+            Assert.Equal("#C8849E", service.CaptureWebPalette()["--accent"]);
         });
     }
 
@@ -345,11 +345,11 @@ public sealed class ThemeServiceTests
             service.Initialize();
 
             host.Background = Assert.IsType<SolidColorBrush>(host.FindResource("Surface.App"));
-            Assert.Equal("#FFF1F0F3", Assert.IsType<SolidColorBrush>(host.Background).Color.ToString());
+            Assert.Equal("#FFFBFAF8", Assert.IsType<SolidColorBrush>(host.Background).Color.ToString());
 
             service.Select(AppTheme.ModernGray);
 
-            Assert.Equal("#FF18191F", Assert.IsType<SolidColorBrush>(host.Background).Color.ToString());
+            Assert.Equal("#FF181715", Assert.IsType<SolidColorBrush>(host.Background).Color.ToString());
         });
     }
 
@@ -392,7 +392,7 @@ public sealed class ThemeServiceTests
             Assert.True(focusControl.ApplyTemplate());
             var focusBorder = Assert.IsType<Border>(VisualTreeHelper.GetChild(focusControl, 0));
 
-            Assert.Equal("#FFD5C2FF", ((SolidColorBrush)focusBorder.BorderBrush).Color.ToString());
+            Assert.Equal("#FFC8849E", ((SolidColorBrush)focusBorder.BorderBrush).Color.ToString());
             Assert.Equal(new Thickness(2), focusBorder.BorderThickness);
         });
     }

@@ -1,13 +1,13 @@
 :root {
   color-scheme: light dark;
-  --surface: #ffffff;
-  --page: #f6f5f8;
-  --text: #252137;
-  --muted: #6d687b;
-  --line: #dcd9e2;
-  --accent: #7050b8;
+  --surface: #FBFAF8;
+  --page: #F5F3EE;
+  --text: #221F1B;
+  --muted: #6E6961;
+  --line: #CFC8BC;
+  --accent: #9E6078;
   --on-accent: #ffffff;
-  --danger: #b44c5d;
+  --danger: #A85460;
   font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   font-size: 14px;
 }
@@ -40,6 +40,11 @@ button:disabled { cursor: default; opacity: .6; }
 .input-row { display: flex; gap: 6px; }
 .input-row input { flex: 1; min-width: 0; padding: 7px 9px; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 8px; }
 .input-row button { padding: 7px 11px; color: var(--on-accent); background: var(--accent); border: 0; border-radius: 8px; }
-.manage-all { align-self: stretch; padding: 7px; color: var(--accent); background: transparent; border: 0; border-radius: 8px; text-align: left; }
+.manage-all { align-self: stretch; padding: 7px; color: var(--accent); background: transparent; border: 0; border-radius: 8px; text-align: left; transition: background-color .15s ease, color .15s ease; }
 .manage-all:hover { background: var(--page); }
-@media (prefers-reduced-motion: no-preference) { .tasks li { transition: background-color .15s ease; } }
+@media (prefers-reduced-motion: no-preference) {
+  .tasks li { transition: background-color .16s ease, border-color .16s ease; }
+  button { transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .12s cubic-bezier(.22,1,.36,1); }
+  button:active:not(:disabled) { transform: scale(.97); }
+  input, textarea { transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease; }
+}

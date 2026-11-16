@@ -13,7 +13,8 @@ public sealed record UnderstandingPagePresentation(string RoleName = "Current co
 public sealed class UnderstandingWebPage(UnderstandingService owner, Func<ConversationScope?> currentScope,
     IDialogueContextLifetime lifetime, IExperienceTimeline timeline,
     Func<ConversationScope, UnderstandingPagePresentation>? presentation = null,
-    DailyReviewBudgetAccess? automation = null, UnderstandingReviewService? reviews = null, ICompanionAwarenessControls? awareness = null) : ISettingsWebPage
+    DailyReviewBudgetAccess? automation = null, UnderstandingReviewService? reviews = null, ICompanionAwarenessControls? awareness = null,
+    PreparedMaterialLibrary? prepared = null) : ISettingsWebPage
 {
     private ConversationScope? _boundScope;
     private long _boundGeneration = -1, _boundPolicyGeneration = -1;
@@ -21,8 +22,9 @@ public sealed class UnderstandingWebPage(UnderstandingService owner, Func<Conver
     public string SettingsPageId => "Understanding";
     public string ModulePath => "pages/understanding.js";
     public IReadOnlyList<string> Commands => ["understanding.get", "understanding.configure", "understanding.review", "understanding.automation",
-        "understanding.awareness.configure", "understanding.awareness.windows", "understanding.awareness.allowWindow", "understanding.awareness.clearWindows"];
-    public ISettingsWebPage CreateSession() => new UnderstandingWebPage(owner, currentScope, lifetime, timeline, presentation, automation, reviews, awareness);
+        "understanding.awareness.configure", "understanding.awareness.windows", "understanding.awareness.allowWindow", "understanding.awareness.clearWindows",
+        "understanding.materials.configure"];
+    public ISettingsWebPage CreateSession() => new UnderstandingWebPage(owner, currentScope, lifetime, timeline, presentation, automation, reviews, awareness, prepared);
     public async ValueTask<WebSurfaceCommandResult> HandleCommandAsync(WebSurfaceMessage message, CancellationToken token)
     {
         try
@@ -51,6 +53,18 @@ public sealed class UnderstandingWebPage(UnderstandingService owner, Func<Conver
                 _boundPolicyGeneration != owner.State(scope).Generation ||
                 !Text(payload, "contextToken", out var contextToken) || contextToken != _contextToken)
                 return new(false, ErrorCode: "UNDERSTANDING_SCOPE_CHANGED");
+            if (message.Type == "understanding.materials.configure")
+            {
+                if (prepared is null || !Only(payload, "pageId", "contextToken", "settings")
+                    || !payload.TryGetProperty("settings", out var data)
+                    || data.GetRawText().Length > 32768) return new(false, ErrorCode: "SETTINGS_INVALID_INPUT");
+                var draft = data.Deserialize<PreparedMaterialSettings>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                if (draft is null) return new(false, ErrorCode: "SETTINGS_INVALID_INPUT");
+                using var paused = await lifetime.SuspendAsync(token).ConfigureAwait(true);
+                if (currentScope() != scope) return new(false, ErrorCode: "UNDERSTANDING_SCOPE_CHANGED");
+                prepared.Save(draft, token);
+                return new(true, Snapshot(scope));
+            }
             UnderstandingPolicy? newPolicy = null; long expectedState = 0;
             var automatic = message.Type == "understanding.automation";
             int dailyLimit = 0; string routeHash = "";
@@ -109,6 +123,7 @@ public sealed class UnderstandingWebPage(UnderstandingService owner, Func<Conver
         catch (OperationCanceledException) { throw; }
         catch (InvalidOperationException) { return new(false, ErrorCode: "UNDERSTANDING_STALE_OR_UNAVAILABLE"); }
         catch (ArgumentException) { return new(false, ErrorCode: "SETTINGS_INVALID_INPUT"); }
+        catch (JsonException) { return new(false, ErrorCode: "SETTINGS_INVALID_INPUT"); }
         catch (Exception) { return new(false, ErrorCode: "UNDERSTANDING_UNAVAILABLE"); }
     }
     private async ValueTask<WebSurfaceCommandResult> HandleAwarenessAsync(string type, JsonElement payload,
@@ -174,7 +189,7 @@ public sealed class UnderstandingWebPage(UnderstandingService owner, Func<Conver
             with { AutomaticReviewAvailable = automation is not null };
         return new { Scope = scope, State = state, ContextToken = _contextToken, Presentation = display,
             Automation = automation?.Status(scope), LastRun = reviews?.Status(scope), PendingSources = owner.WorkSummary(scope).PendingSources,
-            Awareness = awarenessStatus ?? awareness?.GetStatus(),
+            Awareness = awarenessStatus ?? awareness?.GetStatus(), Prepared = prepared?.Read(),
             EffectiveIds = owner.Query(scope, "").Items.Select(e => e.Id).ToArray(), Accumulated = accumulated, Pending = pending,
             Changes = accumulated.Concat(pending).ToDictionary(e => e.Id, e => owner.Changes(scope, e.Id), StringComparer.Ordinal) };
     }

@@ -49,7 +49,13 @@ public sealed class ChatProviderFactory
             baseUri,
             settings.ModelId,
             credentialReader,
-            _httpClient, dispatchGate, ModelRouteKey.From(settings), _images);
+            _httpClient,
+            dispatchGate,
+            ModelRouteKey.From(settings),
+            _images,
+            settings.ProfileId,
+            _catalog.IsKeyOptional(settings.PresetId, baseUri),
+            settings.CustomHeaders);
     }
 
     private sealed class InlineCredentialReader(string secret) : ICredentialReader

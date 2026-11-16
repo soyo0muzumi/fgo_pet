@@ -1,18 +1,26 @@
 namespace FgoPet.UiSdk;
 
-/// <summary>English source strings for native Margin entry and recovery controls.</summary>
+/// <summary>Source strings for native Margin entry and recovery controls.</summary>
 public static class MarginStrings
 {
-    private static readonly IReadOnlyDictionary<string, string> English = new Dictionary<string, string>
+    private static readonly IReadOnlyDictionary<string, string> Strings = new Dictionary<string, string>
     {
-        ["entry.chat"] = "Chat", ["entry.settings"] = "Settings", ["entry.hide"] = "Hide character",
-        ["entry.today"] = "Today", ["entry.focus"] = "Focus",
-        ["entry.restore"] = "Show / hide character", ["entry.exit"] = "Exit",
-        ["entry.packFolder"] = "Open character pack folder",
-        ["chat.unavailable"] = "Chat could not be opened.", ["action.retry"] = "Retry",
-        ["chat.noCharacter"] = "Choose a character", ["chat.currentCharacter"] = "Current character",
-        ["chat.choose.workspace"] = "Choose a workspace to authorize for this conversation",
-        ["action.closePanel"] = "Close panel",
+        ["entry.chat"] = "展开对话",
+        ["entry.today"] = "今日待办",
+        ["entry.focus"] = "专注计时",
+        ["entry.autoRead"] = "自动朗读",
+        ["entry.settings"] = "设置中心",
+        ["entry.hide"] = "隐藏角色",
+        ["entry.restore"] = "显示 / 隐藏角色",
+        ["entry.packFolder"] = "打开角色包目录",
+        ["entry.exit"] = "退出程序",
+        ["chat.unavailable"] = "对话窗口暂时无法打开。",
+        ["action.retry"] = "重试",
+        ["chat.noCharacter"] = "选择角色",
+        ["chat.currentCharacter"] = "当前角色",
+        ["chat.choose.workspace"] = "选择授权给当前对话的工作区目录",
+        ["action.closePanel"] = "关闭面板",
     };
-    public static string Get(string key) => English[key];
+
+    public static string Get(string key) => Strings[key];
 }

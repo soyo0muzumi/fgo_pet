@@ -36,6 +36,35 @@ public sealed record ProviderDescriptor
     public string DefaultBaseUrl { get; }
 }
 
+/// <summary>Fill-in template for a <see cref="FgoPet.Core.Settings.ModelProfile"/>. Pure data; never holds keys or executes code.</summary>
+public sealed record ProviderPresetDescriptor
+{
+    public ProviderPresetDescriptor(string presetId, string kind, string group, string displayName,
+        string defaultBaseUrl, string defaultModelId, bool supportsModelList = true, bool keyOptional = false,
+        IReadOnlyDictionary<string, string>? defaultHeaders = null)
+    {
+        PresetId = Phase3Validation.Id(presetId, nameof(presetId));
+        Kind = Phase3Validation.Id(kind, nameof(kind));
+        Group = Phase3Validation.Id(group, nameof(group), 32);
+        DisplayName = Phase3Validation.Text(displayName, nameof(displayName), 128);
+        DefaultBaseUrl = Phase3Validation.OptionalText(defaultBaseUrl, nameof(defaultBaseUrl), 512);
+        DefaultModelId = Phase3Validation.OptionalText(defaultModelId, nameof(defaultModelId), 128);
+        SupportsModelList = supportsModelList;
+        KeyOptional = keyOptional;
+        DefaultHeaders = defaultHeaders is { Count: > 0 } ? new Dictionary<string, string>(defaultHeaders) : null;
+    }
+
+    public string PresetId { get; }
+    public string Kind { get; }
+    public string Group { get; }
+    public string DisplayName { get; }
+    public string DefaultBaseUrl { get; }
+    public string DefaultModelId { get; }
+    public bool SupportsModelList { get; }
+    public bool KeyOptional { get; }
+    public IReadOnlyDictionary<string, string>? DefaultHeaders { get; }
+}
+
 public interface IChatProvider
 {
     string ProviderId { get; }

@@ -39,7 +39,7 @@ public sealed class TodoPeekSurfaceTests
                 await WaitUntil(() => host.State == WebSurfaceState.Ready);
                 var web = Assert.Single(host.Children.OfType<WebView2>());
                 await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.task-reason').length === 4") == "true");
-                Assert.Equal("[\"In progress\",\"Added today\",\"Overdue\",\"Due today\"]",
+                Assert.Equal("[\"进行中\",\"今日新增\",\"已逾期\",\"今日到期\"]",
                     await web.CoreWebView2.ExecuteScriptAsync("Array.from(document.querySelectorAll('.task-reason'), node => node.textContent)"));
                 Assert.Equal("\"· 4\"", await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('#progress').textContent"));
                 Assert.Equal("\"rgb(251, 250, 248)\"", await web.CoreWebView2.ExecuteScriptAsync("getComputedStyle(document.body).backgroundColor"));

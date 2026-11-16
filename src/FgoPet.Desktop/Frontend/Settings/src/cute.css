@@ -1,0 +1,101 @@
+/*
+ * FGO Pet — 可爱的装饰性动效。
+ * 只定义 keyframes 与动画编排；颜色/圆角/间距一律走 Astryx token。
+ * 参考 Kawaii UI 的 "gentle bounce, not jitter"：位移 6–8px、2–3s 慢循环。
+ * 必须遵守 prefers-reduced-motion（见文件末尾）。
+ */
+
+/* 角色缓慢呼吸浮动 */
+@keyframes fgopet-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+/* 内容块入场：轻微上浮 + 淡入 */
+@keyframes fgopet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 星星闪烁 */
+@keyframes fgopet-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+/* 保存成功时的小弹出 */
+@keyframes fgopet-pop {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.fgopet-bob {
+  animation: fgopet-bob 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.fgopet-rise {
+  animation: fgopet-rise var(--duration-medium, 240ms) var(--ease-entrance, ease-out) both;
+}
+
+.fgopet-pop {
+  animation: fgopet-pop var(--duration-medium, 240ms) var(--ease-entrance, ease-out) both;
+}
+
+.fgopet-twinkle {
+  animation: fgopet-twinkle 2.4s ease-in-out infinite;
+}
+
+/* 内容块 hover 轻微抬起（只动 transform，不触发 layout） */
+.fgopet-lift {
+  transition:
+    transform var(--duration-medium, 240ms) var(--ease-move, ease),
+    box-shadow var(--duration-medium, 240ms) var(--ease-move, ease);
+}
+
+.fgopet-lift:hover {
+  transform: translateY(-2px);
+}
+
+/* 尊重系统的减少动效设置：全部关闭，不降级为"更慢" */
+@media (prefers-reduced-motion: reduce) {
+  .fgopet-bob,
+  .fgopet-rise,
+  .fgopet-pop,
+  .fgopet-twinkle {
+    animation: none !important;
+  }
+  .fgopet-lift,
+  .fgopet-lift:hover {
+    transition: none !important;
+    transform: none !important;
+  }
+}

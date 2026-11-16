@@ -52,8 +52,8 @@ public sealed class MarginFocusViewTests
         using var tray = new FgoPet.App.Tray.TrayService();
         using var ui = new FgoPet.App.Bootstrap.DesktopAppUi(tray, null!, new FgoPet.App.Settings.SettingsViewModel(),
             null!, null!, null!, null!, null!, attachedPanel: panel);
-        var focus = ui.PortraitMenu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "Focus");
-        var today = ui.PortraitMenu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "Today");
+        var focus = ui.PortraitMenu.Items.OfType<MenuItem>().Single(item => (string)item.Header == FgoPet.UiSdk.MarginStrings.Get("entry.focus"));
+        var today = ui.PortraitMenu.Items.OfType<MenuItem>().Single(item => (string)item.Header == FgoPet.UiSdk.MarginStrings.Get("entry.today"));
         focus.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Assert.Equal(FgoPet.Core.Panels.AttachedPanelState.ExpandedFocus, panel.State);
         focus.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -263,7 +263,7 @@ public sealed class MarginFocusViewTests
         Assert.Equal(Visibility.Visible, Assert.IsType<Grid>(reopened.FindName("CompactTimer")).Visibility);
         model.PauseTimer();
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        Assert.Equal("Paused", Assert.IsType<TextBlock>(reopened.FindName("CompactPhaseText")).Text);
+        Assert.Equal(FocusStrings.Get("focus.paused"), Assert.IsType<TextBlock>(reopened.FindName("CompactPhaseText")).Text);
         model.ResumeTimer();
         Assert.Equal(FocusStatus.Focusing, owner.Current.Status);
         model.StopTimer();

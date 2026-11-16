@@ -78,13 +78,23 @@ public sealed class UserDataDeletionService : IUserDataDeleter
         var dialogue = _dialogueSettings?.Load();
         if (_credentials is not null)
         {
-            var providerIds = _catalog?.Providers.Select(provider => provider.ProviderId)
-                ?? (dialogue?.ModelConnection is { } model
-                    ? [model.ProviderId]
-                    : Array.Empty<string>());
-            foreach (var providerId in providerIds.Distinct(StringComparer.Ordinal))
+            var targets = new HashSet<string>(StringComparer.Ordinal);
+            if (_catalog is not null)
             {
-                await _credentials.DeleteAsync($"fgo-pet/provider/{providerId}", cancellationToken);
+                foreach (var provider in _catalog.Providers) targets.Add(provider.ProviderId);
+            }
+            if (dialogue?.ModelConnection is { } model)
+            {
+                targets.Add(model.ProviderId);
+                targets.Add(model.ProfileId);
+            }
+            if (dialogue?.ModelLibrary is { } library)
+            {
+                foreach (var profile in library.Profiles) targets.Add(profile.ProfileId);
+            }
+            foreach (var targetId in targets)
+            {
+                await _credentials.DeleteAsync($"fgo-pet/provider/{targetId}", cancellationToken);
             }
         }
 
@@ -104,7 +114,11 @@ public sealed class UserDataDeletionService : IUserDataDeleter
         transaction.Commit();
         if (_dialogueSettings is not null)
         {
-            _dialogueSettings.Save(_dialogueSettings.Load() with { ModelConnection = null });
+            _dialogueSettings.Save(_dialogueSettings.Load() with
+            {
+                ModelConnection = null,
+                ModelLibrary = ModelLibrary.Empty,
+            });
         }
 
         if (_characterSettings is not null)

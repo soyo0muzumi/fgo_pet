@@ -1,10 +1,15 @@
+import { mountNavigation, mountShortcuts } from "./react/settings.js";
+import { sections, sectionFor, searchLinks, localizedPageName, shortcutDescription, materialItem, thoughtItem, nicknameItem } from "./settings-navigation.js";
+
 (() => {
   "use strict";
 
   const t = window.MarginSettingsI18n.t;
   const bridge = window.chrome && window.chrome.webview;
   const navigation = document.getElementById("settings-navigation");
-  const mobileNavigation = document.getElementById("settings-mobile-page");
+  const shortcutsHeading = document.getElementById("shortcuts-heading");
+  const shortcuts = document.getElementById("settings-shortcuts");
+  const inlinePanel = document.getElementById("settings-inline");
   const scrollRegion = document.getElementById("settings-scroll");
   const back = document.getElementById("settings-back");
   const parent = document.getElementById("settings-parent");
@@ -15,13 +20,6 @@
   const relationshipTabs = document.getElementById("relationship-tabs");
   const isRelationship = id => id === "ConversationMemory" || id === "Understanding";
   const pending = new Map();
-  const sections = ["companion", "services", "knowledge", "app"];
-  const sectionPages = {
-    companion: ["Personalization", "RolePackages"],
-    services: ["ModelConnection", "Speech", "Qq", "WebAccess", "AgentConnection"],
-    knowledge: ["ConversationMemory", "Understanding"],
-    app: ["UserProfile", "Theme", "Privacy"],
-  };
   const pageStates = new Map();
   const pageDirtyStates = new Map();
   const themeChangedListeners = new Set();
@@ -31,10 +29,21 @@
   let requestedHostPageId = null;
   let requestedHostItemId;
   let activePage = null;
+  let activeItemId;
   let activeCleanup = null;
   let activeMountController = null;
+  let activeInlineCleanup = null;
+  let activeInlineController = null;
   let routeGeneration = 0;
   let closed = false;
+  let overview = null;
+  const renderNav = mountNavigation(navigation, (pageId, itemId) => {
+    const section = sections.find(section => section.key === pageId);
+    if (section) openSection(section);
+    else void navigateTo(availablePage(pageId), itemId);
+  });
+  const renderShortcuts = mountShortcuts(shortcuts, (pageId, itemId) => void navigateTo(availablePage(pageId), itemId));
+  const colorMode = () => document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 
   function setStatus(text, isError = false) {
     status.textContent = text;
@@ -69,7 +78,35 @@
     }
   }
 
+  function disposeCleanup(cleanup) {
+    if (typeof cleanup === "function") {
+      try { cleanup(); } catch { /* Page cleanup must not block navigation. */ }
+    } else if (cleanup && typeof cleanup.dispose === "function") {
+      try { cleanup.dispose(); } catch { /* Page cleanup must not block navigation. */ }
+    }
+  }
+
+  function cleanupInlineSettings() {
+    if (activeInlineCleanup && typeof activeInlineCleanup.getState === "function") {
+      try {
+        const inlineState = activeInlineCleanup.getState();
+        if (inlineState !== undefined) pageStates.set("UserProfile", inlineState);
+      } catch { /* Inline state snapshot is optional and opaque to the root. */ }
+    }
+    discardPageRequests("UserProfile");
+    if (activeInlineController) activeInlineController.abort();
+    activeInlineController = null;
+    const inlineCleanup = activeInlineCleanup;
+    activeInlineCleanup = null;
+    disposeCleanup(inlineCleanup);
+    if (inlinePanel) {
+      inlinePanel.replaceChildren();
+      inlinePanel.hidden = true;
+    }
+  }
+
   function cleanupActivePage() {
+    cleanupInlineSettings();
     if (activePage && activeCleanup && typeof activeCleanup.getState === "function") {
       try {
         const state = activeCleanup.getState();
@@ -82,16 +119,8 @@
     const cleanup = activeCleanup;
     activeCleanup = null;
     activePage = null;
-    if (typeof cleanup === "function") {
-      try { cleanup(); } catch { /* Page cleanup must not block navigation. */ }
-    } else if (cleanup && typeof cleanup.dispose === "function") {
-      try { cleanup.dispose(); } catch { /* Page cleanup must not block navigation. */ }
-    }
-    pageContent.replaceChildren();
-  }
-
-  function sectionFor(page) {
-    return sections.find(section => sectionPages[section].includes(page.id)) || "app";
+    disposeCleanup(cleanup);
+    pageContent.replaceChildren(); pageContent.style.minHeight = "";
   }
 
   function pageTitle(page) {
@@ -105,98 +134,76 @@
     return t(key) !== key ? t(key) : (page.description || "");
   }
 
-  function orderedSectionPages(section) {
-    const known = sectionPages[section].map(id => pages.find(page => page.id === id)).filter(Boolean);
-    if (section === "knowledge") {
-      const destination = known.find(page => page.id === "ConversationMemory" && availablePage(page.id))
-        || known.find(page => availablePage(page.id)) || known[0];
-      return destination ? [destination] : [];
-    }
-    if (section !== "app") return known;
-    return known.concat(pages.filter(page => !sections.some(group => sectionPages[group].includes(page.id))));
-  }
-
-  function navigationGlyph(pageId) {
-    const paths = {
-      Personalization: "M8 20v-2a4 4 0 0 1 8 0v2M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
-      RolePackages: "M4 20v-2a4 4 0 0 1 8 0v2M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM16 4a4 4 0 0 1 0 8m0 4a4 4 0 0 1 4 4",
-      ModelConnection: "M8 8h8v8H8ZM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3",
-      Speech: "M5 10H2v4h3l5 4V6l-5 4Zm9-2a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14",
-      Qq: "M20 11a8 8 0 0 1-8 8H4l1.5-3A8 8 0 1 1 20 11Z",
-      WebAccess: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3a19 19 0 0 1 0 18 19 19 0 0 1 0-18Z",
-      ConversationMemory: "M4 4h7a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H4V4Zm10 3a3 3 0 0 1 3-3h3v15h-3a4 4 0 0 0-3 2",
-      Understanding: "M12 3v18M9 4a4 4 0 0 0-5 5 4 4 0 0 0 0 6 4 4 0 0 0 5 5M15 4a4 4 0 0 1 5 5 4 4 0 0 1 0 6 4 4 0 0 1-5 5M8 9h4m0 6h4",
-      UserProfile: "M4 21v-2a6 6 0 0 1 12 0v2M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
-      Theme: "M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z",
-      Privacy: "M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3ZM9 12l2 2 4-4",
-      AgentConnection: "M8 11V7a4 4 0 0 1 8 0v4M5 11h14v10H5Z",
-    };
-    const icon = document.createElement("span");
-    icon.className = "navigation-glyph";
-    icon.setAttribute("aria-hidden", "true");
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", paths[pageId] || "M5 5h14v14H5ZM9 9h6m-6 6h6");
-    svg.append(path);
-    icon.append(svg);
-    return icon;
+  function sectionPages(section) {
+    const known = section.pages.map(id => availablePage(id)).filter(Boolean);
+    return section.key === "app" ? known.concat(pages.filter(page =>
+      availablePage(page.id) && !sections.some(group => group.pages.includes(page.id)))) : known;
   }
 
   function renderNavigation() {
-    const fragment = document.createDocumentFragment();
-    const mobile = document.createDocumentFragment();
-    for (const section of sections) {
-      const entries = orderedSectionPages(section);
-      if (!entries.length) continue;
-      const group = document.createElement("div");
-      group.className = "navigation-group";
-      group.dataset.section = section;
-      const heading = document.createElement("h2");
-      heading.className = "section-name";
-      heading.textContent = section === "knowledge" ? "她与你" : t(`settings.${section}`);
-      group.append(heading);
-      const options = document.createElement("optgroup");
-      options.label = heading.textContent;
-      for (const page of entries) {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "navigation-page";
-        item.dataset.pageId = page.id;
-        item.disabled = !availablePage(page.id);
-        if (page.id === document.body.dataset.pageId || isRelationship(page.id) && isRelationship(document.body.dataset.pageId)) item.setAttribute("aria-current", "page");
-        const name = document.createElement("span");
-        name.className = "navigation-label";
-        name.textContent = pageTitle(page);
-        item.append(navigationGlyph(page.id), name);
-        if (item.disabled) {
-          const state = document.createElement("span");
-          state.className = "navigation-state";
-          state.textContent = t("settings.unavailable");
-          item.append(state);
-        } else if ((isRelationship(page.id) ? ["ConversationMemory", "Understanding"] : [page.id])
-          .some(id => (pageDirtyStates.get(id) ?? pageStates.get(id)?.dirty) === true)) {
-          const draft = document.createElement("span");
-          draft.className = "navigation-draft";
-          draft.title = t("settings.unsavedDraft");
-          draft.setAttribute("aria-label", draft.title);
-          item.append(draft);
-        }
-        item.addEventListener("click", () => { void navigateTo(page); });
-        group.append(item);
-        const option = document.createElement("option");
-        option.value = page.id;
-        option.textContent = pageTitle(page) + (item.disabled ? ` · ${t("settings.unavailable")}` : "");
-        option.disabled = item.disabled;
-        options.append(option);
-      }
-      fragment.append(group);
-      mobile.append(options);
+    const selected = overview || sectionFor(document.body.dataset.pageId);
+    const groups = sections.filter(section => sectionPages(section).length).map(section => ({
+      id: section.key, key: section.key, label: section.label, selected: section === selected,
+      dirty: sectionPages(section).some(page => (pageDirtyStates.get(page.id) ?? pageStates.get(page.id)?.dirty) === true),
+    }));
+    renderNav({groups, searchable: searchLinks(pages.filter(page => availablePage(page.id))), mode: colorMode()});
+    const hasInlineProfile = !overview && document.body.dataset.pageId === "ModelConnection" && availablePage("UserProfile") !== null;
+    const links = (selected.key === "knowledge" ? [] : sectionPages(selected))
+      .filter(page => overview || page.id !== document.body.dataset.pageId)
+      .filter(page => !(hasInlineProfile && page.id === "UserProfile"))
+      .map(page => {
+        const itemId = page.id === "UserProfile" ? nicknameItem : undefined;
+        return {
+          id: page.id,
+          label: localizedPageName(page.id, pageTitle(page)),
+          description: shortcutDescription(page.id, itemId),
+          itemId,
+          dirty: (pageDirtyStates.get(page.id) ?? pageStates.get(page.id)?.dirty) === true,
+        };
+      });
+    if (!overview && selected.key === "dialogue" && availablePage("Understanding")) {
+      links.push({
+        id: "Understanding",
+        itemId: materialItem,
+        label: "话题与素材",
+        description: shortcutDescription("Understanding", materialItem),
+        dirty: (pageDirtyStates.get("Understanding") ?? pageStates.get("Understanding")?.dirty) === true,
+      });
     }
-    navigation.replaceChildren(fragment);
-    mobileNavigation.replaceChildren(mobile);
-    mobileNavigation.value = document.body.dataset.pageId === "Understanding" && availablePage("ConversationMemory")
-      ? "ConversationMemory" : document.body.dataset.pageId || "";
+    const showInlinePanel = hasInlineProfile && Boolean(inlinePanel && !inlinePanel.hidden);
+    const showShortcutsSection = links.length > 0 || showInlinePanel;
+    shortcutsHeading.hidden = !showShortcutsSection;
+    if (showShortcutsSection) {
+      shortcutsHeading.textContent = overview
+        ? "可用连接"
+        : selected.key === "dialogue"
+          ? "相关对话设置"
+          : "同类设置";
+    }
+    shortcuts.hidden = !links.length;
+    renderShortcuts({links, mode: colorMode()});
+  }
+
+  function openSection(section) {
+    const first = sectionPages(section)[0];
+    if (!first) return;
+    if (!section.overview) {
+      void navigateTo(first);
+      return;
+    }
+    overview = section;
+    routeGeneration++;
+    cleanupActivePage();
+    relationshipTabs.hidden = true;
+    back.hidden = true;
+    pageContent.hidden = true;
+    title.textContent = section.label;
+    parent.textContent = section.label;
+    description.textContent = "";
+    setStatus("");
+    scrollRegion.scrollTop = 0;
+    renderNavigation();
+    title.focus({preventScroll: true});
   }
 
   function availablePage(pageId) {
@@ -204,14 +211,74 @@
       && typeof page.module === "string" && modulePathPattern.test(page.module)) || null;
   }
 
-  function restoreNavigationFocus() {
-    if (getComputedStyle(mobileNavigation.parentElement).display !== "none") mobileNavigation.focus({ preventScroll: true });
-    else navigation.querySelector(`[data-page-id="${document.body.dataset.pageId}"]`)?.focus({ preventScroll: true });
+  function resolveDestination(page, itemId) {
+    if (!page) return { page, itemId };
+    if (page.id === "UserProfile" || itemId === nicknameItem) {
+      const modelPage = availablePage("ModelConnection");
+      if (modelPage) return { page: modelPage, itemId: nicknameItem };
+    }
+    return { page, itemId };
   }
 
-  async function navigateTo(page, itemId) {
+  async function mountInlineSettings(hostPage, itemId, generation) {
+    if (closed || generation !== routeGeneration || !inlinePanel || !hostPage || hostPage.id !== "ModelConnection") return;
+    const profilePage = availablePage("UserProfile");
+    if (!profilePage) return;
+    const inlineModuleUrl = new URL(profilePage.module, import.meta.url);
+    const profileModule = await import(inlineModuleUrl.href);
+    if (closed || generation !== routeGeneration || typeof profileModule.mountInline !== "function") return;
+    const controller = new AbortController();
+    activeInlineController = controller;
+    const stagingInline = document.createElement("div");
+    const cleanup = await profileModule.mountInline(stagingInline, {
+      pageId: profilePage.id,
+      hostPageId: hostPage.id,
+      openExpanded: itemId === nicknameItem,
+      itemId,
+      state: pageStates.get(profilePage.id),
+      signal: controller.signal,
+      request: (type, payload = {}) => request(type, {
+        ...payload,
+        pageId: hostPage.id,
+        companionPageId: profilePage.id,
+      }, profilePage.id),
+      navigate: async targetPageId => {
+        const destination = availablePage(targetPageId);
+        if (!destination) return false;
+        await navigateTo(destination);
+        return activePage?.id === targetPageId
+          || (targetPageId === profilePage.id && activePage?.id === hostPage.id);
+      },
+      canNavigate: targetPageId => availablePage(targetPageId) !== null,
+      onDirtyChanged: dirty => {
+        if (!closed && generation === routeGeneration && !controller.signal.aborted) {
+          pageDirtyStates.set(profilePage.id, dirty === true);
+          renderNavigation();
+        }
+      },
+    });
+    if (closed || generation !== routeGeneration) {
+      disposeCleanup(cleanup);
+      return;
+    }
+    activeInlineCleanup = cleanup;
+    inlinePanel.replaceChildren(...stagingInline.childNodes);
+    inlinePanel.hidden = false;
+  }
+
+  async function navigateTo(targetPage, targetItemId) {
+    const resolved = resolveDestination(targetPage, targetItemId);
+    const page = resolved.page;
+    let itemId = resolved.itemId;
     if (!page || page.available !== true || typeof page.module !== "string" || !modulePathPattern.test(page.module)) return;
-    if (activePage && activePage.id === page.id) {
+    if (itemId === null && page.id !== "RolePackages") itemId = undefined;
+    if (page.id === "Understanding" && itemId !== materialItem) itemId = thoughtItem;
+    if (!overview && activePage?.id === page.id && (page.id !== "Understanding" || itemId === activeItemId)) {
+      if (requestedHostPageId && requestedHostPageId !== page.id) {
+        requestedHostPageId = page.id;
+        await request("settings.navigate", { pageId: page.id }).catch(() => {});
+        if (closed || activePage?.id !== page.id) return;
+      }
       if (itemId !== undefined && typeof activeCleanup?.openItem === "function") {
         const owner = activeCleanup;
         const generation = routeGeneration;
@@ -223,43 +290,52 @@
             setStatus(t("settings.itemUnavailable"), true);
         }
       }
+      if (itemId === nicknameItem) {
+        if (activeInlineCleanup && typeof activeInlineCleanup.openAndFocus === "function") {
+          activeInlineCleanup.openAndFocus({ scroll: true, focus: true });
+        } else {
+          pageContent.querySelector("#profile-display-name")?.focus({preventScroll: true});
+        }
+      }
       return;
     }
 
-    const navigationHadFocus = navigation.contains(document.activeElement) || document.activeElement === mobileNavigation;
+    overview = null;
+    pageContent.hidden = false;
+    const navigationHadFocus = navigation.contains(document.activeElement) || shortcuts.contains(document.activeElement);
     const generation = ++routeGeneration;
-    cleanupActivePage();
-    const selectedSection = sectionFor(page);
-    document.body.dataset.settingsSection = selectedSection;
+    const previousHeight = pageContent.offsetHeight; cleanupActivePage(); if (previousHeight > 0) pageContent.style.minHeight = `${previousHeight}px`;
+    const selectedSection = sectionFor(page.id);
+    document.body.dataset.settingsSection = selectedSection.key;
     document.body.dataset.pageId = page.id;
     document.body.dataset.relationship = String(isRelationship(page.id));
     relationshipTabs.hidden = !isRelationship(page.id);
     for (const tab of relationshipTabs.querySelectorAll("button")) {
-      const selected = tab.dataset.relationshipPage === page.id;
+      const tabItem = tab.dataset.relationshipItem || (tab.dataset.relationshipPage === "Understanding" ? thoughtItem : undefined);
+      const selected = tab.dataset.relationshipPage === page.id && tabItem === itemId;
       tab.setAttribute("aria-selected", String(selected));
-      tab.id = "relationship-tab-" + tab.dataset.relationshipPage;
+      tab.id = "relationship-tab-" + (tabItem || tab.dataset.relationshipPage);
       tab.setAttribute("aria-controls", "page-content");
       tab.disabled = !availablePage(tab.dataset.relationshipPage);
       tab.tabIndex = selected ? 0 : -1;
     }
-    relationshipTabs.querySelector("[data-relationship-hint]").textContent = page.id === "ConversationMemory"
-      ? "记忆也可能过时，随时可以纠正" : "想法会随经历改变";
     if (isRelationship(page.id)) {
       pageContent.setAttribute("role", "tabpanel");
-      pageContent.setAttribute("aria-labelledby", "relationship-tab-" + page.id);
+      pageContent.setAttribute("aria-labelledby", "relationship-tab-" + (itemId || page.id));
     } else {
       pageContent.removeAttribute("role");
       pageContent.removeAttribute("aria-labelledby");
     }
-    back.hidden = true;
-    parent.textContent = isRelationship(page.id) ? "关系与成长" : t(`settings.${selectedSection}`);
-    title.textContent = pageTitle(page);
-    description.textContent = isRelationship(page.id) ? "她记得的事，与她慢慢形成的想法。" : pageDescription(page);
+    back.hidden = !selectedSection.overview;
+    parent.textContent = selectedSection.label;
+    title.textContent = page.id === "UserProfile" ? "对话" : pageTitle(page);
+    description.textContent = page.id === "UserProfile" || page.id === "Qq" || isRelationship(page.id) ? "" : pageDescription(page);
     scrollRegion.scrollTop = 0;
     setStatus(t("settings.opening"));
     renderNavigation();
 
     try {
+      requestedHostPageId = page.id;
       const route = await request("settings.navigate", { pageId: page.id });
       if (closed || generation !== routeGeneration) return;
       if (!route || route.pageId !== page.id || typeof route.module !== "string" || !modulePathPattern.test(route.module))
@@ -271,6 +347,7 @@
       if (typeof pageModule.mount !== "function") throw new Error("SETTINGS_MODULE_INVALID");
 
       activePage = page;
+      activeItemId = itemId;
       const controller = new AbortController();
       activeMountController = controller;
       const stagingContent = document.createElement("div");
@@ -281,11 +358,12 @@
         state: pageStates.get(page.id),
         signal: controller.signal,
         request: (type, payload = {}) => request(type, { ...payload, pageId: page.id }, page.id),
-        navigate: async pageId => {
-          const destination = availablePage(pageId);
+        navigate: async targetPageId => {
+          const destination = availablePage(targetPageId);
           if (!destination) return false;
           await navigateTo(destination);
-          return activePage?.id === pageId;
+          return activePage?.id === targetPageId
+            || (targetPageId === "UserProfile" && activePage?.id === "ModelConnection");
         },
         canNavigate: pageId => availablePage(pageId) !== null,
         onDirtyChanged: dirty => {
@@ -297,7 +375,7 @@
         onRouteChanged: route => {
           if (!closed && generation === routeGeneration && !controller.signal.aborted) {
             scrollRegion.scrollTop = 0;
-            if (route && typeof route.canGoBack === "boolean") back.hidden = !route.canGoBack;
+            if (route && typeof route.canGoBack === "boolean") back.hidden = !route.canGoBack && !selectedSection.overview;
           }
         },
         onThemeChanged: callback => {
@@ -317,10 +395,18 @@
         return;
       }
       activeCleanup = cleanup;
-      pageContent.replaceChildren(stagingContent);
+      pageContent.replaceChildren(stagingContent); pageContent.style.minHeight = "";
+      await mountInlineSettings(page, itemId, generation);
+      if (closed || generation !== routeGeneration) return;
       setStatus("");
       renderNavigation();
-      if (navigationHadFocus) restoreNavigationFocus();
+      if (itemId === nicknameItem) {
+        if (activeInlineCleanup && typeof activeInlineCleanup.openAndFocus === "function") {
+          activeInlineCleanup.openAndFocus({ scroll: true, focus: true });
+        } else {
+          pageContent.querySelector("#profile-display-name")?.focus({preventScroll: true});
+        }
+      } else if (navigationHadFocus) title.focus({preventScroll: true});
     } catch (error) {
       if (closed || generation !== routeGeneration) return;
       cleanupActivePage();
@@ -328,7 +414,7 @@
         ? t("settings.pageUnavailable")
         : t("settings.openFailed"), true);
       renderNavigation();
-      if (navigationHadFocus) restoreNavigationFocus();
+      if (navigationHadFocus) title.focus({preventScroll: true});
     }
   }
 
@@ -340,11 +426,11 @@
       }
     if (variables?.["--color-scheme"] === "light" || variables?.["--color-scheme"] === "dark")
       document.documentElement.dataset.theme = variables["--color-scheme"];
+    renderNavigation();
     if (bridge && Number.isFinite(version)) bridge.postMessage({ type: "theme.ack", version });
   }
 
   if (!bridge) {
-    navigation.textContent = t("settings.openInApp");
     setStatus(t("settings.hostUnavailable"), true);
 
     return;
@@ -384,9 +470,11 @@
         if (!closed) title.focus({ preventScroll: true });
       }
     } catch { return; /* The module retains its route and presents the owner error. */ }
+    const section = sectionFor(activePage?.id);
+    if (section.overview) openSection(section);
   });
   for (const tab of relationshipTabs.querySelectorAll("button")) {
-    tab.addEventListener("click", () => { void navigateTo(availablePage(tab.dataset.relationshipPage)); });
+    tab.addEventListener("click", () => { void navigateTo(availablePage(tab.dataset.relationshipPage), tab.dataset.relationshipItem); });
     tab.addEventListener("keydown", event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
@@ -396,14 +484,10 @@
       next?.focus(); next?.click();
     });
   }
-  mobileNavigation.addEventListener("change", () => {
-    const destination = availablePage(mobileNavigation.value);
-    if (destination) void navigateTo(destination);
-  });
   window.addEventListener("pagehide", () => {
     closed = true;
     routeGeneration++;
-    cleanupActivePage();
+    const previousHeight = pageContent.offsetHeight; cleanupActivePage(); if (previousHeight > 0) pageContent.style.minHeight = `${previousHeight}px`;
     themeChangedListeners.clear();
     for (const waiter of pending.values()) {
       window.clearTimeout(waiter.timeout);
@@ -426,7 +510,6 @@
     else setStatus(t("settings.noPages"), true);
   }).catch(() => {
     if (closed) return;
-    navigation.replaceChildren();
     setStatus(t("settings.catalogFailed"), true);
   });
 })();

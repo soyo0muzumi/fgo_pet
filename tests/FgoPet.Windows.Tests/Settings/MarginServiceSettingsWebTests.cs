@@ -60,10 +60,10 @@ public sealed class MarginServiceSettingsWebTests
                     ("已刷新 2 个模型。", "Refreshed 2 models."),
                     ("连接成功（尚未保存） · Fixture <b>model</b>", "Connection succeeded (not saved) · Fixture <b>model</b>"),
                     ("已保存 · Fixture model", "Saved · Fixture model") }
-                : new[] { ("朗读设置已保存；当前保持关闭。", "Voice settings saved. Speech remains off."),
-                    ("已停止播放；本地服务可能仍在生成，迟到音频不会播放。", "Playback stopped. The local service may still be generating; late audio will not play."),
-                    ("音色记录已删除；恢复备份不包含本机参考音频。", "Voice record deleted. Restored backups do not include local reference audio."),
-                    ("试听完成。", "Preview completed.") };
+                : new[] { ("朗读设置已保存；当前保持关闭。", "朗读设置已保存；当前保持关闭。"),
+                    ("已停止播放；本地服务可能仍在生成，迟到音频不会播放。", "已停止播放；本地服务可能仍在生成，迟到音频不会播放。"),
+                    ("音色记录已删除；恢复备份不包含本机参考音频。", "音色记录已删除；恢复备份不包含本机参考音频。"),
+                    ("试听完成。", "试听完成。") };
             owner.SetFeedback(cases[0].Item1);
             using var host = Factory(owner).CreateView(pageId);
             var window = Window(host);
@@ -84,11 +84,11 @@ public sealed class MarginServiceSettingsWebTests
                 Assert.Equal("false", await Script(web, "!!document.querySelector('[data-status] b')"));
                 owner.SetFeedback("Fixture status <b>literal</b>", prefix == "mc"
                     ? "最大输出超出模型限制，或没有为输入留下空间。"
-                    : "朗读设置无效，请检查地址、语言和文本长度。");
+                    : "试听设置无效，请检查当前 provider 的配置。");
                 await Script(web, "document.querySelector('[data-save]').click()");
                 await Wait(async () => await Text(web, "document.querySelector('[data-status]').textContent") == "Fixture status <b>literal</b>");
                 Assert.Equal(prefix == "mc" ? "Maximum output exceeds the model limit or leaves no room for input."
-                    : "Voice settings are invalid. Check the endpoint, language and text length.",
+                    : "试听设置无效，请检查当前语音服务的配置。",
                     await Text(web, "document.querySelector('[data-error]').textContent"));
                 Assert.Equal("false", await Script(web, "!!document.querySelector('[data-status] b')"));
                 await Script(web, "document.querySelector('[data-status]').scrollIntoView({block:'center'})");
@@ -116,11 +116,11 @@ public sealed class MarginServiceSettingsWebTests
                 if (Environment.GetEnvironmentVariable("FGO_PET_SERVICE_TIMING_DIAGNOSTICS") == "1")
                     await InstallTimingTrace(web, prefix);
                 await Ready(web, prefix);
-                Assert.Equal(pageId == "Speech" ? "Save voice settings" : "Save",
+                Assert.Equal(pageId == "Speech" ? "保存语音设置" : "Save",
                     await Text(web, "document.querySelector('[data-save]').textContent"));
                 Assert.Equal("true", await Script(web, $"!document.querySelector('.{prefix}-advanced').open"));
                 Assert.Equal("true", await Script(web, "document.querySelector('[data-field=apiKey]').type === 'password'"));
-                Assert.Equal("Services", await Text(web, "document.querySelector('#settings-parent').textContent"));
+                Assert.Equal("对话", await Text(web, "document.querySelector('#settings-parent').textContent"));
                 await Capture(web, prefix + "-normal");
 
                 await ClickVisible(web, $".{prefix}-advanced > summary");
@@ -179,7 +179,7 @@ public sealed class MarginServiceSettingsWebTests
                 await Script(web, $"document.getElementById('{advancedField}').scrollIntoView({{block:'center'}})");
                 Assert.Equal("true", await Script(web, $"(() => {{const r=document.getElementById('{advancedField}').getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;}})()"));
                 await Capture(web, prefix + "-small-options");
-                await NavigateMobile(web, "UserProfile");
+                await NavigateMobile(web, "Theme");
                 await Wait(async () => await Script(web, "!!document.getElementById('profile-display-name')") == "true");
                 await NavigateMobile(web, pageId);
                 await Ready(web, prefix);
@@ -206,7 +206,8 @@ public sealed class MarginServiceSettingsWebTests
                 await Wait(() => Task.FromResult(host.State == WebSurfaceState.Ready));
                 var web = Assert.Single(host.Children.OfType<WebView2>());
                 await Wait(async () => await Text(web, $"document.querySelector('.{prefix}-page')?.dataset.state ?? ''") == "read-error");
-                Assert.Equal("Reload", await Text(web, "document.querySelector('[data-retry]').textContent"));
+                Assert.Equal(pageId == "Speech" ? "重新加载" : "Reload",
+                    await Text(web, "document.querySelector('[data-retry]').textContent"));
                 Assert.Equal("false", await Script(web, "document.querySelector('[data-field=apiKey]').disabled"));
                 Assert.Equal("true", await Script(web, "document.querySelector('[data-save]').disabled"));
                 await Capture(web, prefix + "-read-error");
@@ -221,13 +222,13 @@ public sealed class MarginServiceSettingsWebTests
     private static SettingsWebRootFactory Factory(FixtureOwner owner) => new(
         new SettingsPageCatalog([new SettingsPageViewFactory(owner.SettingsPageId,
             _ => throw new InvalidOperationException(), "Synthetic service", order: 10),
-            new SettingsPageViewFactory("UserProfile", _ => throw new InvalidOperationException(), "Synthetic profile", order: 20)]),
+            new SettingsPageViewFactory("Theme", _ => throw new InvalidOperationException(), "Theme", order: 20)]),
         [owner, new NavigationFixturePage()],
         Path.Combine(Path.GetTempPath(), "margin-service-fixture-" + Guid.NewGuid().ToString("N")));
 
     private sealed class NavigationFixturePage : ISettingsWebPage
     {
-        public string SettingsPageId => "UserProfile";
+        public string SettingsPageId => "Theme";
         public string ModulePath => "pages/user-profile.js";
         public IReadOnlyList<string> Commands => ["getProfile", "saveProfile", "resetProfile"];
         public ValueTask<WebSurfaceCommandResult> HandleCommandAsync(WebSurfaceMessage message, CancellationToken cancellationToken)
@@ -240,18 +241,8 @@ public sealed class MarginServiceSettingsWebTests
         { Content = host, Width = 824, Height = 740, ShowInTaskbar = false, Left = -10000, Top = -10000 };
     private static Task Ready(WebView2 web, string prefix) => Wait(async () =>
         await Text(web, $"document.querySelector('.{prefix}-page')?.dataset.state ?? ''") == "ready");
-    private static async Task NavigateMobile(WebView2 web, string pageId)
-    {
-        Assert.Equal("true", await Script(web,
-            "document.getElementById('settings-mobile-page').getBoundingClientRect().width > 0"));
-        await Script(web, $$"""
-            (() => {
-                const select = document.getElementById('settings-mobile-page');
-                select.value = {{JsonSerializer.Serialize(pageId)}};
-                select.dispatchEvent(new Event('change', { bubbles: true }));
-            })()
-            """);
-    }
+    private static Task NavigateMobile(WebView2 web, string pageId) => SettingsSearch.Open(web, pageId);
+
     private static async Task ClickVisible(WebView2 web, string selector)
     {
         Assert.Equal("true", await Script(web, $$"""

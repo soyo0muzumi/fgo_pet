@@ -328,7 +328,7 @@ public sealed class AttachedPanelViewModelTests
         var vm = new FocusCompactViewModel(new FakeFocusService(FocusSession.Idle));
 
         Assert.False(vm.CanStartFocus);
-        Assert.Equal("Choose an active character first.", vm.StartFocusDisabledReason);
+        Assert.Equal("请先选择一个当前角色。", vm.StartFocusDisabledReason);
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public sealed class AttachedPanelViewModelTests
         vm.SetActiveServant("800100");
 
         Assert.False(vm.CanStartFocus);
-        Assert.Equal("Paused. Resume or stop the current session before starting another.", vm.StartFocusDisabledReason);
+        Assert.Equal("已暂停。请先继续或结束当前专注会话。", vm.StartFocusDisabledReason);
     }
 
     [Fact]
@@ -352,7 +352,7 @@ public sealed class AttachedPanelViewModelTests
 
         Assert.True(vm.IsEditingCustomPreset);
         Assert.False(vm.CanStartFocus);
-        Assert.Equal("Check duration (5–180 min), break (1–60 min) and cycles (1–12).", vm.StartFocusDisabledReason);
+        Assert.Equal("请检查专注时长（5–180 分钟）、休息时长（1–60 分钟）与轮数（1–12 轮）。", vm.StartFocusDisabledReason);
     }
 
     [Fact]

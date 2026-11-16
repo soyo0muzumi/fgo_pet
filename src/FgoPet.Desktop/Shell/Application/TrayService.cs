@@ -27,6 +27,7 @@ public sealed class TrayService : IDisposable
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add(MarginStrings.Get("entry.chat"), null, (_, _) => ChatRequested?.Invoke(this, EventArgs.Empty));
         menu.Items.Add(MarginStrings.Get("entry.restore"), null, (_, _) => ShowHideRequested?.Invoke(this, EventArgs.Empty));
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add(MarginStrings.Get("entry.settings"), null, (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty));
         menu.Items.Add(MarginStrings.Get("entry.packFolder"), null, (_, _) => OpenPackFolderRequested?.Invoke(this, EventArgs.Empty));
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());

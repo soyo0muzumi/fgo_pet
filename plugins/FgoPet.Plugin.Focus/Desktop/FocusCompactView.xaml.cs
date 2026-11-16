@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media.Animation;
 using FgoPet.UiSdk;
 
 namespace FgoPet.Plugin.Focus.Desktop;
@@ -87,20 +88,67 @@ public partial class FocusCompactView : UserControl, ICompactSurfaceView
         var active = Model?.IsActive == true;
         if (active && !_wasActive) { _peekPinned = false; _keyboardReveal = false; _peekDismissed = false; _options = false; }
         _wasActive = active;
+        var wasPeekVisible = FocusPeek.Visibility == Visibility.Visible;
+        var nextPeekVisible = active && !_peekDismissed && (_hover || _peekPinned || _keyboardReveal);
         FocusSetupCard.Visibility = _expanded && !active ? Visibility.Visible : Visibility.Collapsed;
         QuickDurations.Visibility = _options ? Visibility.Collapsed : Visibility.Visible;
         SessionOptions.Visibility = _options ? Visibility.Visible : Visibility.Collapsed;
         CompactTimer.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        FocusPeek.Visibility = active && !_peekDismissed && (_hover || _peekPinned || _keyboardReveal) ? Visibility.Visible : Visibility.Collapsed;
+        FocusPeek.Visibility = nextPeekVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (IsLoaded && nextPeekVisible && !wasPeekVisible)
+        {
+            var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.28 };
+            var duration = new Duration(TimeSpan.FromMilliseconds(180));
+            FocusPeekCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, new Duration(TimeSpan.FromMilliseconds(140))));
+            PeekScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(0.95, 1.0, duration) { EasingFunction = ease });
+            PeekScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, 1.0, duration) { EasingFunction = ease });
+            PeekSlide.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(5.0, 0.0, duration) { EasingFunction = ease });
+        }
+        if (IsLoaded)
+        {
+            var ribbonEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+            RibbonScale.BeginAnimation(
+                System.Windows.Media.ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(nextPeekVisible ? 1.35 : 1.0, new Duration(TimeSpan.FromMilliseconds(160))) { EasingFunction = ribbonEase });
+        }
     }
     private void OnQuickStart(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string text } && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes))
             Model?.StartQuickFocus(minutes);
     }
-    private void OnSessionOptions(object sender, RoutedEventArgs e) { _options = true; Model?.SelectCustomPreset(); ApplyState(); }
-    private void OnSessionBack(object sender, RoutedEventArgs e) { _options = false; ApplyState(); }
+    private void OnSessionOptions(object sender, RoutedEventArgs e)
+    {
+        _options = true;
+        Model?.SelectCustomPreset();
+        ApplyState();
+        if (IsLoaded)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = new Duration(TimeSpan.FromMilliseconds(160));
+            SessionOptions.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, duration) { EasingFunction = ease });
+            OptionsSlide.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, new DoubleAnimation(8.0, 0.0, duration) { EasingFunction = ease });
+        }
+    }
+    private void OnSessionBack(object sender, RoutedEventArgs e)
+    {
+        _options = false;
+        ApplyState();
+        if (IsLoaded)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = new Duration(TimeSpan.FromMilliseconds(160));
+            QuickDurations.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, duration) { EasingFunction = ease });
+            QuickSlide.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, new DoubleAnimation(-8.0, 0.0, duration) { EasingFunction = ease });
+        }
+    }
     private void OnStartFocusClick(object sender, RoutedEventArgs e) => Model?.StartFocus();
+    private void OnDecreaseFocusClick(object sender, RoutedEventArgs e) => Model?.AdjustCustomFocus(-1);
+    private void OnIncreaseFocusClick(object sender, RoutedEventArgs e) => Model?.AdjustCustomFocus(1);
+    private void OnDecreaseBreakClick(object sender, RoutedEventArgs e) => Model?.AdjustCustomBreak(-1);
+    private void OnIncreaseBreakClick(object sender, RoutedEventArgs e) => Model?.AdjustCustomBreak(1);
+    private void OnDecreaseCyclesClick(object sender, RoutedEventArgs e) => Model?.AdjustCustomCycles(-1);
+    private void OnIncreaseCyclesClick(object sender, RoutedEventArgs e) => Model?.AdjustCustomCycles(1);
     private void OnPauseResumeClick(object sender, RoutedEventArgs e)
     {
         if (Model?.CanPause == true) Model.PauseTimer();

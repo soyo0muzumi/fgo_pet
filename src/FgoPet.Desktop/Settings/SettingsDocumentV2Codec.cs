@@ -56,7 +56,7 @@ internal sealed class SettingsDocumentV2Codec
                     UserProfile = dto.UserProfile?.ToModel(),
                     PackageSettings = ParsePackageSettings(dto.PackageSettings),
                 },
-                new DialogueSettings(dto.ModelConnection?.ToModel(), dto.ShowReasoning ?? true),
+                DeserializeDialogue(dto.ModelConnection, dto.ModelLibrary, dto.ShowReasoning ?? true),
                 new MemorySettings(dto.MemoryEnabled ?? true, dto.MemoryAutoRecordExperiences ?? false),
                 new WorkExecutionSettings(dto.AgentConnection?.ToModel() ?? AgentConnectionSettings.Defaults),
                 new SpeechSettings(dto.SpeechConnection?.ToModel() ?? SpeechConnectionSettings.Defaults),
@@ -91,6 +91,9 @@ internal sealed class SettingsDocumentV2Codec
 
         [JsonPropertyName("model_connection")]
         public ModelConnectionDto? ModelConnection { get; init; }
+
+        [JsonPropertyName("model_library")]
+        public ModelLibraryDto? ModelLibrary { get; init; }
 
         [JsonPropertyName("speech_connection")]
         public SpeechConnectionDto? SpeechConnection { get; init; }
@@ -130,6 +133,7 @@ internal sealed class SettingsDocumentV2Codec
             Topmost = settings.Character.Topmost,
             AutoCollapseExpandedPanel = settings.Character.AutoCollapseExpandedPanel,
             ModelConnection = ModelConnectionDto.FromModel(settings.Dialogue.ModelConnection),
+            ModelLibrary = ModelLibraryDto.FromModel(settings.Dialogue.ModelLibrary),
             SpeechConnection = SpeechConnectionDto.FromModel(settings.Speech.Connection, sanitizeLocalPaths),
             MemoryEnabled = settings.Memory.Enabled,
             MemoryAutoRecordExperiences = !sanitizeLocalPaths && settings.Memory.AutoRecordEpisodic,
@@ -166,17 +170,168 @@ internal sealed class SettingsDocumentV2Codec
         [property: JsonPropertyName("model_id")] string? ModelId,
         [property: JsonPropertyName("tools_supported")] bool? ToolsSupported = null,
         [property: JsonPropertyName("context_window_override")] int? ContextWindowOverride = null,
-        [property: JsonPropertyName("max_output_tokens")] int? MaxOutputTokens = null)
+        [property: JsonPropertyName("max_output_tokens")] int? MaxOutputTokens = null,
+        [property: JsonPropertyName("profile_id")] string? ProfileId = null,
+        [property: JsonPropertyName("preset_id")] string? PresetId = null,
+        [property: JsonPropertyName("custom_headers")] Dictionary<string, string>? CustomHeaders = null)
     {
         public ModelConnectionSettings? ToModel() =>
             string.IsNullOrWhiteSpace(ProviderId) || string.IsNullOrWhiteSpace(BaseUrl) || string.IsNullOrWhiteSpace(ModelId)
                 ? null
                 : new ModelConnectionSettings(ProviderId, BaseUrl, ModelId, ToolsSupported ?? true,
-                    ContextWindowOverride, MaxOutputTokens ?? 2048);
+                    ContextWindowOverride, MaxOutputTokens ?? 2048)
+                {
+                    ProfileId = string.IsNullOrWhiteSpace(ProfileId) ? ProviderId : ProfileId,
+                    PresetId = PresetId,
+                    CustomHeaders = CustomHeaders,
+                };
 
         public static ModelConnectionDto? FromModel(ModelConnectionSettings? settings) =>
             settings is null ? null : new ModelConnectionDto(settings.ProviderId, settings.BaseUrl, settings.ModelId,
-                settings.ToolsSupported, settings.ContextWindowOverride, settings.MaxOutputTokens);
+                settings.ToolsSupported, settings.ContextWindowOverride, settings.MaxOutputTokens,
+                string.Equals(settings.ProfileId, settings.ProviderId, StringComparison.Ordinal) ? null : settings.ProfileId,
+                settings.PresetId,
+                settings.CustomHeaders is { Count: > 0 } ? new Dictionary<string, string>(settings.CustomHeaders) : null);
+    }
+
+    private static DialogueSettings DeserializeDialogue(
+        ModelConnectionDto? connectionDto,
+        ModelLibraryDto? libraryDto,
+        bool showReasoning)
+    {
+        var fallback = connectionDto?.ToModel();
+        if (libraryDto is null)
+        {
+            return new DialogueSettings(fallback, showReasoning);
+        }
+
+        var library = libraryDto.ToModel();
+        var active = library.ResolveActive();
+        if (active is not null)
+        {
+            return new DialogueSettings(active, showReasoning) { ModelLibrary = library };
+        }
+
+        // If active is missing or dangling (or an older build updated model_connection without knowing
+        // about model_library), fall back to model_connection while keeping the saved profiles.
+        return new DialogueSettings(fallback, showReasoning)
+        {
+            ModelLibrary = ModelLibrary.Reconcile(library, fallback),
+        };
+    }
+
+    private sealed record ModelLibraryDto(
+        [property: JsonPropertyName("profiles")] ModelProfileDto[]? Profiles,
+        [property: JsonPropertyName("active")] ActiveModelRefDto? Active)
+    {
+        public ModelLibrary ToModel()
+        {
+            var profiles = (Profiles ?? []).Select(profile =>
+                profile?.ToModel() ?? throw new JsonException("Model profile entry cannot be null.")).ToArray();
+            if (profiles.Length > ModelLibrary.MaxProfiles)
+            {
+                throw new JsonException($"Model library exceeds {ModelLibrary.MaxProfiles} profiles.");
+            }
+
+            return new ModelLibrary(profiles, Active?.ToModel());
+        }
+
+        public static ModelLibraryDto? FromModel(ModelLibrary library) =>
+            library.Profiles.Count == 0 && library.Active is null
+                ? null
+                : new ModelLibraryDto(
+                    library.Profiles.Select(ModelProfileDto.FromModel).ToArray(),
+                    ActiveModelRefDto.FromModel(library.Active));
+    }
+
+    private sealed record ActiveModelRefDto(
+        [property: JsonPropertyName("profile_id")] string? ProfileId,
+        [property: JsonPropertyName("model_id")] string? ModelId)
+    {
+        public ActiveModelRef? ToModel() =>
+            string.IsNullOrWhiteSpace(ProfileId) || string.IsNullOrWhiteSpace(ModelId)
+                ? null
+                : new ActiveModelRef(ProfileId, ModelId);
+
+        public static ActiveModelRefDto? FromModel(ActiveModelRef? active) =>
+            active is null ? null : new ActiveModelRefDto(active.ProfileId, active.ModelId);
+    }
+
+    private sealed record ModelProfileDto(
+        [property: JsonPropertyName("profile_id")] string? ProfileId,
+        [property: JsonPropertyName("kind")] string? Kind,
+        [property: JsonPropertyName("base_url")] string? BaseUrl,
+        [property: JsonPropertyName("display_name")] string? DisplayName = null,
+        [property: JsonPropertyName("preset_id")] string? PresetId = null,
+        [property: JsonPropertyName("selected_model_id")] string? SelectedModelId = null,
+        [property: JsonPropertyName("models")] ModelEntryDto[]? Models = null,
+        [property: JsonPropertyName("custom_headers")] Dictionary<string, string>? CustomHeaders = null)
+    {
+        public ModelProfile ToModel()
+        {
+            var models = (Models ?? []).Select(model =>
+                model?.ToModel() ?? throw new JsonException("Model entry cannot be null.")).ToArray();
+            return new ModelProfile(
+                ProfileId ?? string.Empty,
+                Kind ?? string.Empty,
+                BaseUrl ?? string.Empty,
+                models,
+                DisplayName,
+                PresetId,
+                SelectedModelId,
+                CustomHeaders);
+        }
+
+        public static ModelProfileDto FromModel(ModelProfile profile) => new(
+            profile.ProfileId,
+            profile.Kind,
+            profile.BaseUrl,
+            string.IsNullOrEmpty(profile.DisplayName) ? null : profile.DisplayName,
+            profile.PresetId,
+            profile.SelectedModelId,
+            profile.Models.Select(ModelEntryDto.FromModel).ToArray(),
+            profile.CustomHeaders is { Count: > 0 } ? new Dictionary<string, string>(profile.CustomHeaders) : null);
+    }
+
+    private sealed record ModelEntryDto(
+        [property: JsonPropertyName("model_id")] string? ModelId,
+        [property: JsonPropertyName("display_name")] string? DisplayName = null,
+        [property: JsonPropertyName("enabled")] bool? Enabled = null,
+        [property: JsonPropertyName("source")] string? Source = null,
+        [property: JsonPropertyName("tools_supported")] bool? ToolsSupported = null,
+        [property: JsonPropertyName("context_window_override")] int? ContextWindowOverride = null,
+        [property: JsonPropertyName("max_output_tokens")] int? MaxOutputTokens = null)
+    {
+        public ModelEntry ToModel() => new(
+            ModelId ?? string.Empty,
+            DisplayName,
+            Enabled ?? true,
+            ParseSource(Source),
+            ToolsSupported ?? true,
+            ContextWindowOverride,
+            MaxOutputTokens ?? 2048);
+
+        public static ModelEntryDto FromModel(ModelEntry entry) => new(
+            entry.ModelId,
+            string.IsNullOrEmpty(entry.DisplayName) ? null : entry.DisplayName,
+            entry.Enabled,
+            FormatSource(entry.Source),
+            entry.ToolsSupported,
+            entry.ContextWindowOverride,
+            entry.MaxOutputTokens);
+
+        private static ModelEntrySource ParseSource(string? source) => source switch
+        {
+            null or "" or "manual" => ModelEntrySource.Manual,
+            "discovered" => ModelEntrySource.Discovered,
+            _ => throw new JsonException($"Unknown model entry source '{source}'."),
+        };
+
+        private static string FormatSource(ModelEntrySource source) => source switch
+        {
+            ModelEntrySource.Discovered => "discovered",
+            _ => "manual",
+        };
     }
 
     private sealed record SpeechConnectionDto(

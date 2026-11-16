@@ -311,39 +311,93 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
             Source = new Uri("pack://application:,,,/FgoPet.UiSdk;component/Ui/Shell/MarginContextMenu.xaml"),
         });
         menu.Style = (Style)menu.FindResource("MarginContextMenu");
-        var chat = Item(MarginStrings.Get("entry.chat"), (_, _) => ShowDialogueWindow());
-        chat.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(178, 113, 139));
-        chat.InputGestureText = "Ctrl Alt Space";
+
+        var chatStroke = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(158, 96, 120));
+        var chat = Item(
+            MarginStrings.Get("entry.chat"),
+            (_, _) => ShowDialogueWindow(),
+            "M 2 3 C 2 2.4 2.4 2 3 2 L 11 2 C 11.6 2 12 2.4 12 3 L 12 8 C 12 8.6 11.6 9 11 9 L 6 9 L 3 12 L 3 9 C 2.4 9 2 8.6 2 8 Z",
+            chatStroke);
+        chat.Foreground = chatStroke;
+        chat.InputGestureText = "Ctrl+Alt+Space";
         menu.Items.Add(chat);
-        var today = Item(MarginStrings.Get("entry.today"), (_, _) => _attachedPanel?.OpenTasks());
+
+        var today = Item(
+            MarginStrings.Get("entry.today"),
+            (_, _) => _attachedPanel?.OpenTasks(),
+            "M 3 2 L 11 2 C 11.5 2 12 2.5 12 3 L 12 11 C 12 11.5 11.5 12 11 12 L 3 12 C 2.5 12 2 11.5 2 11 L 2 3 C 2 2.5 2.5 2 3 2 Z M 4.5 7 L 6.5 9 L 9.5 5");
         today.IsEnabled = _attachedPanel is not null;
         menu.Items.Add(today);
-        var focus = Item(MarginStrings.Get("entry.focus"), (_, _) =>
-        {
-            if (_attachedPanel is null) return;
-            if (_attachedPanel.State == FgoPet.Core.Panels.AttachedPanelState.ExpandedFocus)
+
+        var focus = Item(
+            MarginStrings.Get("entry.focus"),
+            (_, _) =>
             {
-                _attachedPanel.Escape();
-                return;
-            }
-            if (_attachedPanel.State == FgoPet.Core.Panels.AttachedPanelState.Collapsed) _attachedPanel.PortraitClick();
-            if (_attachedPanel.State != FgoPet.Core.Panels.AttachedPanelState.ExpandedFocus) _attachedPanel.FocusClick();
-        });
+                if (_attachedPanel is null) return;
+                if (_attachedPanel.State == FgoPet.Core.Panels.AttachedPanelState.ExpandedFocus)
+                {
+                    _attachedPanel.Escape();
+                    return;
+                }
+                if (_attachedPanel.State == FgoPet.Core.Panels.AttachedPanelState.Collapsed) _attachedPanel.PortraitClick();
+                if (_attachedPanel.State != FgoPet.Core.Panels.AttachedPanelState.ExpandedFocus) _attachedPanel.FocusClick();
+            },
+            "M 7 2 A 5 5 0 1 0 7 12 A 5 5 0 1 0 7 2 Z M 7 4.5 L 7 7 L 9 7");
         focus.IsEnabled = _attachedPanel?.CompactSurface is not null;
         menu.Items.Add(focus);
-        menu.Items.Add(Item(MarginStrings.Get("entry.settings"), (_, _) => ShowSettings()));
-        menu.Items.Add(Item(MarginStrings.Get("entry.hide"), (_, _) => ToggleOwnedPortrait()));
+
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item(MarginStrings.Get("entry.exit"), (_, _) => Exit()));
+
+        menu.Items.Add(Item(
+            MarginStrings.Get("entry.settings"),
+            (_, _) => ShowSettings(),
+            "M 2 4 L 12 4 M 4 2.5 L 4 5.5 M 2 7 L 12 7 M 9 5.5 L 9 8.5 M 2 10 L 12 10 M 6 8.5 L 6 11.5"));
+
+        menu.Items.Add(new Separator());
+
+        menu.Items.Add(Item(
+            MarginStrings.Get("entry.hide"),
+            (_, _) => ToggleOwnedPortrait(),
+            "M 2 7 C 3.5 4 10.5 4 12 7 C 10.5 10 3.5 10 2 7 Z M 7 5.5 A 1.5 1.5 0 1 0 7 8.5 A 1.5 1.5 0 1 0 7 5.5 Z"));
+
+        menu.Items.Add(Item(
+            MarginStrings.Get("entry.exit"),
+            (_, _) => Exit(),
+            "M 5 3 L 2 3 L 2 11 L 5 11 M 9 4 L 12 7 L 9 10 M 5 7 L 12 7"));
+
+        menu.Opened += (_, _) =>
+        {
+            focus.InputGestureText = _attachedPanel?.IsCompactSurfaceActive == true ? "进行中" : "";
+        };
+
         foreach (var action in menu.Items.OfType<MenuItem>())
             action.Style = (Style)menu.FindResource("MarginContextAction");
         return menu;
     }
 
-    private static MenuItem Item(string title, System.Windows.RoutedEventHandler handler)
+    private static MenuItem Item(string title, System.Windows.RoutedEventHandler handler, string? iconPathData = null, System.Windows.Media.Brush? iconStroke = null)
     {
         var item = new MenuItem { Header = title };
         item.Click += handler;
+        if (!string.IsNullOrEmpty(iconPathData))
+        {
+            var stroke = iconStroke ?? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(102, 97, 89));
+            var icon = new System.Windows.Shapes.Path
+            {
+                Width = 14,
+                Height = 14,
+                Data = System.Windows.Media.Geometry.Parse(iconPathData),
+                Stroke = stroke,
+                StrokeThickness = 1.2,
+                StrokeLineJoin = System.Windows.Media.PenLineJoin.Round,
+                StrokeStartLineCap = System.Windows.Media.PenLineCap.Round,
+                StrokeEndLineCap = System.Windows.Media.PenLineCap.Round,
+                Fill = System.Windows.Media.Brushes.Transparent,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            item.Icon = icon;
+        }
         return item;
     }
 

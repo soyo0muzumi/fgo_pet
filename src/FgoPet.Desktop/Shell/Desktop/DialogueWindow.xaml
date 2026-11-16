@@ -7,7 +7,35 @@
   <Border x:Name="ChatDragHandle" Height="22" Margin="6,0,6,0" Background="Transparent" Cursor="SizeAll"
           ToolTip="Drag to move · 拖动移动" AutomationProperties.Name="Drag to move · 拖动移动"
           MouseLeftButtonDown="OnDragHandleMouseDown">
-   <Border Width="28" Height="3" CornerRadius="1.5" Background="#CFCBC3" IsHitTestVisible="False" />
+   <Border x:Name="DragPill" Width="28" Height="3" CornerRadius="1.5" Background="#CFCBC3" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Border.Style>
+     <Style TargetType="Border">
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding IsMouseOver, ElementName=ChatDragHandle}" Value="True">
+        <DataTrigger.EnterActions>
+         <BeginStoryboard>
+          <Storyboard>
+           <DoubleAnimation Storyboard.TargetProperty="Width" To="38" Duration="0:0:0.16">
+            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+           </DoubleAnimation>
+          </Storyboard>
+         </BeginStoryboard>
+        </DataTrigger.EnterActions>
+        <DataTrigger.ExitActions>
+         <BeginStoryboard>
+          <Storyboard>
+           <DoubleAnimation Storyboard.TargetProperty="Width" To="28" Duration="0:0:0.18">
+            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+           </DoubleAnimation>
+          </Storyboard>
+         </BeginStoryboard>
+        </DataTrigger.ExitActions>
+        <Setter Property="Background" Value="#B2718B" />
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </Border.Style>
+   </Border>
   </Border>
   <ContentControl x:Name="ChatSurface" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
  </Grid>

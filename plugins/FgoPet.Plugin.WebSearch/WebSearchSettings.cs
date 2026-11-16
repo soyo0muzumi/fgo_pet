@@ -5,8 +5,14 @@ namespace FgoPet.Plugin.WebSearch;
 
 /// <summary>Host-owned grant. Provider is explicit so an old Tavily grant cannot authorize a different service.</summary>
 public sealed record WebSearchSettings(bool Enabled, string AuthorizationId, long AuthorizationVersion,
-    string Provider = "duckduckgo")
+    string Provider = WebSearchSettings.DuckDuckGo)
 {
+    public const string DuckDuckGo = "duckduckgo";
+    public const string AgentReach = "agent-reach-exa";
+    public const string DuckDuckGoWithFallback = "duckduckgo-with-exa-fallback";
+    public static bool AllowsDuckDuckGo(string? provider) => provider is DuckDuckGo or DuckDuckGoWithFallback;
+    private static bool IsSupportedProvider(string? provider) => AllowsDuckDuckGo(provider) || provider == AgentReach;
+
     public static WebSearchSettings? Load(string path)
     {
         var read = Read(path);
@@ -31,7 +37,7 @@ public sealed record WebSearchSettings(bool Enabled, string AuthorizationId, lon
             if (names.Length != 4) return new(null, "WEB_SEARCH_CONFIG_INVALID");
             var settings = root.Deserialize<WebSearchSettings>();
             if (!ValidGrant(settings)) return new(null, "WEB_SEARCH_CONFIG_INVALID");
-            if (settings!.Provider != "duckduckgo") return new(null, "WEB_SEARCH_PROVIDER_CHANGED");
+            if (!IsSupportedProvider(settings!.Provider)) return new(null, "WEB_SEARCH_PROVIDER_CHANGED");
             return new(settings, settings.Enabled ? null : "WEB_SEARCH_NOT_ENABLED");
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
@@ -46,11 +52,12 @@ public sealed record WebSearchSettings(bool Enabled, string AuthorizationId, lon
         && Guid.TryParseExact(settings.AuthorizationId, "N", out var id) && id != Guid.Empty;
 
     internal static bool IsAuthorized(WebSearchSettings? settings) => ValidGrant(settings)
-        && settings is { Enabled: true, Provider: "duckduckgo" };
+        && settings is { Enabled: true } && IsSupportedProvider(settings.Provider);
 }
 
 public sealed record WebSearchSettingsReadResult(WebSearchSettings? Settings, string? ErrorCode);
-public sealed record WebSearchSettingsSnapshot(bool Configured, bool Enabled, bool Available, string? ErrorCode);
+public sealed record WebSearchSettingsSnapshot(bool Configured, bool Enabled, bool Available, string? ErrorCode,
+    string Provider = WebSearchSettings.DuckDuckGo);
 
 /// <summary>Only explicit settings commands write a grant. Inspection never creates or repairs configuration.</summary>
 public sealed class WebSearchSettingsStore(string path, string workerPath)
@@ -63,8 +70,10 @@ public sealed class WebSearchSettingsStore(string path, string workerPath)
     {
         var read = WebSearchSettings.Read(path);
         var code = read.ErrorCode;
-        if (code is null && !File.Exists(workerPath)) code = "WEB_SEARCH_RUNTIME_MISSING";
-        return new(read.Settings is not null, read.Settings?.Enabled == true, code is null, code);
+        var provider = read.Settings?.Provider ?? WebSearchSettings.DuckDuckGo;
+        code ??= provider == WebSearchSettings.AgentReach ? AgentReachSearch.RuntimeError()
+            : File.Exists(workerPath) ? null : "WEB_SEARCH_RUNTIME_MISSING";
+        return new(read.Settings is not null, read.Settings?.Enabled == true, code is null, code, provider);
     }
 
     public ToolAvailability GetAvailability()
@@ -84,7 +93,8 @@ public sealed class WebSearchSettingsStore(string path, string workerPath)
             if (read.ErrorCode == "WEB_SEARCH_CONFIG_UNREADABLE") return GetSnapshot();
             var current = read.Settings;
             var revision = current is { AuthorizationVersion: < long.MaxValue } ? current.AuthorizationVersion + 1 : 1;
-            var settings = new WebSearchSettings(enabled, Guid.NewGuid().ToString("N"), revision);
+            var settings = new WebSearchSettings(enabled, Guid.NewGuid().ToString("N"), revision,
+                WebSearchSettings.DuckDuckGoWithFallback);
             var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
             Directory.CreateDirectory(directory);
             temporary = Path.Combine(directory, ".web-search-" + Guid.NewGuid().ToString("N") + ".tmp");

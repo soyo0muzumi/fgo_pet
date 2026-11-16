@@ -117,7 +117,7 @@ public sealed class SettingsWebRootFactory
                         && message.Payload.TryGetProperty("pageId", out var pageId))
                         onNavigated?.Invoke(pageId.GetString()!);
                     return result;
-                });
+                }, openExternalLink: OpenQqPlatform);
             using (OperationTiming.StartActivity("settings.web.bind_theme"))
             {
                 host.Disposed += (_, _) => session.Dispose();
@@ -139,6 +139,13 @@ public sealed class SettingsWebRootFactory
             session.Dispose();
             throw;
         }
+    }
+
+    private static void OpenQqPlatform(Uri link)
+    {
+        if (!string.Equals(link.AbsoluteUri, "https://q.qq.com/", StringComparison.Ordinal)) return;
+        using var process = System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true });
     }
 
     internal SettingsWebRootSession CreateSession(string? initialPageId = null)
@@ -221,9 +228,7 @@ public sealed class SettingsWebRootFactory
                 if (string.IsNullOrEmpty(message.Type)
                     || !_commandOwners.TryGetValue(message.Type, out var owner))
                     return Result(false, errorCode: "SETTINGS_UNKNOWN_COMMAND");
-                if (!TryGetPageId(message.Payload, out var requestedPageId)
-                    || !string.Equals(requestedPageId, _selectedPageId, StringComparison.Ordinal)
-                    || !string.Equals(owner.PageId, _selectedPageId, StringComparison.Ordinal)
+                if (!IsAuthorizedOwnerCall(message.Payload, owner.PageId)
                     || _route is null || !_route.TryAcquire(cancellationToken, out var invocation))
                     return Result(false, errorCode: "SETTINGS_PAGE_MISMATCH");
 
@@ -368,13 +373,34 @@ public sealed class SettingsWebRootFactory
             return Result(true, new { pages, selectedPageId = _selectedPageId });
         }
 
-        private static bool TryGetPageId(JsonElement payload, out string pageId)
+        private bool IsAuthorizedOwnerCall(JsonElement payload, string ownerPageId)
         {
-            pageId = string.Empty;
+            if (!TryGetPageId(payload, out var requestedPageId)
+                || !string.Equals(requestedPageId, _selectedPageId, StringComparison.Ordinal))
+                return false;
+            if (string.Equals(ownerPageId, _selectedPageId, StringComparison.Ordinal))
+                return true;
+            return TryGetPayloadString(payload, "companionPageId", out var companionPageId)
+                && string.Equals(companionPageId, ownerPageId, StringComparison.Ordinal)
+                && IsInlineCompanionAllowed(_selectedPageId, companionPageId)
+                && _catalog.Contains(companionPageId)
+                && _pages.ContainsKey(companionPageId);
+        }
+
+        private static bool IsInlineCompanionAllowed(string? hostPageId, string companionPageId) =>
+            string.Equals(hostPageId, "ModelConnection", StringComparison.Ordinal)
+            && string.Equals(companionPageId, "UserProfile", StringComparison.Ordinal);
+
+        private static bool TryGetPageId(JsonElement payload, out string pageId) =>
+            TryGetPayloadString(payload, "pageId", out pageId);
+
+        private static bool TryGetPayloadString(JsonElement payload, string propertyName, out string value)
+        {
+            value = string.Empty;
             return payload.ValueKind == JsonValueKind.Object
-                && payload.TryGetProperty("pageId", out var pageIdElement)
-                && pageIdElement.ValueKind == JsonValueKind.String
-                && !string.IsNullOrWhiteSpace(pageId = pageIdElement.GetString() ?? string.Empty);
+                && payload.TryGetProperty(propertyName, out var element)
+                && element.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(value = element.GetString() ?? string.Empty);
         }
 
         private static ValueTask<WebSurfaceCommandResult> Result(bool success, object? payload = null,

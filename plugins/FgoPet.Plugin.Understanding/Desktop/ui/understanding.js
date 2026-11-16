@@ -133,7 +133,8 @@ export async function mount(container, context) {
         <button type="button" class="understanding-refresh understanding-quiet" data-refresh>${icon("refresh")}刷新</button></div>
     </header>
     <p class="understanding-feedback" role="alert" data-error hidden></p>
-    <p class="understanding-feedback" role="status" aria-live="polite" data-status>正在读取她的想法…</p>
+    <p class="understanding-feedback" role="status" aria-live="polite" data-status>${context?.itemId === "topic-materials" ? "正在读取话题与素材…" : "正在读取她的想法…"}</p>
+    <section class="understanding-materials understanding-control-card" data-materials aria-labelledby="exploration-materials-heading" hidden></section>
     <section class="understanding-list" aria-label="她的想法">
       <div class="thought-toolbar"><nav class="thought-groups" aria-label="想法分组" data-groups></nav>
         <button type="button" class="understanding-quiet" data-open-search aria-label="搜索想法">⌕</button>
@@ -165,11 +166,14 @@ export async function mount(container, context) {
     </div></aside></section>`;
   const root = container.querySelector(".understanding-page");
   const find = selector => root.querySelector(selector);
+  const materialsView = context.itemId === "topic-materials";
+  find(".understanding-list").hidden = materialsView;
   find(".understanding-setup").prepend(find(".understanding-intro"));
   find(".understanding-list").append(find("[data-archive]"), find("[data-archived]"));
   const restored = context.state || {};
   let kind = typeof restored.kind === "string" ? restored.kind : "all";
   let archiveOpen = restored.archiveOpen === true || restored.view === "archived";
+  let materialDraft = restored.materialDraft;
   let snapshot, view = ["accumulated", "pending"].includes(restored.view) ? restored.view : "accumulated",
     search = typeof restored.search === "string" ? restored.search : "", domain = restored.domain in domains || restored.domain === "all" ? restored.domain : "self",
     disposed = false, busy = false, awarenessDraft = restored.awarenessDraft, windowChoices;
@@ -200,7 +204,32 @@ export async function mount(container, context) {
       : item.effect === "pending" ? "待你确认" : (snapshot.effectiveIds || []).includes(item.id) ? "可能用于回复" : "当前不用于回复";
   }
   function feedback(text, failed = false) {
-    const el = find(failed ? "[data-error]" : "[data-status]"); el.textContent = text; el.hidden = !text;
+    const materialTarget = materialsView && find(failed ? "[data-material-error]" : "[data-material-status]");
+    if (materialTarget) {
+      for (const selector of ["[data-status]", "[data-error]"]) {
+        const rootNotice = find(selector);
+        if (rootNotice) { rootNotice.textContent = ""; rootNotice.hidden = true; }
+      }
+      const opposite = find(failed ? "[data-material-status]" : "[data-material-error]");
+      if (text && opposite) { opposite.textContent = ""; opposite.hidden = true; }
+      materialTarget.textContent = text; materialTarget.hidden = !text;
+      const topicFooter = find("[data-topic-footer]");
+      if (topicFooter) {
+        const savedEl = find("[data-material-status]");
+        const errorEl = find("[data-material-error]");
+        const hasNotice = Boolean((savedEl && !savedEl.hidden) || (errorEl && !errorEl.hidden));
+        if (hasNotice) {
+          topicFooter.hidden = false;
+          topicFooter.dataset.state = savedEl && !savedEl.hidden ? "saved" : "error";
+        } else if (topicFooter.dataset.state !== "dirty") {
+          topicFooter.hidden = true;
+          topicFooter.dataset.state = "idle";
+        }
+      }
+      return;
+    }
+    const el = find(failed ? "[data-error]" : "[data-status]");
+    el.textContent = text; el.hidden = !text;
   }
   function scopeKey() { return JSON.stringify([snapshot?.scope?.servantId, snapshot?.scope?.projectId]); }
   function draftKey(item) { return scopeKey() + ":" + item.id; }
@@ -223,7 +252,14 @@ export async function mount(container, context) {
       if (!disposed) {
         feedback("", false);
         feedback("操作结果尚未确认，草稿已保留。请刷新核对当前作用域和版本，再决定是否重试。", true);
-        if (!snapshot) {
+        if (!snapshot && materialsView) {
+          const panel = find("[data-materials]");
+          panel.hidden = false;
+          panel.replaceChildren();
+          add(panel, "h3", "话题与素材").id = "exploration-materials-heading";
+          add(panel, "p", "暂时无法读取素材设置。确认当前角色已就绪后重试。", "understanding-caption");
+          button(panel, "重新加载", () => void send("understanding.get"), "understanding-quiet");
+        } else if (!snapshot) {
           find("[data-review-health]").hidden = false;
           find("[data-review-summary]").textContent = "暂时无法读取想法，请刷新重试。";
         }
@@ -666,10 +702,334 @@ export async function mount(container, context) {
     }
     for (const item of items) renderEntry(item);
   }
+  let activeMaterialGroup = "all";
+  function renderMaterials() {
+    const data = snapshot.prepared, panel = find("[data-materials]");
+    panel.hidden = !materialsView;
+    if (!materialsView) return;
+    for (const selector of ["[data-status]", "[data-error]"]) {
+      const rootNotice = find(selector);
+      if (rootNotice) { rootNotice.textContent = ""; rootNotice.hidden = true; }
+    }
+    panel.replaceChildren();
+    if (!data) {
+      const emptyHero = add(panel, "section", null, "understanding-mat-hero");
+      add(emptyHero, "h3", "话题与素材").id = "exploration-materials-heading";
+      add(emptyHero, "p", "选择当前角色与项目后，可管理对话使用的公开素材。", "understanding-caption");
+      return;
+    }
+
+    const groupNames = new Map((data.sourceGroups || []).map(group => [group.id, group.name]));
+    const removedIds = new Set(data.settings.removed || []);
+    const activeMaterials = (data.materials || []).filter(item => !item.withdrawn && !removedIds.has(item.id));
+    const matchesTopic = topic => {
+      const query = (topic.filter || "").trim().toLowerCase();
+      if (!topic.sourceGroup && !query) return [];
+      return activeMaterials.filter(item => {
+        if (topic.sourceGroup && item.group !== topic.sourceGroup) return false;
+        if (!query) return true;
+        const haystack = [item.title, item.summary, item.angle, ...(item.keywords || [])]
+          .filter(Boolean).join("\n").toLowerCase();
+        return haystack.includes(query);
+      });
+    };
+
+    const hero = add(panel, "section", null, "understanding-mat-hero");
+    const heroCopy = add(hero, "div", null, "understanding-mat-hero-copy");
+    const heading = add(heroCopy, "div", null, "understanding-control-heading");
+    add(heading, "h3", "随附公开素材").id = "exploration-materials-heading";
+    const statusPill = add(heading, "span", data.settings.enabled && !data.errorCode ? "已启用" : "已暂停", "understanding-mat-pill");
+    statusPill.dataset.materialEnabled = String(Boolean(data.settings.enabled && !data.errorCode));
+    if (removedIds.size > 0) {
+      add(heading, "span", `已停用 ${removedIds.size} 条`, "understanding-mat-pill is-muted");
+    }
+    add(heroCopy, "p", `可用素材 ${data.availableCount} 条 · 最近核验 ${data.verifiedOn}`, "understanding-mat-metrics");
+    add(heroCopy, "p", "启用后，匹配的公开素材可能随对话提供给当前模型；可随时单条移除或调整主题范围。", "understanding-caption");
+
+    if (data.errorCode) {
+      add(hero, "p", "设置读取失败，素材已暂停。", "understanding-mat-error-note");
+      return;
+    }
+
+    const savedTopics = JSON.stringify(data.settings.topics);
+    const comparable = !materialDraft || materialDraft.baseline === savedTopics;
+    const draft = { ...structuredClone(data.settings), topics: materialDraft?.topics || structuredClone(data.settings.topics) };
+    const save = async (settings, savesTopics = false) => send(
+      "understanding.materials.configure", { contextToken: snapshot.contextToken, settings }, "素材设置已保存。", next => {
+        if (!next?.state?.policy || typeof next.contextToken !== "string") throw new Error("invalid snapshot");
+        if (savesTopics) materialDraft = undefined;
+        snapshot = next;
+        render();
+      });
+
+    const toggleBtn = button(hero, draft.enabled ? "暂停素材" : "启用素材", async () => {
+      if (await save({ ...data.settings, enabled: !data.settings.enabled })) panel.querySelector("button")?.focus();
+    }, "understanding-quiet understanding-mat-toggle");
+    toggleBtn.dataset.materialToggle = "";
+
+    const manager = add(panel, "section", null, "understanding-topic-manager");
+    const toolbar = add(manager, "div", null, "understanding-topic-toolbar");
+    const toolbarTitle = add(toolbar, "div", null, "understanding-topic-title");
+    add(toolbarTitle, "h4", "对话关注主题");
+    const countBadge = add(toolbarTitle, "span", `${draft.topics.length} / 24`, "understanding-mat-pill is-muted");
+    const dirtyBadge = add(toolbarTitle, "span", "未保存草稿", "understanding-mat-pill is-warn");
+    dirtyBadge.hidden = true;
+    const actions = add(toolbar, "div", null, "understanding-actions");
+
+    const table = add(manager, "div", null, "understanding-topic-table");
+    let editingId = materialDraft?.editingId || null;
+    const addTopic = button(actions, "添加主题", () => {
+      if (draft.topics.length >= 24) { feedback("最多可保留 24 个主题。", true); return; }
+      const topic = { id: crypto.randomUUID(), name: "", sourceGroup: null, filter: "", enabled: true };
+      draft.topics.push(topic);
+      editTopic(topic);
+    }, "understanding-quiet");
+
+    const footer = add(manager, "div", null, "understanding-topic-footer");
+    footer.dataset.topicFooter = "";
+    const footerState = add(footer, "div", null, "understanding-topic-footer-state");
+    const footerPending = add(footerState, "div", null, "understanding-topic-footer-pending");
+    footerPending.hidden = true;
+    add(footerPending, "span", "待保存", "understanding-mat-pill is-warn");
+    const pendingHint = add(footerPending, "span", "有未保存修改，将一并写入本机配置。", "understanding-caption");
+    const notices = add(footerState, "div", null, "understanding-material-notices");
+    const success = add(notices, "p", null, "understanding-feedback");
+    success.dataset.materialStatus = ""; success.setAttribute("role", "status"); success.hidden = true;
+    const error = add(notices, "p", null, "understanding-feedback");
+    error.dataset.materialError = ""; error.setAttribute("role", "alert"); error.hidden = true;
+    if (!comparable) {
+      feedback("主题配置已变化。可以查看现有草稿，或加载最新配置后再编辑。", true);
+      button(notices, "加载最新主题", () => { materialDraft = undefined; renderMaterials(); }, "understanding-quiet");
+    }
+
+    const footerActions = add(footer, "div", null, "understanding-topic-footer-actions");
+    const saveTopics = button(footerActions, "保存主题", () => {
+      if (draft.topics.some(topic => !topic.name)) {
+        feedback("请填写主题名称。", true);
+        syncTopicFooter();
+        return;
+      }
+      void save(draft, true);
+    }, "understanding-mat-primary");
+    saveTopics.dataset.topicSave = "";
+
+    const syncTopicFooter = () => {
+      const dirty = JSON.stringify(draft.topics) !== savedTopics;
+      const hasNotice = !success.hidden || !error.hidden || !comparable;
+      footer.hidden = !dirty && !hasNotice;
+      footerPending.hidden = !dirty;
+      footer.dataset.state = dirty ? "dirty" : (!success.hidden ? "saved" : (!error.hidden ? "error" : "idle"));
+      pendingHint.textContent = `当前列表共 ${draft.topics.length} 个主题，修改将在点击「保存主题」后一并生效。`;
+      saveTopics.hidden = false;
+    };
+
+    const updateSave = () => {
+      const dirty = JSON.stringify(draft.topics) !== savedTopics;
+      if (dirty) {
+        success.textContent = ""; success.hidden = true;
+        error.textContent = ""; error.hidden = true;
+      }
+      if (comparable) materialDraft = dirty ? { baseline: savedTopics, topics: draft.topics, editingId } : undefined;
+      saveTopics.disabled = !comparable || !dirty;
+      dirtyBadge.hidden = !dirty;
+      countBadge.textContent = `${draft.topics.length} / 24`;
+      syncTopicFooter();
+      context.onDirtyChanged?.(Boolean(materialDraft));
+    };
+
+    function editTopic(topic) {
+      editingId = topic.id;
+      renderTopics();
+      table.querySelector("[data-topic-name]")?.focus();
+    }
+
+    function fillTopicMeta(meta, topic) {
+      meta.replaceChildren();
+      const groupLabel = topic.sourceGroup ? (groupNames.get(topic.sourceGroup) || topic.sourceGroup) : "";
+      if (!topic.sourceGroup) {
+        add(meta, "span", "仅关键词", "understanding-mat-pill is-muted");
+      } else if (groupLabel !== (topic.name || "").trim()) {
+        add(meta, "span", groupLabel, "understanding-mat-pill");
+      }
+      if (topic.filter) add(meta, "span", `词：${topic.filter}`, "understanding-mat-pill is-accent");
+      const matchedCount = matchesTopic(topic).length;
+      add(meta, "span", matchedCount > 0 ? `${matchedCount} 条匹配` : "未匹配",
+        "understanding-mat-pill" + (matchedCount > 0 ? " is-ok" : " is-muted"));
+    }
+
+    function fillMatchPreview(preview, topic) {
+      preview.replaceChildren();
+      const matched = matchesTopic(topic);
+      if (!topic.sourceGroup && !topic.filter) {
+        add(preview, "p", "选择素材来源或输入附加匹配词后，可预览将参与对话的公开素材。", "understanding-caption");
+        return;
+      }
+      add(preview, "p", `当前范围可匹配 ${matched.length} 条有效素材${matched.length > 3 ? "（展示前 3 条）" : ""}`, "understanding-topic-preview-head");
+      if (!matched.length) {
+        add(preview, "p", "没有命中当前有效素材；可放宽匹配词或切换来源分组。", "understanding-caption");
+        return;
+      }
+      const listEl = add(preview, "ul", null, "understanding-topic-preview-list");
+      for (const item of matched.slice(0, 3)) {
+        const li = add(listEl, "li");
+        add(li, "span", item.title, "understanding-topic-preview-title");
+        add(li, "span", item.sourceType, "understanding-caption");
+      }
+    }
+
+    function renderTopics() {
+      table.replaceChildren();
+      updateSave();
+      if (!draft.topics.length) {
+        add(table, "p", "暂无对话主题；点击「添加主题」新建，或保留为空仅由素材来源决定。", "understanding-caption understanding-topic-empty");
+        return;
+      }
+      for (const topic of draft.topics) {
+        const expanded = editingId === topic.id;
+        const row = add(table, "div", null, "understanding-topic" + (expanded ? " is-expanded" : ""));
+        const line = add(row, "div", null, "understanding-topic-line");
+        const main = add(line, "div", null, "understanding-topic-main");
+        const label = add(main, "label", null, "understanding-topic-check");
+        const enabled = add(label, "input"); enabled.type = "checkbox"; enabled.checked = topic.enabled;
+        const name = add(label, "span", topic.name || "新主题", "understanding-topic-name");
+        const meta = add(main, "div", null, "understanding-topic-meta");
+        fillTopicMeta(meta, topic);
+        enabled.addEventListener("change", () => {
+          topic.enabled = enabled.checked;
+          row.classList.toggle("is-paused", !topic.enabled);
+          updateSave();
+        });
+        row.classList.toggle("is-paused", !topic.enabled);
+        const edit = button(line, expanded ? "收起" : "编辑", () => {
+          if (editingId !== topic.id) { editTopic(topic); return; }
+          editingId = null;
+          renderTopics();
+          table.querySelector(`[data-topic-edit="${CSS.escape(topic.id)}"]`)?.focus();
+        }, "understanding-quiet understanding-topic-toggle");
+        edit.dataset.topicEdit = topic.id;
+        edit.setAttribute("aria-expanded", String(expanded));
+        edit.setAttribute("aria-label", `${edit.textContent} ${name.textContent}`);
+        if (!expanded) continue;
+
+        const detail = add(row, "div", null, "understanding-topic-detail");
+        const fields = add(detail, "div", null, "understanding-topic-editor");
+        const title = add(add(fields, "label", "名称", "understanding-topic-field understanding-topic-field-wide"), "input");
+        title.dataset.topicName = "";
+        title.placeholder = "例如：最近在看的技术文章";
+        title.value = topic.name; title.maxLength = 80;
+        const group = add(add(fields, "label", "素材来源", "understanding-topic-field"), "select");
+        add(group, "option", "暂不关联").value = "";
+        for (const source of data.sourceGroups) add(group, "option", source.name).value = source.id;
+        group.value = topic.sourceGroup || "";
+        const filter = add(add(fields, "label", "附加匹配词", "understanding-topic-field"), "input");
+        filter.placeholder = "留空则匹配所选来源下的全部条目";
+        filter.value = topic.filter; filter.maxLength = 80;
+        const preview = add(detail, "div", null, "understanding-topic-preview");
+        fillMatchPreview(preview, topic);
+
+        title.addEventListener("input", () => {
+          topic.name = title.value.trim();
+          name.textContent = topic.name || "新主题";
+          edit.setAttribute("aria-label", `收起 ${name.textContent}`);
+          updateSave();
+        });
+        group.addEventListener("change", () => {
+          topic.sourceGroup = group.value || null;
+          fillTopicMeta(meta, topic);
+          fillMatchPreview(preview, topic);
+          updateSave();
+        });
+        filter.addEventListener("input", () => {
+          topic.filter = filter.value.trim();
+          fillTopicMeta(meta, topic);
+          fillMatchPreview(preview, topic);
+          updateSave();
+        });
+
+        const detailFooter = add(detail, "div", null, "understanding-topic-detail-footer");
+        add(detailFooter, "span", "修改后请点击列表底部的「保存主题」一并保存。", "understanding-caption");
+        button(detailFooter, "移除主题", () => {
+          draft.topics = draft.topics.filter(item => item !== topic);
+          editingId = null;
+          renderTopics();
+          addTopic.focus();
+        }, "understanding-danger-quiet");
+      }
+    }
+    renderTopics();
+
+    const sources = disclosure(panel, "查看素材与来源", "material-sources");
+    sources.dataset.materialSources = "";
+    const materials = data.materials || [];
+    if (removedIds.size > 0) {
+      const restoreBar = add(sources, "div", null, "understanding-mat-restore");
+      add(restoreBar, "span", `已从本设备对话中停用 ${removedIds.size} 条公开素材。`, "understanding-caption");
+      button(restoreBar, "恢复全部已移除", async () => {
+        if (await save({ ...data.settings, removed: [] })) panel.querySelector("[data-material-sources] summary")?.focus();
+      }, "understanding-quiet");
+    }
+
+    const groupCounts = new Map();
+    for (const item of materials) groupCounts.set(item.group, (groupCounts.get(item.group) || 0) + 1);
+    if (activeMaterialGroup !== "all" && !groupCounts.has(activeMaterialGroup)) activeMaterialGroup = "all";
+    const filterBar = add(sources, "div", null, "understanding-mat-filters");
+    const articleRows = [];
+    const applyGroupFilter = groupId => {
+      activeMaterialGroup = groupId;
+      for (const pill of filterBar.querySelectorAll("button")) {
+        const selected = pill.dataset.groupFilter === groupId;
+        pill.classList.toggle("is-active", selected);
+        pill.setAttribute("aria-pressed", String(selected));
+      }
+      for (const { row, group } of articleRows) row.hidden = groupId !== "all" && group !== groupId;
+    };
+    const allPill = button(filterBar, `全部 (${materials.length})`, () => applyGroupFilter("all"), "understanding-mat-filter-pill");
+    allPill.dataset.groupFilter = "all";
+    for (const group of data.sourceGroups || []) {
+      const count = groupCounts.get(group.id) || 0;
+      if (!count) continue;
+      const groupPill = button(filterBar, `${group.name} (${count})`, () => applyGroupFilter(group.id), "understanding-mat-filter-pill");
+      groupPill.dataset.groupFilter = group.id;
+    }
+
+    for (const item of materials) {
+      const row = add(sources, "article", null, "understanding-material");
+      row.dataset.group = item.group || "";
+      articleRows.push({ row, group: item.group || "" });
+      const head = add(row, "div", null, "understanding-material-head");
+      add(head, "strong", item.title);
+      const tags = add(head, "div", null, "understanding-material-tags");
+      if (item.group && groupNames.has(item.group)) add(tags, "span", groupNames.get(item.group), "understanding-mat-pill is-muted");
+      if (item.withdrawn || item.expiresOn) {
+        add(tags, "span", item.withdrawn ? "来源已撤回" : `时效截止 ${item.expiresOn}`, "understanding-mat-pill is-warn");
+      }
+      add(row, "p", `${item.sourceType} · ${item.sourceDate} · ${item.url}`, "understanding-caption understanding-material-url");
+      add(row, "p", item.summary, "understanding-material-summary");
+      if (item.angle) add(row, "p", `可聊切入点：${item.angle}`, "understanding-caption understanding-material-angle");
+      const remove = button(row, "移除素材", () => {
+        remove.hidden = true;
+        confirm.hidden = false;
+        cancel.focus();
+      }, "understanding-quiet");
+      const confirm = add(row, "div", null, "understanding-confirm");
+      confirm.hidden = true;
+      add(confirm, "p", "移除后，此设备的聊天将停止使用这条素材。");
+      const cancel = button(confirm, "取消", () => {
+        confirm.hidden = true;
+        remove.hidden = false;
+        remove.focus();
+      }, "understanding-quiet");
+      button(confirm, "确认移除", async () => {
+        if (await save({ ...data.settings, removed: [...data.settings.removed, item.id] }))
+          panel.querySelector("[data-material-sources] summary")?.focus();
+      }, "understanding-quiet");
+    }
+    applyGroupFilter(activeMaterialGroup);
+  }
   function render() {
     const policy = snapshot.state.policy, display = snapshot.presentation || {};
     find("[data-scope]").textContent = `${display.roleName || "当前角色"} · ${display.projectName || "当前项目"}`;
-    renderAwareness(); renderEntries();
+    renderAwareness(); renderEntries(); renderMaterials();
     const all = [...(snapshot.accumulated || []), ...(snapshot.pending || [])];
     const canUse = policy.enabled && policy.readSources && policy.useInDialogue;
     const useState = find("[data-use-state]"); useState.textContent = !policy.enabled ? "已暂停" : canUse ? "已允许" : "未开启";
@@ -769,10 +1129,10 @@ export async function mount(container, context) {
   find("[data-search-tools]").open = restored.searchOpen === true || Boolean(search);
   find("[data-awareness-settings]").open = restored.awarenessOpen === true;
   const dispose = () => { disposed = true; for (const el of root.querySelectorAll("button,input,textarea,select")) el.disabled = true; style.remove(); };
-  dispose.getState = () => ({ view, search, domain, kind, archiveOpen, settingsOpen: !find("[data-settings]").hidden,
+  dispose.getState = () => ({ view, search, domain, kind, archiveOpen, materialDraft, dirty: Boolean(materialDraft), settingsOpen: !find("[data-settings]").hidden,
     searchOpen: find("[data-search-tools]").open, awarenessOpen: find("[data-awareness-settings]").open, opened: [...opened], awarenessDraft });
   context.signal.addEventListener("abort", dispose, { once: true });
   await send("understanding.get");
-  if (!disposed && restored.settingsOpen === true) toggleSettings(true);
+    if (!disposed && !materialsView && restored.settingsOpen === true) toggleSettings(true);
   return dispose;
 }

@@ -39,6 +39,10 @@
       const name = document.createElement("span");
       name.className = "task-title";
       name.textContent = item.title;
+      name.addEventListener("click", async () => {
+        try { await request("openWorkspace"); }
+        catch { status(t("todo.workspaceUnavailable"), true); }
+      });
       label.append(name);
       row.dataset.reason = item.reason;
       const reason = document.createElement("span");

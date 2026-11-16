@@ -16,7 +16,7 @@
 </Style>
 <DataTemplate x:Key="TodoRow">
 <Border BorderThickness="0,0,0,1" Padding="0,15" Margin="0" CornerRadius="0">
-<Border.Style><Style TargetType="Border"><Setter Property="Background" Value="{DynamicResource Surface.Content}"/><Setter Property="BorderBrush" Value="{DynamicResource Border.Decorative}"/><Style.Triggers><DataTrigger Binding="{Binding IsHighlighted}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource ShellAccentBrush}"/></DataTrigger></Style.Triggers></Style></Border.Style>
+<Border.Style><Style TargetType="Border"><Setter Property="Background" Value="{DynamicResource Surface.Content}"/><Setter Property="BorderBrush" Value="{DynamicResource Border.Decorative}"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="#CFC8BC"/></Trigger><DataTrigger Binding="{Binding IsHighlighted}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource ShellAccentBrush}"/></DataTrigger></Style.Triggers></Style></Border.Style>
 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <CheckBox Style="{StaticResource MarginTodoTick}" IsChecked="{Binding IsCompleted, Mode=OneWay}" IsEnabled="{Binding CanComplete}" Click="OnComplete" Tag="{Binding}" VerticalAlignment="Top" Margin="0,5,0,0"><AutomationProperties.Name><MultiBinding Converter="{StaticResource NotebookText}" ConverterParameter="task"><Binding Path="CompletionLabel"/><Binding/></MultiBinding></AutomationProperties.Name></CheckBox>
 <Expander Grid.Column="1" Foreground="{DynamicResource ShellTextBrush}" HorizontalContentAlignment="Stretch" IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
@@ -89,14 +89,24 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <TextBlock x:Name="NotebookHeading" FontSize="15" FontFamily="Georgia" FontWeight="Normal" VerticalAlignment="Center"/>
     <TextBlock x:Name="NotebookSummary" Grid.Column="1" FontSize="12" Foreground="#9B958B" Margin="10,0,8,0" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=StatusText}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-    <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource ShellMutedTextBrush}" VerticalAlignment="Center" Margin="14,0,8,0"/>
+    <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource ShellMutedTextBrush}" VerticalAlignment="Center" Margin="10,0,8,0"/>
     <Button x:Name="UndoButton" Grid.Column="2" Content="{StaticResource TodoUndoGeometry}" ContentTemplate="{StaticResource ChatIcon}" Click="OnUndo" Style="{StaticResource TodoIconButtonStyle}" ToolTip="{x:Static local:TodoWorkspaceStrings.UndoCompletion}" AutomationProperties.Name="{x:Static local:TodoWorkspaceStrings.UndoCompletion}" Visibility="Collapsed"/>
     <Button x:Name="AddTaskButton" Grid.Column="3" Content="{x:Static local:TodoWorkspaceStrings.QuickAddPlaceholder}" Click="OnBeginAdd" Style="{StaticResource MarginTodoNew}" ToolTip="{x:Static local:TodoWorkspaceStrings.AddTask}" AutomationProperties.Name="{x:Static local:TodoWorkspaceStrings.AddTask}"/>
    <Border Grid.RowSpan="2" Grid.ColumnSpan="4" BorderBrush="#CFC8BC" BorderThickness="0,0,0,1" IsHitTestVisible="False"/>
    </Grid>
    <ScrollViewer x:Name="TodoScrollViewer" Grid.Row="1" Margin="0,4,0,0" Padding="0,0,0,8" ClipToBounds="True" CanContentScroll="False" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
- <StackPanel><TextBlock FontFamily="Georgia" FontSize="14" x:Name="EmptyText" Text="{x:Static local:TodoWorkspaceStrings.Empty}" Foreground="{DynamicResource ShellMutedTextBrush}" TextWrapping="Wrap" Margin="0,18"/>
- <Border BorderBrush="#E1DCD3" BorderThickness="0,0,0,1" Margin="0,18,0,0" Padding="0,0,0,8"><TextBlock Text="{x:Static local:TodoWorkspaceStrings.StillRemembered}" FontSize="11" Foreground="#9B958B"/></Border><ItemsControl x:Name="ActiveItems" ItemTemplate="{StaticResource TodoRow}" ItemContainerStyle="{StaticResource TodoRowItemContainerStyle}"/>
+ <StackPanel>
+  <Grid x:Name="FilterSearchPanel" Margin="0,4,0,8">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+    <RadioButton x:Name="FilterAll" Content="全部" IsChecked="True" Style="{StaticResource MarginFilterCapsule}" Click="OnFilterAllClick" GroupName="TodoFilterGroup"/>
+    <RadioButton x:Name="FilterToday" Content="今日" Style="{StaticResource MarginFilterCapsule}" Click="OnFilterTodayClick" GroupName="TodoFilterGroup" Margin="6,0,0,0"/>
+    <RadioButton x:Name="FilterOverdue" Content="已逾期" Style="{StaticResource MarginFilterCapsule}" Click="OnFilterOverdueClick" GroupName="TodoFilterGroup" Margin="6,0,0,0"/>
+   </StackPanel>
+   <TextBox x:Name="SearchBox" Grid.Column="2" Width="140" MaxLength="100" Padding="8,4" FontSize="12" VerticalAlignment="Center" Tag="SearchBox" TextChanged="OnSearchTextChanged" AutomationProperties.Name="搜索待办"/>
+  </Grid>
+  <TextBlock FontFamily="Georgia" FontSize="14" x:Name="EmptyText" Text="{x:Static local:TodoWorkspaceStrings.Empty}" Foreground="{DynamicResource ShellMutedTextBrush}" TextWrapping="Wrap" Margin="0,18"/>
+ <Border x:Name="StillRememberedHeader" BorderBrush="#E1DCD3" BorderThickness="0,0,0,1" Margin="0,18,0,0" Padding="0,0,0,8"><TextBlock Text="{x:Static local:TodoWorkspaceStrings.StillRemembered}" FontSize="11" Foreground="#9B958B"/></Border><ItemsControl x:Name="ActiveItems" ItemTemplate="{StaticResource TodoRow}" ItemContainerStyle="{StaticResource TodoRowItemContainerStyle}"/>
  <Border x:Name="QuickAddEditor" Visibility="Collapsed" Background="{DynamicResource ShellPanelBackgroundBrush}" BorderBrush="{DynamicResource ShellBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,12,0,0">
  <StackPanel><TextBlock x:Name="EditorHeading" Text="{x:Static local:TodoWorkspaceStrings.QuickAdd}" FontWeight="SemiBold"/><TextBlock Text="{x:Static local:TodoWorkspaceStrings.Title}" Margin="0,10,0,4"/><TextBox x:Name="TitleInput" MaxLength="500" Padding="8" TextWrapping="Wrap" TextChanged="OnTitleTextChanged" AutomationProperties.Name="{x:Static local:TodoWorkspaceStrings.TaskTitle}"/>
   <StackPanel x:Name="OptionalDescriptionPanel" Visibility="Collapsed"><TextBlock Text="{x:Static local:TodoWorkspaceStrings.Notes}" Margin="0,10,0,4"/><TextBox x:Name="DescriptionInput" MaxLength="4000" MinHeight="80" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Disabled" Padding="8" TextChanged="OnEditorTextChanged" AutomationProperties.Name="{x:Static local:TodoWorkspaceStrings.TaskNotes}"/></StackPanel>

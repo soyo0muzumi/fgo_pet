@@ -43,31 +43,31 @@
   "settings.scopeUnavailable": "An access settings page is not available in this build.",
   "settings.permissionsUnavailable": "A permissions settings page is not available in this build.",
   "settings.more": "More settings",
-  "settings.page.Personalization": "Character & presence",
-  "settings.page.RolePackages": "Characters",
-  "settings.page.ModelConnection": "Model & connection",
-  "settings.page.Speech": "Voice",
+  "settings.page.Personalization": "桌宠外观",
+  "settings.page.RolePackages": "角色包",
+  "settings.page.ModelConnection": "对话模型",
+  "settings.page.Speech": "语音",
   "settings.page.Qq": "QQ",
   "settings.page.WebAccess": "Web access",
   "settings.page.UserProfile": "Your name",
-  "settings.page.Theme": "Appearance",
+  "settings.page.Theme": "界面主题",
   "settings.page.ConversationMemory": "Conversation memory",
   "settings.page.Understanding": "Understanding",
-  "settings.page.Privacy": "Local data & backups",
+  "settings.page.Privacy": "本地数据与备份",
   "settings.page.AgentConnection": "Access settings",
-  "settings.description.Personalization": "Choose your companion and how they stay nearby on your desktop.",
-  "settings.description.RolePackages": "Manage your characters and the appearances you have installed.",
-  "settings.description.ModelConnection": "Connect the model used for your conversations.",
-  "settings.description.Speech": "Choose how replies sound and when they are read aloud.",
+  "settings.description.Personalization": "",
+  "settings.description.RolePackages": "",
+  "settings.description.ModelConnection": "",
+  "settings.description.Speech": "",
   "settings.description.Qq": "Continue a conversation with your companion from QQ.",
   "settings.description.WebAccess": "Set up search and browser access, then check their connection.",
   "settings.description.ConversationMemory": "Review the things your companion remembers, and decide what to keep.",
   "settings.description.Understanding": "Explore what your companion has gathered from your conversations and everyday context.",
   "settings.description.UserProfile": "Choose the name used across the app.",
-  "settings.description.Theme": "Choose a comfortable palette, or follow the appearance of Windows.",
-  "settings.description.Privacy": "Export your data and manage local backups."
+  "settings.description.Theme": "",
+  "settings.description.Privacy": ""
 };
-  const t = key => english[key] || key;
+  const t = key => english[key] ?? key;
   window.MarginSettingsI18n = { t };
   document.querySelectorAll("[data-i18n]").forEach(node => node.textContent = t(node.dataset.i18n));
   for (const attribute of ["aria-label", "placeholder"])

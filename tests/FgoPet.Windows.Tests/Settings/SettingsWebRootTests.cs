@@ -295,7 +295,7 @@ public sealed class SettingsWebRootTests
                 Assert.IsType<WebView2SurfaceHost>(window.Content);
                 Assert.Equal("1", await web.CoreWebView2.ExecuteScriptAsync(
                     "document.querySelectorAll('main h1#page-title').length"));
-                Assert.Equal("Your name", await Script(web, "document.querySelector('#page-title').textContent"));
+                Assert.Equal("对话", await Script(web, "document.querySelector('#page-title').textContent"));
 
                 window.Width = 320;
                 var viewport = 0;
@@ -412,6 +412,65 @@ public sealed class SettingsWebRootTests
             Assert.Equal("root保存", settings.Load().UserProfile?.DisplayName);
             Assert.Equal(0.72, settings.Load().Scale);
         });
+    }
+
+    [Fact]
+    public async Task Inline_companion_commands_are_allowed_only_for_declared_companion_when_host_is_selected()
+    {
+        using var modules = new ModuleRoot();
+        var modelConnection = new FakePage("ModelConnection", "pages/model-connection.js", ["mc.read"]);
+        var profile = new FakePage("UserProfile", "pages/user-profile.js", ["getProfile", "saveProfile"]);
+        var theme = new FakePage("Theme", "pages/theme.js", ["theme.read"]);
+        using var session = Factory(
+            Catalog(Page("ModelConnection", order: 1), Page("Theme", order: 2), Page("UserProfile", order: 3)),
+            modules, modelConnection, theme, profile).CreateSession();
+
+        Assert.Equal("ModelConnection", await SelectedPage(session));
+        Assert.True((await Send(session, "getProfile", "{\"pageId\":\"ModelConnection\",\"companionPageId\":\"UserProfile\"}")).Success);
+
+        var missingCompanion = await Send(session, "getProfile", "{\"pageId\":\"ModelConnection\"}");
+        Assert.False(missingCompanion.Success);
+        Assert.Equal("SETTINGS_PAGE_MISMATCH", missingCompanion.ErrorCode);
+
+        var wrongCompanion = await Send(session, "getProfile", "{\"pageId\":\"ModelConnection\",\"companionPageId\":\"Theme\"}");
+        Assert.False(wrongCompanion.Success);
+        Assert.Equal("SETTINGS_PAGE_MISMATCH", wrongCompanion.ErrorCode);
+
+        var wrongActivePage = await Send(session, "getProfile", "{\"pageId\":\"UserProfile\",\"companionPageId\":\"UserProfile\"}");
+        Assert.False(wrongActivePage.Success);
+        Assert.Equal("SETTINGS_PAGE_MISMATCH", wrongActivePage.ErrorCode);
+
+        Assert.True((await Send(session, "settings.navigate", "{\"pageId\":\"Theme\"}")).Success);
+        var unauthorizedHost = await Send(session, "getProfile", "{\"pageId\":\"Theme\",\"companionPageId\":\"UserProfile\"}");
+        Assert.False(unauthorizedHost.Success);
+        Assert.Equal("SETTINGS_PAGE_MISMATCH", unauthorizedHost.ErrorCode);
+
+        Assert.True((await Send(session, "settings.navigate", "{\"pageId\":\"ModelConnection\"}")).Success);
+        Assert.True((await Send(session, "saveProfile", "{\"pageId\":\"ModelConnection\",\"companionPageId\":\"UserProfile\"}")).Success);
+        Assert.Equal(2, profile.CallCount);
+    }
+
+    [Fact]
+    public async Task Navigation_from_host_cancels_in_flight_inline_companion_command()
+    {
+        using var modules = new ModuleRoot();
+        var modelConnection = new FakePage("ModelConnection", "pages/model-connection.js", ["mc.read"]);
+        var pendingProfile = new PausedOwner("UserProfile", "pages/user-profile.js", "saveProfile");
+        var theme = new FakePage("Theme", "pages/theme.js", ["theme.read"]);
+        using var session = Factory(
+            Catalog(Page("ModelConnection", order: 1), Page("Theme", order: 2), Page("UserProfile", order: 3)),
+            modules, modelConnection, theme, pendingProfile).CreateSession();
+
+        var save = Send(session, "saveProfile", "{\"pageId\":\"ModelConnection\",\"companionPageId\":\"UserProfile\"}");
+        await pendingProfile.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True((await Send(session, "settings.navigate", "{\"pageId\":\"Theme\"}")).Success);
+        Assert.True(pendingProfile.ObservedToken!.Value.IsCancellationRequested);
+        pendingProfile.Continue.TrySetResult();
+
+        var lateResult = await save.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(lateResult.Success);
+        Assert.Equal("SETTINGS_PAGE_CHANGED", lateResult.ErrorCode);
+        Assert.Equal(0, pendingProfile.CommitCount);
     }
 
     private static SettingsWebRootFactory Factory(SettingsPageCatalog catalog, ModuleRoot modules,

@@ -84,6 +84,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Application/ModelConnectionRegistration.cs" />
+    <Compile Include="Application/ModelLibraryService.cs" />
     <Compile Include="Application/ExpressionCandidateInbox.cs" />
     <Compile Include="Application/ExpressionLearnerPlugin.cs" />
     <Compile Include="Application/NativeSceneToolPolicy.cs" />

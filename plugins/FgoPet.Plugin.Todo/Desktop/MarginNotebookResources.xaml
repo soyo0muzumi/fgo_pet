@@ -15,12 +15,34 @@
   <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="13"/>
   <Setter Property="Padding" Value="15,6"/><Setter Property="Foreground" Value="#45403A"/>
   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="#CFC8BC"/><Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="Cursor" Value="Hand"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-   <Border x:Name="Paper" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+   <Border x:Name="Paper" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+    <Border.RenderTransform>
+     <ScaleTransform ScaleX="1" ScaleY="1"/>
+    </Border.RenderTransform>
     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
    </Border>
    <ControlTemplate.Triggers>
     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Paper" Property="BorderBrush" Value="#6E6961"/></Trigger>
+    <Trigger Property="IsPressed" Value="True">
+     <Trigger.EnterActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="Paper" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.96" Duration="0:0:0.08"/>
+        <DoubleAnimation Storyboard.TargetName="Paper" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.96" Duration="0:0:0.08"/>
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.EnterActions>
+     <Trigger.ExitActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="Paper" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.12"/>
+        <DoubleAnimation Storyboard.TargetName="Paper" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.12"/>
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.ExitActions>
+    </Trigger>
     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Paper" Property="BorderBrush" Value="#B2718B"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Paper" Property="Opacity" Value="0.55"/></Trigger>
    </ControlTemplate.Triggers>
@@ -28,6 +50,12 @@
  </Style>
  <Style x:Key="MarginTodoPrimary" TargetType="Button" BasedOn="{StaticResource MarginTodoButton}">
   <Setter Property="Background" Value="#B2718B"/><Setter Property="BorderBrush" Value="#B2718B"/><Setter Property="Foreground" Value="White"/>
+  <Style.Triggers>
+   <Trigger Property="IsMouseOver" Value="True">
+    <Setter Property="Background" Value="#9E6078"/>
+    <Setter Property="BorderBrush" Value="#9E6078"/>
+   </Trigger>
+  </Style.Triggers>
  </Style>
  <Style x:Key="MarginTodoInput" TargetType="TextBox">
   <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="13"/>
@@ -39,6 +67,7 @@
     <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
    </Border>
    <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Paper" Property="BorderBrush" Value="#9B958B"/></Trigger>
     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Paper" Property="BorderBrush" Value="#B2718B"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Paper" Property="Opacity" Value="0.55"/></Trigger>
    </ControlTemplate.Triggers>
@@ -48,16 +77,106 @@
  <Style x:Key="MarginTodoIcon" TargetType="Button" BasedOn="{StaticResource MarginTodoButton}">
   <Setter Property="Width" Value="26"/><Setter Property="Height" Value="26"/><Setter Property="Padding" Value="7"/>
   <Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="#9B958B"/>
-  <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F2F0EB"/><Setter Property="Foreground" Value="#221F1B"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#B2718B"/></Trigger></Style.Triggers>
+  <Setter Property="Opacity" Value="0.65"/>
+  <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="1.0"/><Setter Property="Background" Value="#F2F0EB"/><Setter Property="Foreground" Value="#221F1B"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="1.0"/><Setter Property="Background" Value="#F2F0EB"/><Setter Property="Foreground" Value="#221F1B"/></Trigger></Style.Triggers>
+ </Style>
+ <Style x:Key="MarginFilterCapsule" TargetType="RadioButton">
+  <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#6E6961"/>
+  <Setter Property="BorderBrush" Value="#E1DCD3"/><Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="Padding" Value="10,3"/><Setter Property="FontSize" Value="12"/><Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+   <Border x:Name="Pill" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11" Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+    <Border.RenderTransform>
+     <ScaleTransform ScaleX="1" ScaleY="1"/>
+    </Border.RenderTransform>
+    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsChecked" Value="True">
+     <Setter TargetName="Pill" Property="Background" Value="#B2718B"/>
+     <Setter TargetName="Pill" Property="BorderBrush" Value="#B2718B"/>
+     <Setter Property="Foreground" Value="White"/>
+     <Trigger.EnterActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="Pill" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" From="0.95" To="1" Duration="0:0:0.14"/>
+        <DoubleAnimation Storyboard.TargetName="Pill" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" From="0.95" To="1" Duration="0:0:0.14"/>
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.EnterActions>
+    </Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="#B2718B"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="#B2718B"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="MarginTodoNew" TargetType="Button" BasedOn="{StaticResource MarginTodoButton}">
   <Setter Property="Width" Value="200"/><Setter Property="Height" Value="28"/><Setter Property="FontSize" Value="12.5"/>
   <Setter Property="Foreground" Value="#9B958B"/><Setter Property="Background" Value="#FBFAF8"/><Setter Property="BorderBrush" Value="#E1DCD3"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10,0"><ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="#B2718B"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="#CFC8BC"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+   <Border x:Name="NewBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10,0" RenderTransformOrigin="0.5,0.5">
+    <Border.RenderTransform>
+     <ScaleTransform ScaleX="1" ScaleY="1"/>
+    </Border.RenderTransform>
+    <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="NewBorder" Property="BorderBrush" Value="#B2718B"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NewBorder" Property="BorderBrush" Value="#B2718B"/><Setter TargetName="NewBorder" Property="Background" Value="#F7F5F0"/><Setter Property="Foreground" Value="#45403A"/></Trigger>
+    <Trigger Property="IsPressed" Value="True">
+     <Trigger.EnterActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="NewBorder" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.98" Duration="0:0:0.08"/>
+        <DoubleAnimation Storyboard.TargetName="NewBorder" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.98" Duration="0:0:0.08"/>
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.EnterActions>
+     <Trigger.ExitActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="NewBorder" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.12"/>
+        <DoubleAnimation Storyboard.TargetName="NewBorder" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.12"/>
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.ExitActions>
+    </Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="MarginTodoTick" TargetType="CheckBox">
-  <Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="Width" Value="15"/><Setter Property="Height" Value="15"/><Setter Property="Focusable" Value="True"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox"><Grid Background="Transparent"><Ellipse x:Name="Ring" Stroke="#CFC8BC" StrokeThickness="1"/><Path x:Name="Mark" Data="M3,7 L6,10 L12,4" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed"/></Grid><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Ring" Property="Fill" Value="#B2718B"/><Setter TargetName="Ring" Property="Stroke" Value="#B2718B"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="#B2718B"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="#B2718B"/><Setter TargetName="Ring" Property="StrokeThickness" Value="2"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  <Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="Width" Value="15"/><Setter Property="Height" Value="15"/><Setter Property="Focusable" Value="True"/><Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+   <Grid x:Name="TickRoot" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+    <Grid.RenderTransform>
+     <ScaleTransform ScaleX="1" ScaleY="1"/>
+    </Grid.RenderTransform>
+    <Ellipse x:Name="Ring" Stroke="#CFC8BC" StrokeThickness="1"/>
+    <Path x:Name="Mark" Data="M3,7 L6,10 L12,4" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed"/>
+   </Grid>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsChecked" Value="True">
+     <Setter TargetName="Ring" Property="Fill" Value="#B2718B"/>
+     <Setter TargetName="Ring" Property="Stroke" Value="#B2718B"/>
+     <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+     <Trigger.EnterActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="TickRoot" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" From="0.82" To="1" Duration="0:0:0.16">
+         <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.35"/></DoubleAnimation.EasingFunction>
+        </DoubleAnimation>
+        <DoubleAnimation Storyboard.TargetName="TickRoot" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" From="0.82" To="1" Duration="0:0:0.16">
+         <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.35"/></DoubleAnimation.EasingFunction>
+        </DoubleAnimation>
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.EnterActions>
+    </Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="#B2718B"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="#B2718B"/><Setter TargetName="Ring" Property="StrokeThickness" Value="2"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="MarginTodoStepTick" TargetType="CheckBox" BasedOn="{StaticResource MarginTodoTick}">
   <Setter Property="Width" Value="16"/><Setter Property="Height" Value="20"/>
@@ -65,6 +184,25 @@
  </Style>
  <Style x:Key="MarginTodoExpander" TargetType="Expander">
   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander"><StackPanel><ToggleButton Content="{TemplateBinding Header}" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" HorizontalContentAlignment="Stretch"><ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="Focus" BorderBrush="Transparent" BorderThickness="0,0,0,1"><ContentPresenter HorizontalAlignment="Stretch"/></Border><ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="BorderBrush" Value="#B2718B"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton><ContentPresenter x:Name="Details" ContentSource="Content" Visibility="Collapsed" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></StackPanel><ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="Details" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
+   <StackPanel>
+    <ToggleButton Content="{TemplateBinding Header}" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" HorizontalContentAlignment="Stretch" Cursor="Hand">
+     <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="Focus" BorderBrush="Transparent" BorderThickness="0,0,0,1"><ContentPresenter HorizontalAlignment="Stretch"/></Border><ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="BorderBrush" Value="#B2718B"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template>
+    </ToggleButton>
+    <ContentPresenter x:Name="Details" ContentSource="Content" Visibility="Collapsed" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+   </StackPanel>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsExpanded" Value="True">
+     <Setter TargetName="Details" Property="Visibility" Value="Visible"/>
+     <Trigger.EnterActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="Details" Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.16"/>
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.EnterActions>
+    </Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
  </Style>
 </ResourceDictionary>

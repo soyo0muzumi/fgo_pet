@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { ChatToolCalls } from "./ChatToolCalls";
 import { MarkdownContent } from "./MarkdownContent";
 import { ReplyImage } from "./ReplyImage";
 import { AnimatePresence, motion } from "motion/react";
@@ -181,6 +182,11 @@ export function MessageItem({
           <p>{message.reasoning}</p>
         </details>
       )}
+      {message.role === "assistant" &&
+        message.toolCalls &&
+        message.toolCalls.length > 0 && (
+          <ChatToolCalls calls={message.toolCalls} />
+        )}
       {message.imageUrl && (
         <img
           className="attachment-preview"
@@ -197,18 +203,20 @@ export function MessageItem({
       {message.role === "assistant" && !message.streaming && message.stickerId && message.stickerPosition === "before" && (
         <ReplyImage assetId={message.stickerId} alt={message.stickerLabel} streaming={false} />
       )}
-      <div
-        className={`message-text ${message.streaming ? "is-streaming" : ""}`}
-      >
-        {message.role === "user" ? (
-          message.text
-        ) : (
-          <MarkdownContent text={message.text} streaming={message.streaming} />
-        )}
-        {message.streaming && (
-          <span className="stream-caret" aria-hidden="true" />
-        )}
-      </div>
+      {(message.role === "user" || message.text || message.streaming) && (
+        <div
+          className={`message-text ${message.streaming ? "is-streaming" : ""}`}
+        >
+          {message.role === "user" ? (
+            message.text
+          ) : (
+            <MarkdownContent text={message.text} streaming={message.streaming} />
+          )}
+          {message.streaming && (
+            <span className="stream-caret" aria-hidden="true" />
+          )}
+        </div>
+      )}
       {message.role === "assistant" && !message.streaming && message.stickerId && message.stickerPosition === "after" && (
         <ReplyImage assetId={message.stickerId} alt={message.stickerLabel} streaming={false} />
       )}

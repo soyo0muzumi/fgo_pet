@@ -14,7 +14,17 @@ public sealed record ModelRouteKey(string ProviderId, string EndpointKey, string
         var uri = new Uri(settings.BaseUrl, UriKind.Absolute);
         var builder = new UriBuilder(uri) { Fragment = string.Empty, Path = uri.AbsolutePath.TrimEnd('/') + "/" };
         var endpoint = Hash(builder.Uri.AbsoluteUri);
-        var configuration = Hash($"{settings.ToolsSupported}:{settings.ContextWindowOverride}:{settings.MaxOutputTokens}");
+        var configurationText = $"{settings.ToolsSupported}:{settings.ContextWindowOverride}:{settings.MaxOutputTokens}";
+        // Profiles sharing an endpoint may use different keys/accounts. Legacy connections, whose
+        // profile is their provider ID, keep their previous revision so existing context state stays valid.
+        if (!string.Equals(settings.ProfileId, settings.ProviderId, StringComparison.Ordinal))
+            configurationText += $":{settings.ProfileId}";
+        if (settings.CustomHeaders is { Count: > 0 })
+        {
+            foreach (var kvp in settings.CustomHeaders.OrderBy(k => k.Key, StringComparer.Ordinal))
+                configurationText += $":{kvp.Key}={kvp.Value}";
+        }
+        var configuration = Hash(configurationText);
         return new(settings.ProviderId, endpoint, settings.ModelId, configuration);
     }
 

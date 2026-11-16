@@ -171,11 +171,28 @@ public enum ConversationUpdateType
     HistorySources,
     UserMessagePersisted,
     RequestStage,
+    ToolCalls,
     AssistantDelta,
     AssistantCompleted,
     Cancelled,
     Failed,
 }
+
+public enum ConversationToolCallStatus
+{
+    Pending,
+    Running,
+    Completed,
+    Error,
+}
+
+public sealed record ConversationToolCallSummary(
+    string CallId,
+    string Name,
+    ConversationToolCallStatus Status,
+    string? Target = null,
+    string? DurationText = null,
+    string? ErrorMessage = null);
 
 public enum ConversationRequestStage
 {
@@ -212,7 +229,10 @@ public sealed record ConversationUpdate(
     IReadOnlyList<HistoryHit>? HistorySources = null,
     string? WorkspaceId = null,
     string? RequestId = null,
-    FgoPet.App.Dialogue.StickerSelection? Sticker = null);
+    FgoPet.App.Dialogue.StickerSelection? Sticker = null)
+{
+    public IReadOnlyList<ConversationToolCallSummary>? ToolCalls { get; init; }
+}
 
 public sealed record ChatRequest
 {

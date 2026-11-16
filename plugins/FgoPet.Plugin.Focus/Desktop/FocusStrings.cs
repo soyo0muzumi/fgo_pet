@@ -1,24 +1,39 @@
 namespace FgoPet.Plugin.Focus.Desktop;
 
-/// <summary>English source labels for the plugin-owned Margin Focus presentation.</summary>
+/// <summary>Chinese source labels for the plugin-owned Margin Focus presentation.</summary>
 public static class FocusStrings
 {
-    private static readonly IReadOnlyDictionary<string, string> English = new Dictionary<string, string>
+    private static readonly IReadOnlyDictionary<string, string> Chinese = new Dictionary<string, string>
     {
-        ["focus.title"] = "Focus", ["focus.session"] = "Focus Session",
-        ["focus.options"] = "Session options", ["focus.back"] = "Back",
-        ["focus.duration"] = "Duration", ["focus.break"] = "Break", ["focus.cycles"] = "Cycles",
-        ["focus.minuteUnit"] = "min",
-        ["focus.start"] = "Start", ["focus.pause"] = "Pause", ["focus.resume"] = "Resume", ["focus.stop"] = "Stop",
-        ["focus.running"] = "Focusing", ["focus.breaking"] = "Break", ["focus.paused"] = "Paused",
-        ["focus.remaining"] = "{time} remaining", ["focus.controls"] = "Focus controls",
-        ["focus.alreadyActive"] = "{state}. Resume or stop the current session before starting another.",
-        ["focus.chooseCharacter"] = "Choose an active character first.", ["focus.invalidOptions"] = "Check duration (5–180 min), break (1–60 min) and cycles (1–12).",
-        ["focus.unavailable"] = "Focus is unavailable.", ["focus.durationRange"] = "5–180 minutes",
-        ["focus.breakRange"] = "1–60 minutes", ["focus.cyclesRange"] = "1–12 cycles",
-        ["focus.quick10"] = "10 min", ["focus.quick25"] = "25 min", ["focus.quick50"] = "50 min",
+        ["focus.title"] = "专注计时",
+        ["focus.session"] = "自定义专注",
+        ["focus.options"] = "自定义时长与轮次",
+        ["focus.back"] = "返回",
+        ["focus.duration"] = "专注时长",
+        ["focus.break"] = "休息时长",
+        ["focus.cycles"] = "循环轮数",
+        ["focus.minuteUnit"] = "分钟",
+        ["focus.start"] = "开始专注",
+        ["focus.pause"] = "暂停",
+        ["focus.resume"] = "继续",
+        ["focus.stop"] = "结束",
+        ["focus.running"] = "专注中",
+        ["focus.breaking"] = "休息中",
+        ["focus.paused"] = "已暂停",
+        ["focus.remaining"] = "剩余 {time}",
+        ["focus.controls"] = "专注控制",
+        ["focus.alreadyActive"] = "{state}。请先继续或结束当前专注会话。",
+        ["focus.chooseCharacter"] = "请先选择一个当前角色。",
+        ["focus.invalidOptions"] = "请检查专注时长（5–180 分钟）、休息时长（1–60 分钟）与轮数（1–12 轮）。",
+        ["focus.unavailable"] = "专注功能暂不可用。",
+        ["focus.durationRange"] = "5–180 分钟",
+        ["focus.breakRange"] = "1–60 分钟",
+        ["focus.cyclesRange"] = "1–12 轮",
+        ["focus.quick10"] = "10 分钟",
+        ["focus.quick25"] = "25 分钟",
+        ["focus.quick50"] = "50 分钟",
     };
-    public static string Get(string key) => English[key];
+    public static string Get(string key) => Chinese[key];
     public static string Title => Get("focus.title");
     public static string Session => Get("focus.session");
     public static string Options => Get("focus.options");

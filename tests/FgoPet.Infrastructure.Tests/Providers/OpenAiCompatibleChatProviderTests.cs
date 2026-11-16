@@ -526,6 +526,137 @@ public sealed partial class OpenAiCompatibleChatProviderTests
         Assert.All(chunks, chunk => Assert.Null(chunk.ToolCallDelta));
     }
 
+    [Fact]
+    public void Profile_id_determines_the_credential_target_while_preserving_legacy_default()
+    {
+        var legacy = new OpenAiCompatibleChatProvider("custom-openai-compatible", new Uri("https://example.test/v1"), "m",
+            new FakeCredentialReader("secret"), new HttpClient());
+        var profiled = new OpenAiCompatibleChatProvider("custom-openai-compatible", new Uri("https://example.test/v1"), "m",
+            new FakeCredentialReader("secret"), new HttpClient(), profileId: "p-openrout");
+
+        Assert.Equal("fgo-pet/provider/custom-openai-compatible", legacy.CredentialTarget);
+        Assert.Equal("fgo-pet/provider/p-openrout", profiled.CredentialTarget);
+    }
+
+    [Fact]
+    public async Task Local_loopback_with_key_optional_omits_authorization_header_when_key_is_empty()
+    {
+        var handler = new RecordingHandler(_ => StreamResponse("data: [DONE]\n\n"));
+        var catalog = new ProviderCatalog();
+        var factory = new FgoPet.App.Providers.ChatProviderFactory(catalog, new FakeCredentialReader(""), new HttpClient(handler));
+        var settings = new FgoPet.Core.Settings.ModelConnectionSettings(
+            "custom-openai-compatible",
+            "http://127.0.0.1:11434/v1",
+            "qwen2.5:7b")
+        {
+            ProfileId = "p-ollama01",
+            PresetId = "ollama",
+        };
+
+        var provider = factory.Create(settings);
+        await foreach (var _ in provider.StreamAsync(new ChatRequest("mash", "c", [new(ChatMessageRole.User, "hi")]), default))
+        {
+        }
+
+        Assert.Equal(1, handler.Calls);
+        Assert.Null(handler.AuthorizationHeader);
+    }
+
+    [Theory]
+    [InlineData("custom", "http://127.0.0.1:1234/v1")]
+    [InlineData("ollama", "https://remote-ollama.example.test/v1")]
+    public async Task Non_local_preset_or_non_loopback_endpoint_still_requires_api_key(string presetId, string baseUrl)
+    {
+        var handler = new RecordingHandler(_ => StreamResponse("data: [DONE]\n\n"));
+        var catalog = new ProviderCatalog();
+        var factory = new FgoPet.App.Providers.ChatProviderFactory(catalog, new FakeCredentialReader(""), new HttpClient(handler));
+        var settings = new FgoPet.Core.Settings.ModelConnectionSettings("custom-openai-compatible", baseUrl, "m")
+        {
+            ProfileId = "p-test0001",
+            PresetId = presetId,
+        };
+
+        var provider = factory.Create(settings);
+        var error = await Assert.ThrowsAsync<ProviderRequestException>(async () =>
+        {
+            await foreach (var _ in provider.StreamAsync(new ChatRequest("mash", "c", [new(ChatMessageRole.User, "hi")]), default))
+            {
+            }
+        });
+
+        Assert.Equal(ProviderFailureCategory.Configuration, error.Category);
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
+    public void Every_preset_has_a_valid_default_endpoint_for_route_normalization()
+    {
+        var catalog = new ProviderCatalog();
+        Assert.Equal(28, catalog.Presets.Count);
+        foreach (var preset in catalog.Presets)
+        {
+            var connection = new FgoPet.Core.Settings.ModelConnectionSettings(
+                preset.Kind,
+                preset.DefaultBaseUrl,
+                string.IsNullOrWhiteSpace(preset.DefaultModelId) ? "fixture-model" : preset.DefaultModelId)
+            {
+                PresetId = preset.PresetId,
+            };
+            var route = ModelRouteKey.From(connection);
+            Assert.Equal(preset.Kind, route.ProviderId);
+            Assert.NotEmpty(route.EndpointKey);
+        }
+    }
+
+    [Fact]
+    public async Task Custom_headers_are_attached_to_chat_and_model_requests()
+    {
+        HttpRequestMessage? capturedChatRequest = null;
+        HttpRequestMessage? capturedModelsRequest = null;
+
+        var handler = new RecordingHandler(request =>
+        {
+            if (request.RequestUri?.AbsolutePath.EndsWith("/models") == true)
+            {
+                capturedModelsRequest = request;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"data\":[{\"id\":\"m1\"}]}", Encoding.UTF8, "application/json"),
+                };
+            }
+            capturedChatRequest = request;
+            return StreamResponse("data: [DONE]\n\n");
+        });
+
+        var customHeaders = new Dictionary<string, string>
+        {
+            ["HTTP-Referer"] = "https://fgo.pet",
+            ["X-Title"] = "FGO Pet",
+            ["CF-Access-Client-Id"] = "test-id",
+        };
+
+        var provider = new OpenAiCompatibleChatProvider(
+            "custom",
+            new Uri("https://openrouter.ai/api/v1"),
+            "model-1",
+            new FakeCredentialReader("test-key"),
+            new HttpClient(handler),
+            customHeaders: customHeaders);
+
+        await StreamAll(provider, new ChatRequest("800100", "c1", [new PromptMessage(ChatMessageRole.User, "hi")]));
+        Assert.NotNull(capturedChatRequest);
+        Assert.Equal("https://fgo.pet", capturedChatRequest.Headers.GetValues("HTTP-Referer").First());
+        Assert.Equal("FGO Pet", capturedChatRequest.Headers.GetValues("X-Title").First());
+        Assert.Equal("test-id", capturedChatRequest.Headers.GetValues("CF-Access-Client-Id").First());
+
+        var models = await provider.ListModelsAsync(CancellationToken.None);
+        Assert.NotNull(capturedModelsRequest);
+        Assert.Equal("https://fgo.pet", capturedModelsRequest.Headers.GetValues("HTTP-Referer").First());
+        Assert.Equal("FGO Pet", capturedModelsRequest.Headers.GetValues("X-Title").First());
+        Assert.Equal("test-id", capturedModelsRequest.Headers.GetValues("CF-Access-Client-Id").First());
+        Assert.Single(models);
+    }
+
     private static ChatRequest BuildToolRequest() => new(
         "800100",
         "conversation-1",

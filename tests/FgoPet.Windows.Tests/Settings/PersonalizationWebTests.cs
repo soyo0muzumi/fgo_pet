@@ -80,7 +80,7 @@ public sealed class PersonalizationWebTests
 
                 Assert.Equal("1", await web.CoreWebView2.ExecuteScriptAsync(
                     "document.querySelectorAll('main h1#page-title').length"));
-                Assert.Equal("Character & presence", await Script(web, "document.querySelector('#page-title').textContent"));
+                Assert.Equal("桌宠外观", await Script(web, "document.querySelector('#page-title').textContent"));
                 Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync(
                     "document.querySelector('[data-role-image]').src.startsWith('data:image/png;base64,')"));
                 Assert.Equal(PersonalizationWebPage.TryCreatePreviewDataUrl(previewPath),
@@ -107,8 +107,8 @@ public sealed class PersonalizationWebTests
                 window.Width = 824;
                 await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync("innerWidth > 650") == "true");
                 await CaptureScene("settings-companion");
-                Assert.Equal("2", await web.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.navigation-page').length"));
-                Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.navigation-page[data-page-id=Qq]') === null"));
+                Assert.Equal("2", await web.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('#settings-navigation [data-settings-section]').length"));
+                Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-settings-section=connections]') === null"));
                 Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('#settings-back').hidden"));
                 await NavigateTo(web, "UserProfile");
                 await WaitUntil(async () => await Script(web, "document.body.dataset.pageId") == "UserProfile");
@@ -134,8 +134,8 @@ public sealed class PersonalizationWebTests
                 await NavigateTo(web, "UserProfile");
                 await WaitUntil(async () => await Script(web,
                     "document.querySelector('#profile-display-name')?.value ?? ''") == "原名称");
-                Assert.Equal("Your name", await Script(web, "document.querySelector('#page-title').textContent"));
-                Assert.Equal("App", await Script(web, "document.querySelector('#settings-parent').textContent"));
+                Assert.Equal("对话", await Script(web, "document.querySelector('#page-title').textContent"));
+                Assert.Equal("对话", await Script(web, "document.querySelector('#settings-parent').textContent"));
                 await CaptureScene("settings-detail-back");
                 await web.CoreWebView2.ExecuteScriptAsync(
                     "(() => { const input=document.querySelector('#profile-display-name'); input.value='跨页保存'; input.dispatchEvent(new Event('input',{bubbles:true})); })()");
@@ -145,7 +145,7 @@ public sealed class PersonalizationWebTests
                 await NavigateTo(web, "Personalization");
                 await WaitUntil(async () => await Script(web,
                     "document.querySelector('[data-role-name]')?.textContent ?? ''") == "测试从者");
-                Assert.Equal("Character & presence", await Script(web, "document.querySelector('#page-title').textContent"));
+                Assert.Equal("桌宠外观", await Script(web, "document.querySelector('#page-title').textContent"));
                 Assert.Equal("1", await web.CoreWebView2.ExecuteScriptAsync(
                     "document.querySelectorAll('main h1#page-title').length"));
 
@@ -297,21 +297,7 @@ public sealed class PersonalizationWebTests
     private static async Task<string> Script(WebView2 web, string code) =>
         JsonSerializer.Deserialize<string>(await web.CoreWebView2.ExecuteScriptAsync(code)) ?? string.Empty;
 
-    private static async Task NavigateTo(WebView2 web, string pageId)
-    {
-        if (await web.CoreWebView2.ExecuteScriptAsync(
-                "document.getElementById('settings-mobile-page').getBoundingClientRect().width > 0") == "true")
-        {
-            await web.CoreWebView2.ExecuteScriptAsync($$"""
-                (() => {
-                    const select = document.getElementById('settings-mobile-page');
-                    select.value = {{JsonSerializer.Serialize(pageId)}};
-                    select.dispatchEvent(new Event('change', { bubbles: true }));
-                })()
-                """);
-        }
-        else await ClickVisible(web, $".navigation-page[data-page-id='{pageId}']");
-    }
+    private static Task NavigateTo(WebView2 web, string pageId) => SettingsSearch.Open(web, pageId);
 
     private static async Task ClickVisible(WebView2 web, string selector)
     {

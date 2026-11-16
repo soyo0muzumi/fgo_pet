@@ -143,8 +143,14 @@ public sealed class MaterialResearchActivity(IMaterialResearchHost host, IUnders
             if (query is null) { LastCode = "MATERIAL_NO_QUERY"; return; }
             if (string.IsNullOrWhiteSpace(query) || query.Length > 256 || query.Any(char.IsControl))
                 throw new InvalidOperationException("MATERIAL_QUERY_INVALID");
-            Log("search_dispatch");
-            var results = (await source.SearchAsync(configuration.Scope, query, cancellation, activityId).ConfigureAwait(false)).Take(3).ToArray();
+            Task<IReadOnlyList<MaterialSearchResult>>? pendingSearch = null;
+            if (!lease.Commit(() => host.TryCommit(configuration, () =>
+            {
+                EnsureTopicCurrent(); cancellation.ThrowIfCancellationRequested();
+                Log("search_dispatch");
+                pendingSearch = source.SearchAsync(configuration.Scope, query, cancellation, activityId);
+            }))) throw new OperationCanceledException(cancellation);
+            var results = (await pendingSearch!.ConfigureAwait(false)).Take(3).ToArray();
             EnsureCurrent(cancellation); Log("search_result");
             if (results.Length == 0) { LastCode = "MATERIAL_NO_RESULTS"; return; }
             phase = 2;

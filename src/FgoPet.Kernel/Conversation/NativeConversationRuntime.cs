@@ -11,7 +11,8 @@ public sealed class NativeConversationRuntime : IAsyncDisposable, IDisposable
 {
     private sealed record Registration(AgentRunIdentity Identity, Action CheckCurrent,
         Func<CancellationToken, ValueTask<IAgentModelStep>> Model,
-        Func<AgentRunResult, CancellationToken, ValueTask<ConversationSendResult>> Deliver);
+        Func<AgentRunResult, CancellationToken, ValueTask<ConversationSendResult>> Deliver,
+        ToolCallTracker? ToolTracker = null);
     private readonly ConcurrentDictionary<string, Registration> registrations = new(StringComparer.Ordinal);
     private readonly AgentRunCoordinator coordinator;
     private readonly Fence fence;
@@ -37,7 +38,7 @@ public sealed class NativeConversationRuntime : IAsyncDisposable, IDisposable
         fence = new(registrations);
         coordinator = new(store, (identity, token) => Get(identity).Model(token),
             new StepEnvironmentBuilder(tools.GetTools), new ScopedPipeline(tools, fence, policy, extensions.Approvals),
-            fence, time, extensions);
+            fence, this.time, extensions, ObserveCheckpoint);
     }
     // Admission is still rechecked per step; this view only reserves input space before optional context selection.
     internal ImmutableArray<ToolDescriptor> GetPreparationTools(ToolScope scope) =>
@@ -47,10 +48,12 @@ public sealed class NativeConversationRuntime : IAsyncDisposable, IDisposable
 
     public async ValueTask<ConversationSendResult> StartAsync(AgentRunRequest request,
         Func<CancellationToken, ValueTask<IAgentModelStep>> model, Action checkCurrent,
-        Func<AgentRunResult, CancellationToken, ValueTask<ConversationSendResult>> deliver, CancellationToken token)
+        Func<AgentRunResult, CancellationToken, ValueTask<ConversationSendResult>> deliver, CancellationToken token,
+        Action<IReadOnlyList<ConversationToolCallSummary>>? onToolCalls = null)
     {
         if (Volatile.Read(ref closed) != 0 || !admissionAvailable()) throw new AgentStateException("RUN_HOST_CLOSED");
-        var registration = new Registration(request.Identity, checkCurrent, model, deliver);
+        var tracker = onToolCalls is null ? null : new ToolCallTracker(time, onToolCalls);
+        var registration = new Registration(request.Identity, checkCurrent, model, deliver, tracker);
         if (!registrations.TryAdd(request.Identity.RunId, registration)) throw new AgentStateException("RUN_ALREADY_ACTIVE");
         try { return await Finish(await coordinator.StartAsync(request, token), token); }
         catch (Exception error)
@@ -179,6 +182,57 @@ public sealed class NativeConversationRuntime : IAsyncDisposable, IDisposable
             token.ThrowIfCancellationRequested();
         }
     }
+    private void ObserveCheckpoint(AgentRunCheckpoint checkpoint)
+    {
+        if (registrations.TryGetValue(checkpoint.Snapshot.Identity.RunId, out var registration))
+            registration.ToolTracker?.Observe(checkpoint);
+    }
+
+    private sealed class ToolCallTracker(TimeProvider time, Action<IReadOnlyList<ConversationToolCallSummary>> emit)
+    {
+        private readonly object gate = new();
+        private readonly Dictionary<string, (long? StartedAt, long? FinishedAt)> timings = new(StringComparer.Ordinal);
+        private IReadOnlyList<ConversationToolCallSummary>? lastEmitted;
+
+        public void Observe(AgentRunCheckpoint checkpoint)
+        {
+            IReadOnlyList<ConversationToolCallSummary>? next = null;
+            lock (gate)
+            {
+                var now = time.GetTimestamp();
+                foreach (var call in ConversationToolCallSanitizer.OrderedCalls(checkpoint))
+                {
+                    if (!ConversationToolCallSanitizer.ShouldDisplay(call.Call)) continue;
+                    timings.TryGetValue(call.Call.CallId, out var entry);
+                    if (call.Status == AgentCallStatus.Started && entry.StartedAt is null)
+                    {
+                        entry = (now, entry.FinishedAt);
+                        timings[call.Call.CallId] = entry;
+                    }
+                    else if (call.Status is AgentCallStatus.Completed or AgentCallStatus.Denied
+                        or AgentCallStatus.Failed or AgentCallStatus.NotExecuted or AgentCallStatus.ExecutionUnknown)
+                    {
+                        if (entry.StartedAt is not null && entry.FinishedAt is null)
+                        {
+                            entry = (entry.StartedAt, now);
+                            timings[call.Call.CallId] = entry;
+                        }
+                    }
+                }
+
+                var projected = ConversationToolCallSanitizer.ProjectCheckpoint(checkpoint, callId =>
+                    timings.TryGetValue(callId, out var entry) && entry.StartedAt is { } start && entry.FinishedAt is { } end
+                        ? ConversationToolCallSanitizer.FormatDuration(time.GetElapsedTime(start, end))
+                        : null);
+                if (projected.Count == 0 && (lastEmitted is null || lastEmitted.Count == 0)) return;
+                if (lastEmitted is not null && projected.SequenceEqual(lastEmitted)) return;
+                lastEmitted = projected;
+                next = projected;
+            }
+            if (next is not null) emit(next);
+        }
+    }
+
     private sealed class ScopedPipeline(ToolRegistry tools, IAgentRunFence fence, IToolPolicy? policy,
         ApprovalBroker? approvals) : IToolExecutionPipeline
     {

@@ -6,29 +6,101 @@
   <Setter Property="FontFamily" Value="Segoe UI" />
   <Setter Property="FontSize" Value="13" />
   <Setter Property="Foreground" Value="#221F1B" />
+  <Setter Property="HasDropShadow" Value="True" />
   <Setter Property="Template">
    <Setter.Value><ControlTemplate TargetType="ContextMenu">
-    <Border Background="#FBFAF8" BorderBrush="#CFC8BC" BorderThickness="1" CornerRadius="10" Padding="5">
+    <Border x:Name="MenuCard" Background="#FBFAF8" BorderBrush="#CFC8BC" BorderThickness="1" CornerRadius="10" Padding="5" RenderTransformOrigin="0.5,0.08">
+     <Border.RenderTransform>
+      <TransformGroup>
+       <ScaleTransform ScaleX="1" ScaleY="1" />
+       <TranslateTransform Y="0" />
+      </TransformGroup>
+     </Border.RenderTransform>
      <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" /></ScrollViewer>
     </Border>
+    <ControlTemplate.Triggers>
+     <EventTrigger RoutedEvent="ContextMenu.Opened">
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="MenuCard" Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.14" />
+        <DoubleAnimation Storyboard.TargetName="MenuCard" Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)" From="0.95" To="1" Duration="0:0:0.16">
+         <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+        </DoubleAnimation>
+        <DoubleAnimation Storyboard.TargetName="MenuCard" Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)" From="0.95" To="1" Duration="0:0:0.16">
+         <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+        </DoubleAnimation>
+        <DoubleAnimation Storyboard.TargetName="MenuCard" Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)" From="-4" To="0" Duration="0:0:0.16">
+         <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+        </DoubleAnimation>
+       </Storyboard>
+      </BeginStoryboard>
+     </EventTrigger>
+    </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value>
   </Setter>
  </Style>
  <Style x:Key="MarginContextAction" TargetType="MenuItem">
-  <Setter Property="Padding" Value="9,7" />
+  <Setter Property="Padding" Value="10,7" />
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
-   <Border x:Name="Paper" Background="Transparent" CornerRadius="3" Padding="{TemplateBinding Padding}">
-    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-     <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
-     <TextBlock Grid.Column="1" Text="{TemplateBinding InputGestureText}" FontFamily="Cascadia Mono, Consolas" FontSize="10" Foreground="#9B958B" Margin="8,0,0,0" VerticalAlignment="Center" />
+   <Border x:Name="Paper" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+    <Border.RenderTransform>
+     <ScaleTransform ScaleX="1" ScaleY="1" />
+    </Border.RenderTransform>
+    <Grid x:Name="RowGrid">
+     <Grid.RenderTransform>
+      <TranslateTransform X="0" />
+     </Grid.RenderTransform>
+     <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="Auto" />
+     </Grid.ColumnDefinitions>
+     <Border x:Name="HoverAccent" Width="2.5" Height="13" CornerRadius="1.25" Background="#B2718B" Opacity="0" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-6,0,0,0" />
+     <ContentPresenter x:Name="IconPresenter" ContentSource="Icon" Margin="0,0,8,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+      <ContentPresenter.RenderTransform>
+       <ScaleTransform ScaleX="1" ScaleY="1" />
+      </ContentPresenter.RenderTransform>
+     </ContentPresenter>
+     <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
+     <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" FontFamily="Cascadia Mono, Consolas" FontSize="11" Foreground="#8C857B" Margin="8,0,0,0" VerticalAlignment="Center" />
     </Grid>
    </Border>
    <ControlTemplate.Triggers>
-    <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Paper" Property="Background" Value="#F2F0EB" /></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Paper" Property="BorderBrush" Value="#B2718B" /><Setter TargetName="Paper" Property="BorderThickness" Value="1" /></Trigger>
+    <Trigger Property="Icon" Value="{x:Null}">
+     <Setter TargetName="IconPresenter" Property="Visibility" Value="Collapsed" />
+    </Trigger>
+    <Trigger Property="IsHighlighted" Value="True">
+     <Setter TargetName="Paper" Property="Background" Value="#F2F0EB" />
+     <Trigger.EnterActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="RowGrid" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="2" Duration="0:0:0.14">
+         <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+        </DoubleAnimation>
+        <DoubleAnimation Storyboard.TargetName="HoverAccent" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14" />
+        <DoubleAnimation Storyboard.TargetName="IconPresenter" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.08" Duration="0:0:0.14" />
+        <DoubleAnimation Storyboard.TargetName="IconPresenter" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.08" Duration="0:0:0.14" />
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.EnterActions>
+     <Trigger.ExitActions>
+      <BeginStoryboard>
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetName="RowGrid" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="0" Duration="0:0:0.14" />
+        <DoubleAnimation Storyboard.TargetName="HoverAccent" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12" />
+        <DoubleAnimation Storyboard.TargetName="IconPresenter" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.14" />
+        <DoubleAnimation Storyboard.TargetName="IconPresenter" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.14" />
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.ExitActions>
+    </Trigger>
+    <Trigger Property="IsPressed" Value="True">
+     <Setter TargetName="Paper" Property="Background" Value="#EAE6DF" />
+    </Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Paper" Property="BorderBrush" Value="#B2718B" /></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Paper" Property="Opacity" Value="0.55" /></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
- <Style TargetType="Separator"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator"><Border Height="1" Margin="9,4" Background="#E1DCD3" /></ControlTemplate></Setter.Value></Setter></Style>
+ <Style TargetType="Separator"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator"><Border Height="1" Margin="8,5" Background="#E1DCD3" /></ControlTemplate></Setter.Value></Setter></Style>
 </ResourceDictionary>

@@ -26,8 +26,9 @@ public sealed class UnderstandingH1WebTests
             var events = new List<UnderstandingDiagnostic>();
             var owner = new UnderstandingService(database, timeline, routing: new FixtureRouting(), diagnostics: events.Add);
             ConversationScope? pageScope = scope;
+            var materials = new PreparedMaterialLibrary(Path.Combine(root, "prepared-material-settings.json"), TimeProvider.System);
             var lifetime = new Lifetime(); var page = new UnderstandingWebPage(owner, () => pageScope, lifetime, timeline,
-                _ => new("Synthetic companion", "Synthetic project", "Offline synthetic model · no dispatch"));
+                _ => new("Synthetic companion", "Synthetic project", "Offline synthetic model · no dispatch"), prepared: materials);
             var catalog = new SettingsPageCatalog([new SettingsPageViewFactory("Understanding",
                 _ => throw new InvalidOperationException("SETTINGS_USE_WEB_ROOT"), "持续理解", group: "能力", order: 145)]);
             var vm = new SettingsViewModel(); vm.Navigate("Understanding");
@@ -39,7 +40,7 @@ public sealed class UnderstandingH1WebTests
             async Task<bool> Js(string code) => await web.CoreWebView2.ExecuteScriptAsync(code) == "true";
             await WaitUntil(() => Js("!!document.querySelector('[data-readiness]')?.textContent.includes('尚未接通')"));
             Assert.Equal(new UnderstandingPolicy(), owner.State(scope).Policy);
-            Assert.True(await Js("!document.querySelector('.understanding-page input[type=checkbox]:checked')"));
+            Assert.True(await Js("![...document.querySelectorAll('.understanding-page input[type=checkbox]:checked')].some(input=>!input.closest('[data-materials]'))"));
             await Capture(web, "01-default-off");
             Assert.True(await Js("document.querySelectorAll('[data-policy-actions] button').length===0"));
             // Arrange existing bounded permissions only in this temporary, synthetic owner.
@@ -148,6 +149,38 @@ public sealed class UnderstandingH1WebTests
             pageScope = scope;
             await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-refresh]').click()");
             await WaitUntil(() => Js("document.querySelector('[data-error]').hidden"));
+            await SettingsSearch.Open(web, "话题", "topic-materials");
+            await WaitUntil(() => Js("document.querySelector('[data-relationship-item=topic-materials]')?.getAttribute('aria-selected') === 'true' && document.querySelector('[data-materials] button')?.getBoundingClientRect().height>0"));
+            Assert.True(await Js("document.querySelector('[data-settings]').hidden && document.querySelector('.understanding-list').hidden"));
+            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-materials] button').click()");
+            await WaitUntil(() => Js("[...document.querySelectorAll('[data-materials] button')].some(b=>b.textContent==='暂停素材')"));
+            await WaitUntil(() => Js("!document.querySelector('.understanding-page').hasAttribute('aria-busy')"));
+            Assert.True(materials.Read().Settings.Enabled);
+            Assert.True(await Js("document.querySelector('[data-materials]').textContent.includes('https://home.cern/')"));
+            Assert.True(await Js("document.querySelectorAll('[data-topic-edit]').length===6 && !document.querySelector('[data-topic-name]')"));
+            await Capture(web, "08-material-topics");
+            await web.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('[data-topic-edit]')[0].click();document.querySelectorAll('[data-topic-edit]')[1].click()");
+            Assert.True(await Js("document.querySelectorAll('[data-topic-name]').length===1 && document.querySelectorAll('[data-topic-edit]')[1].getAttribute('aria-expanded')==='true'"));
+            await Capture(web, "09-material-editor");
+            await web.CoreWebView2.ExecuteScriptAsync("""
+                [...document.querySelectorAll('[data-materials] button')].find(b=>b.textContent==='添加主题').click();
+                const input = document.querySelector('[data-topic-name]');
+                input.value='Synthetic exploration'; input.dispatchEvent(new Event('input'));
+                [...document.querySelectorAll('[data-materials] button')].find(b=>b.textContent==='保存主题').click();
+                """);
+            await WaitUntil(() => Task.FromResult(materials.Read().Settings.Topics.Length == 7));
+            await WaitUntil(() => Js("!document.querySelector('.understanding-page').hasAttribute('aria-busy')"));
+            await web.CoreWebView2.ExecuteScriptAsync("""
+                document.querySelector('[data-material-sources] summary').click();
+                document.querySelector('[data-material-sources] article > button').click();
+                const confirm = [...document.querySelectorAll('[data-material-sources] article:first-of-type button')].find(b=>b.textContent==='确认移除');
+                if (confirm.getBoundingClientRect().height > 0) confirm.click();
+                """);
+            await WaitUntil(() => Js("document.querySelector('[data-materials]').textContent.includes('可用素材 23 条')"));
+            Assert.True(await Js("document.documentElement.scrollWidth<=innerWidth"));
+            await web.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('[data-materials] button')].find(b=>b.textContent==='暂停素材').click()");
+            await WaitUntil(() => Task.FromResult(!materials.Read().Settings.Enabled));
+            Assert.False(owner.State(scope).Policy.Enabled);
             window.Dispose(); Assert.Equal(WebSurfaceState.Closed, host.State);
             Assert.All(events, e => Assert.Matches("^[A-F0-9]{16}$", e.Correlation));
             var outputRoot = Environment.GetEnvironmentVariable("FGO_PET_H1_EVIDENCE_ROOT");

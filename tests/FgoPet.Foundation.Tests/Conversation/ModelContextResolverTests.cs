@@ -36,6 +36,28 @@ public sealed class ModelContextResolverTests
         Assert.Equal(32768, limit.MaxOutputTokens);
     }
 
+    [Fact]
+    public void Route_key_differentiates_profiles_sharing_an_endpoint_while_keeping_legacy_revision()
+    {
+        var legacy = new ModelConnectionSettings("custom-openai-compatible", "https://api.siliconflow.cn/v1", "m");
+        var explicitDefault = new ModelConnectionSettings("custom-openai-compatible", "https://api.siliconflow.cn/v1", "m")
+        {
+            ProfileId = "custom-openai-compatible",
+        };
+        var profileA = new ModelConnectionSettings("custom-openai-compatible", "https://api.siliconflow.cn/v1", "m")
+        {
+            ProfileId = "p-accounta",
+        };
+        var profileB = new ModelConnectionSettings("custom-openai-compatible", "https://api.siliconflow.cn/v1", "m")
+        {
+            ProfileId = "p-accountb",
+        };
+
+        Assert.Equal(ModelRouteKey.From(legacy), ModelRouteKey.From(explicitDefault));
+        Assert.NotEqual(ModelRouteKey.From(profileA), ModelRouteKey.From(profileB));
+        Assert.NotEqual(ModelRouteKey.From(legacy), ModelRouteKey.From(profileA));
+    }
+
     private sealed class DelayedModels(Task<IReadOnlyList<ProviderModel>> result,
         Action<CancellationToken>? observeToken = null) : IChatProvider
     {

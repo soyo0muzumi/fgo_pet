@@ -24,6 +24,17 @@ export type Choice = {
   selected?: boolean;
   disabled?: boolean;
 };
+export type ToolCallStatus = "pending" | "running" | "complete" | "error";
+
+export type ToolCall = {
+  id: string;
+  name: string;
+  status: ToolCallStatus;
+  target?: string;
+  durationText?: string;
+  errorMessage?: string;
+};
+
 export type Message = {
   stickerId?: string;
   stickerPosition?: "before" | "after";
@@ -33,6 +44,7 @@ export type Message = {
   text: string;
   streaming?: boolean;
   stopped?: boolean;
+  toolCalls?: ToolCall[];
   reasoning?: string;
   reasoningSummary?: string;
   reasoningDuration?: string;
@@ -142,8 +154,11 @@ export type UiState = {
   canRetryCapability?: boolean;
   configurationRequired?: boolean;
   providerStatus?: string;
+  modelsLoading?: boolean;
+  modelsStatus?: string;
   projectsLoading?: boolean;
   projectsStatus?: string;
+  toolCalls?: ToolCall[];
   image?: {
     label: string;
     previewUrl?: string;
@@ -186,7 +201,6 @@ export type ActionName =
   | "chooseImage"
   | "clearImage"
   | "cancelImage"
-  | "configureBrowserImages"
   | "historyLoad"
   | "historyOpen"
   | "historyRequestDelete"

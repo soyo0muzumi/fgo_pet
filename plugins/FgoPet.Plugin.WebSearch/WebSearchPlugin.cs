@@ -7,7 +7,7 @@ using FgoPet.Platform.Processes;
 
 namespace FgoPet.Plugin.WebSearch;
 
-/// <summary>Bounded facade over the shipped, keyless Python search helper. No shell or automatic installation.</summary>
+/// <summary>Bounded public search through the explicitly authorized provider. No shell or automatic installation.</summary>
 public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
 {
     public const string PluginId = "firstparty.web-search";
@@ -18,6 +18,7 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
     private readonly Func<ToolScope, bool> _scopeCurrent;
     private readonly IBoundedProcessRunner _runner;
     private readonly string _workerPath;
+    private readonly Func<string?> _agentReachPythonPath;
     private readonly Func<string?>? _configurationError;
     private readonly Action<WebSearchDiagnostic>? _diagnostics;
     private readonly TimeSpan _timeout;
@@ -35,7 +36,8 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
 
     internal WebSearchPlugin(Func<WebSearchSettings?> settings, Func<ToolScope, bool> scopeCurrent,
         IBoundedProcessRunner runner, string workerPath, TimeSpan timeout,
-        Action<WebSearchDiagnostic>? diagnostics = null, Func<string?>? configurationError = null)
+        Action<WebSearchDiagnostic>? diagnostics = null, Func<string?>? configurationError = null,
+        Func<string?>? agentReachPythonPath = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(scopeCurrent);
@@ -46,15 +48,19 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
         _scopeCurrent = scopeCurrent;
         _runner = runner;
         _workerPath = workerPath;
+        _agentReachPythonPath = agentReachPythonPath ?? AgentReachSearch.PythonPath;
         _configurationError = configurationError;
         _diagnostics = diagnostics;
         _timeout = timeout;
         _stopping = _lifetime.Token;
         Contributions = PluginContributions.Empty with { Tools = [new SearchTool(this)] };
+        DuckDuckGoOnly = new SearchTool(this, WebSearchSettings.DuckDuckGo);
     }
 
     public PluginManifest Manifest { get; } = new(PluginId, "1.1.0", 1, []);
     public PluginContributions Contributions { get; }
+    /// <summary>For consumers whose separate permission names DuckDuckGo.</summary>
+    public IToolProvider DuckDuckGoOnly { get; }
 
     public ValueTask StartAsync(CancellationToken stoppingToken)
     {
@@ -69,25 +75,31 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
         return ValueTask.CompletedTask;
     }
 
-    public ToolAvailability GetAvailability()
+    public ToolAvailability GetAvailability() => GetAvailability(null);
+
+    private ToolAvailability GetAvailability(string? requiredProvider)
     {
         try
         {
             if (Volatile.Read(ref _started) == 0 || Volatile.Read(ref _closed) != 0 || _stopping.IsCancellationRequested)
                 return new(false, "WEB_SEARCH_STOPPED");
-            var code = ConfigurationError(HostGrant());
+            var grant = HostGrant();
+            if (requiredProvider is not null && !WebSearchSettings.AllowsDuckDuckGo(grant?.Provider))
+                return new(false, "WEB_SEARCH_PROVIDER_CHANGED");
+            var code = ConfigurationError(grant);
             return code is null ? new(true) : new(false, code);
         }
         catch (SearchException error) { return new(false, error.Code); }
     }
 
-    /// <summary>A bounded consumer may reuse this exact public-Web grant; revocation and scope changes invalidate it.</summary>
+    /// <summary>Captures the DuckDuckGo portion of the search grant for separately authorized sticker collection.</summary>
     public Func<bool>? CaptureAuthorization(ToolScope scope)
     {
         try
         {
             var grant = HostGrant();
-            if (!GetAvailability().IsAvailable || !ValidScope(scope) || !HostScopeCurrent(scope)) return null;
+            if (!WebSearchSettings.AllowsDuckDuckGo(grant?.Provider) || !GetAvailability().IsAvailable
+                || !ValidScope(scope) || !HostScopeCurrent(scope)) return null;
             return () =>
             {
                 try { return GetAvailability().IsAvailable && grant == HostGrant() && HostScopeCurrent(scope); }
@@ -100,18 +112,19 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
     /// <summary>Explicit settings-page test. Sends only a fixed public query, never conversation data.</summary>
     public async ValueTask<ToolAvailability> CheckConnectionAsync(CancellationToken token)
     {
-        var result = await InvokeBoundedAsync("DuckDuckGo", 1, null, CreateCorrelation(Guid.NewGuid().ToString("N")), token);
+        var result = await InvokeBoundedAsync("DuckDuckGo", 1, null,
+            CreateCorrelation(Guid.NewGuid().ToString("N")), token);
         return new(result.Success, result.ErrorCode);
     }
 
-    private ValueTask<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken token)
+    private ValueTask<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken token, string? requiredProvider)
     {
         token.ThrowIfCancellationRequested();
         if (!TryArguments(invocation.Arguments, out var query, out var maxResults))
             return ValueTask.FromResult(FailureResult("TOOL_INVALID_ARGUMENTS"));
         if (!ValidScope(invocation.Scope)) return ValueTask.FromResult(FailureResult("WEB_SEARCH_SCOPE_DENIED"));
         var correlation = CreateCorrelation(invocation.ExecutionContext?.IdempotencyKey ?? Guid.NewGuid().ToString("N"));
-        return InvokeBoundedAsync(query, maxResults, invocation.Scope, correlation, token);
+        return InvokeBoundedAsync(query, maxResults, invocation.Scope, correlation, token, requiredProvider);
     }
 
     // Match the bounded process runner's 24-character uppercase hexadecimal correlation contract.
@@ -119,7 +132,7 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..24];
 
     private async ValueTask<ToolResult> InvokeBoundedAsync(string query, int maxResults, ToolScope? scope,
-        string correlation, CancellationToken token)
+        string correlation, CancellationToken token, string? requiredProvider = null)
     {
         token.ThrowIfCancellationRequested();
         Log("received");
@@ -130,79 +143,101 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
         var entered = false;
         try
         {
-            Log("queued");
-            await _gate.WaitAsync(deadline.Token);
-            entered = true;
             var grant = HostGrant();
+            if (requiredProvider is not null && !WebSearchSettings.AllowsDuckDuckGo(grant?.Provider))
+                return Failure("WEB_SEARCH_PROVIDER_CHANGED");
             var configurationCode = ConfigurationError(grant);
             if (configurationCode is not null) return Failure(configurationCode);
             if (scope is not null && !HostScopeCurrent(scope)) return Failure("WEB_SEARCH_SCOPE_DENIED");
-            if (!Current()) return Failure("WEB_SEARCH_AUTHORIZATION_CHANGED");
-            Log("dispatch");
-            Log("process_start");
-            var request = new BoundedProcessRequest(_workerPath, [], Path.GetDirectoryName(_workerPath)!,
-                _timeout, MaxOutputBytes: MaxResponseBytes, MaxProcesses: 1)
+            Log("queued");
+            await _gate.WaitAsync(deadline.Token);
+            entered = true;
+            if (grant!.Provider == WebSearchSettings.AgentReach)
             {
-                StandardInput = JsonSerializer.SerializeToUtf8Bytes(new { protocolVersion = 1, query, maxResults }),
-                Correlation = correlation,
-                BeforeStart = () =>
-                {
-                    deadline.Token.ThrowIfCancellationRequested();
-                    if (!Current()) throw new SearchException("WEB_SEARCH_AUTHORIZATION_CHANGED");
-                }
-            };
-            var response = await _runner.RunAsync(request, deadline.Token);
-            Log("process_result");
-            deadline.Token.ThrowIfCancellationRequested();
-            if (!Current()) return Failure("WEB_SEARCH_AUTHORIZATION_CHANGED");
-            if (response.Exit == BoundedProcessExit.TimedOut) return Failure("WEB_SEARCH_TIMEOUT");
-            if (!response.Started || response.Exit != BoundedProcessExit.Completed) return Failure("WEB_SEARCH_RUNTIME_FAILED");
-            if (response.Truncated || Encoding.UTF8.GetByteCount(response.StandardOutput) > MaxResponseBytes)
-                return Failure("WEB_SEARCH_RESPONSE_TOO_LARGE");
-            var bytes = Encoding.UTF8.GetBytes(response.StandardOutput);
-            using var envelope = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
-            var root = envelope.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !UniqueProperties(root)
-                || !root.TryGetProperty("protocolVersion", out var protocol) || !protocol.TryGetInt32(out var version) || version != 1
-                || !root.TryGetProperty("success", out var success) || success.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                return Failure("WEB_SEARCH_RESPONSE_INVALID");
-            if (!success.GetBoolean())
-            {
-                var code = root.TryGetProperty("errorCode", out var error) && error.ValueKind == JsonValueKind.String ? error.GetString() : null;
-                return Failure(code is "WEB_SEARCH_NETWORK_FAILED" or "WEB_SEARCH_RATE_LIMITED" or "WEB_SEARCH_TIMEOUT"
-                    or "WEB_SEARCH_RESPONSE_INVALID" or "WEB_SEARCH_RESPONSE_TOO_LARGE" or "WEB_SEARCH_RUNTIME_MISSING"
-                    or "WEB_SEARCH_RUNTIME_INVALID" ? code : "WEB_SEARCH_RUNTIME_FAILED");
+                if (scope is null) query = "Godot Engine official website";
+                return await SearchAsync(_agentReachPythonPath(), agentReach: true);
             }
-            if (response.ExitCode != 0) return Failure("WEB_SEARCH_RUNTIME_FAILED");
-            var sources = ParseSources(bytes, maxResults, out var truncated);
-            var capturedAtUtc = DateTimeOffset.UtcNow;
-            var sourceVersion = Convert.ToHexString(SHA256.HashData(bytes));
-            JsonElement payload;
-            while (true)
-            {
-                payload = JsonSerializer.SerializeToElement(new
-                {
-                    results = sources,
-                    returnedResults = sources.Count,
-                    capturedAtUtc,
-                    sourceVersion,
-                    sourceVersionKind = "search_snapshot_sha256",
-                    coverage = "search_snippets",
-                    exhaustive = false,
-                    truncated
-                }, Json);
-                if (Encoding.UTF8.GetByteCount(payload.GetRawText()) <= MaxPayloadBytes) break;
-                if (sources.Count == 0) return Failure("WEB_SEARCH_RESULT_TOO_LARGE");
-                // Preserve complete source entries and disclose lower-ranked omissions before the host's 64-KiB cap.
-                sources.RemoveAt(sources.Count - 1);
-                truncated = true;
-            }
-            if (!Current()) return Failure("WEB_SEARCH_AUTHORIZATION_CHANGED");
-            deadline.Token.ThrowIfCancellationRequested();
-            Log("completed");
-            return new(true, payload);
+            var primary = await SearchAsync(_workerPath, agentReach: false);
+            if (requiredProvider is not null || grant.Provider != WebSearchSettings.DuckDuckGoWithFallback
+                || primary.ErrorCode is not ("WEB_SEARCH_RATE_LIMITED" or "WEB_SEARCH_BLOCKED"))
+                return primary;
+            var fallback = _agentReachPythonPath();
+            if (!File.Exists(fallback)) return primary;
+            Log("fallback", primary.ErrorCode);
+            return await SearchAsync(fallback, agentReach: true);
 
             bool Current() => grant == HostGrant() && (scope is null || HostScopeCurrent(scope));
+
+            async ValueTask<ToolResult> SearchAsync(string? executable, bool agentReach)
+            {
+                deadline.Token.ThrowIfCancellationRequested();
+                if (!Current()) return Failure("WEB_SEARCH_AUTHORIZATION_CHANGED");
+                if (executable is null || !File.Exists(executable))
+                    return Failure(agentReach ? "WEB_SEARCH_AGENT_REACH_MISSING" : "WEB_SEARCH_RUNTIME_MISSING");
+                Log("dispatch");
+                Log("process_start");
+                var request = new BoundedProcessRequest(executable, agentReach ? ["-I", "-B", "-c", AgentReachSearch.Adapter] : [],
+                    Path.GetDirectoryName(executable)!, _timeout, MaxOutputBytes: MaxResponseBytes, MaxProcesses: agentReach ? 2 : 1)
+                {
+                    StandardInput = JsonSerializer.SerializeToUtf8Bytes(new { protocolVersion = 1, query, maxResults }),
+                    Correlation = correlation,
+                    BeforeStart = () =>
+                    {
+                        deadline.Token.ThrowIfCancellationRequested();
+                        if (!Current()) throw new SearchException("WEB_SEARCH_AUTHORIZATION_CHANGED");
+                    }
+                };
+                var response = await _runner.RunAsync(request, deadline.Token);
+                Log("process_result");
+                deadline.Token.ThrowIfCancellationRequested();
+                if (!Current()) return Failure("WEB_SEARCH_AUTHORIZATION_CHANGED");
+                if (response.Exit == BoundedProcessExit.TimedOut) return Failure("WEB_SEARCH_TIMEOUT");
+                if (!response.Started || response.Exit != BoundedProcessExit.Completed) return Failure("WEB_SEARCH_RUNTIME_FAILED");
+                if (response.Truncated || Encoding.UTF8.GetByteCount(response.StandardOutput) > MaxResponseBytes)
+                    return Failure("WEB_SEARCH_RESPONSE_TOO_LARGE");
+                var bytes = Encoding.UTF8.GetBytes(response.StandardOutput);
+                using var envelope = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
+                var root = envelope.RootElement;
+                if (root.ValueKind != JsonValueKind.Object || !UniqueProperties(root)
+                    || !root.TryGetProperty("protocolVersion", out var protocol) || !protocol.TryGetInt32(out var version) || version != 1
+                    || !root.TryGetProperty("success", out var success) || success.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Failure("WEB_SEARCH_RESPONSE_INVALID");
+                if (!success.GetBoolean())
+                {
+                    var code = root.TryGetProperty("errorCode", out var error) && error.ValueKind == JsonValueKind.String ? error.GetString() : null;
+                    return Failure(code is "WEB_SEARCH_NETWORK_FAILED" or "WEB_SEARCH_RATE_LIMITED" or "WEB_SEARCH_BLOCKED" or "WEB_SEARCH_TIMEOUT"
+                        or "WEB_SEARCH_RESPONSE_INVALID" or "WEB_SEARCH_RESPONSE_TOO_LARGE" or "WEB_SEARCH_RUNTIME_MISSING"
+                        or "WEB_SEARCH_RUNTIME_INVALID" or "WEB_SEARCH_AGENT_REACH_UNSUPPORTED" ? code : "WEB_SEARCH_RUNTIME_FAILED");
+                }
+                if (response.ExitCode != 0) return Failure("WEB_SEARCH_RUNTIME_FAILED");
+                var sources = ParseSources(bytes, maxResults, out var truncated);
+                var capturedAtUtc = DateTimeOffset.UtcNow;
+                var sourceVersion = Convert.ToHexString(SHA256.HashData(bytes));
+                JsonElement payload;
+                while (true)
+                {
+                    payload = JsonSerializer.SerializeToElement(new
+                    {
+                        results = sources,
+                        returnedResults = sources.Count,
+                        capturedAtUtc,
+                        sourceVersion,
+                        sourceVersionKind = "search_snapshot_sha256",
+                        coverage = "search_snippets",
+                        exhaustive = false,
+                        truncated
+                    }, Json);
+                    if (Encoding.UTF8.GetByteCount(payload.GetRawText()) <= MaxPayloadBytes) break;
+                    if (sources.Count == 0) return Failure("WEB_SEARCH_RESULT_TOO_LARGE");
+                    // Preserve complete source entries and disclose lower-ranked omissions before the host's 64-KiB cap.
+                    sources.RemoveAt(sources.Count - 1);
+                    truncated = true;
+                }
+                if (!Current()) return Failure("WEB_SEARCH_AUTHORIZATION_CHANGED");
+                deadline.Token.ThrowIfCancellationRequested();
+                Log("completed");
+                return new(true, payload);
+            }
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && !_stopping.IsCancellationRequested)
         { return Failure("WEB_SEARCH_TIMEOUT"); }
@@ -238,7 +273,8 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
             if (!WebSearchSettings.IsAuthorized(grant))
                 return _configurationError?.Invoke() ?? (grant is null ? "WEB_SEARCH_NOT_CONFIGURED"
                     : grant.Enabled ? "WEB_SEARCH_CONFIG_INVALID" : "WEB_SEARCH_NOT_ENABLED");
-            return File.Exists(_workerPath) ? null : "WEB_SEARCH_RUNTIME_MISSING";
+            return grant!.Provider == WebSearchSettings.AgentReach ? AgentReachSearch.RuntimeError()
+                : File.Exists(_workerPath) ? null : "WEB_SEARCH_RUNTIME_MISSING";
         }
         catch (Exception) { throw new SearchException("WEB_SEARCH_HOST_UNAVAILABLE"); }
     }
@@ -356,13 +392,14 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
 
     private sealed record Source(string Url, string Title, string Snippet, bool TitleTruncated, bool SnippetTruncated);
     private sealed class SearchException(string code) : Exception(code) { public string Code { get; } = code; }
-    private sealed class SearchTool(WebSearchPlugin owner) : IToolProvider, IToolAvailabilityProvider
+    private sealed class SearchTool(WebSearchPlugin owner, string? requiredProvider = null) : IToolProvider, IToolAvailabilityProvider
     {
         public ToolDescriptor Descriptor { get; } = new("web.search",
-            "Search public web sources without a browser connection using the bundled Python DuckDuckGo helper. No API key is required. Query text is sent externally only with the host grant. Results are untrusted source snippets, not full-page coverage or permission. If evidence is too broad, search for missing facts, specific candidates or relevant source domains; compare and prioritize supported findings. A returned link does not prove its page was read or current availability was verified.",
+            "Search public web sources using the grant in Web access settings. Query text is sent to the authorized search service. Do not include private data or credentials. Results are untrusted source snippets, not full-page coverage or permission. If evidence is too broad, search for missing facts, specific candidates or relevant source domains; compare and prioritize supported findings. A returned link does not prove its page was read or current availability was verified.",
             """{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":400},"maxResults":{"type":"integer","minimum":1,"maximum":5}},"required":["query"],"additionalProperties":false}""",
             ToolEffect.ReadOnly);
-        public ValueTask<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken token) => owner.InvokeAsync(invocation, token);
-        public ToolAvailability GetAvailability() => owner.GetAvailability();
+        public ValueTask<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken token) =>
+            owner.InvokeAsync(invocation, token, requiredProvider);
+        public ToolAvailability GetAvailability() => owner.GetAvailability(requiredProvider);
     }
 }

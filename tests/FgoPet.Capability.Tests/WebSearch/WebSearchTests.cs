@@ -9,6 +9,85 @@ namespace FgoPet.Capability.Tests.WebSearch;
 
 public sealed class WebSearchTests
 {
+    [Theory]
+    [InlineData("duckduckgo-with-exa-fallback", "WEB_SEARCH_RATE_LIMITED", true)]
+    [InlineData("duckduckgo-with-exa-fallback", "WEB_SEARCH_BLOCKED", true)]
+    [InlineData("duckduckgo-with-exa-fallback", "WEB_SEARCH_NETWORK_FAILED", false)]
+    [InlineData("duckduckgo", "WEB_SEARCH_RATE_LIMITED", false)]
+    public async Task Only_authorized_provider_rejection_can_trigger_fallback(string provider, string code, bool fallback)
+    {
+        using var runner = new Runner((request, _) => Task.FromResult(request.Arguments.IsEmpty
+            ? Response(JsonSerializer.Serialize(new { protocolVersion = 1, success = false, errorCode = code }))
+            : Response(Fixture)));
+        await using var plugin = new WebSearchPlugin(() => Grant with { Provider = provider }, _ => true,
+            runner, runner.WorkerPath, TimeSpan.FromSeconds(2), agentReachPythonPath: () => runner.WorkerPath);
+        await plugin.StartAsync(default);
+        var result = await Invoke(plugin, new { query = "public fixture" });
+        Assert.Equal(fallback, result.Success);
+        Assert.Equal(fallback ? 2 : 1, runner.Calls);
+        if (fallback)
+        {
+            Assert.DoesNotContain("public fixture", string.Join(" ", runner.Request!.Arguments));
+            using var input = JsonDocument.Parse(runner.Request.StandardInput);
+            Assert.Equal("public fixture", input.RootElement.GetProperty("query").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Revocation_between_provider_attempts_prevents_the_fallback_launch()
+    {
+        var grant = Grant with { Provider = WebSearchSettings.DuckDuckGoWithFallback };
+        using var runner = new Runner((_, _) => Task.FromResult(Response(
+            """{"protocolVersion":1,"success":false,"errorCode":"WEB_SEARCH_RATE_LIMITED"}""")));
+        await using var plugin = new WebSearchPlugin(() => grant, _ => true,
+            runner, runner.WorkerPath, TimeSpan.FromSeconds(2),
+            diagnostics: diagnostic =>
+            {
+                if (diagnostic.Stage == "fallback") grant = grant with { Enabled = false };
+            },
+            agentReachPythonPath: () => runner.WorkerPath);
+        await plugin.StartAsync(default);
+        Assert.Equal("WEB_SEARCH_AUTHORIZATION_CHANGED", (await Invoke(plugin, new { query = "fixture" })).ErrorCode);
+        Assert.Equal(1, runner.Calls);
+    }
+
+    [Fact]
+    public async Task Queued_search_never_dispatches_after_the_selected_provider_changes()
+    {
+        var grant = Grant;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var runner = new Runner(async (_, token) =>
+        {
+            started.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return Response(Fixture);
+        });
+        await using var plugin = Create(runner, () => grant);
+        await plugin.StartAsync(default);
+        var inFlight = Invoke(plugin, new { query = "first" });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var queued = Invoke(plugin, new { query = "second" });
+        grant = Grant with { AuthorizationVersion = 2, Provider = "agent-reach-exa" };
+        release.SetResult();
+        Assert.Equal("WEB_SEARCH_AUTHORIZATION_CHANGED", (await inFlight).ErrorCode);
+        Assert.Equal("WEB_SEARCH_AUTHORIZATION_CHANGED", (await queued).ErrorCode);
+        Assert.Equal(1, runner.Calls);
+    }
+
+    [Fact]
+    public async Task Agent_Reach_consent_does_not_extend_existing_research_or_sticker_permissions()
+    {
+        using var runner = new Runner();
+        await using var plugin = Create(runner, () => Grant with { Provider = "agent-reach-exa" });
+        await plugin.StartAsync(default);
+        var research = await plugin.DuckDuckGoOnly.InvokeAsync(new(Scope,
+            JsonSerializer.SerializeToElement(new { query = "public fixture" })), default);
+        Assert.Equal("WEB_SEARCH_PROVIDER_CHANGED", research.ErrorCode);
+        Assert.Null(plugin.CaptureAuthorization(Scope));
+        Assert.Equal(0, runner.Calls);
+    }
+
     [Fact]
     public async Task Captured_web_authorization_revokes_on_grant_scope_or_lifecycle_change_without_network_io()
     {

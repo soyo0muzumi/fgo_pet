@@ -10,6 +10,14 @@ public sealed record ChatWebContextChip(string Id, string Label);
 
 public sealed record ChatWebSource(string Id, string Title, string Detail);
 
+public sealed record ChatWebToolCallSnapshot(
+    string Id,
+    string Name,
+    string Status,
+    string? Target = null,
+    string? DurationText = null,
+    string? ErrorMessage = null);
+
 public sealed record ChatWebTurnSnapshot(
     string Id,
     string Role,
@@ -31,6 +39,8 @@ public sealed record ChatWebTurnSnapshot(
     public string? StickerId { get; init; }
     public string? StickerPosition { get; init; }
     public string? StickerLabel { get; init; }
+    public IReadOnlyList<ChatWebToolCallSnapshot>? ToolCalls { get; init; }
+    public bool IsStopped { get; init; }
 }
 
 public sealed record ChatWebCapabilityNotice(string Text, string Kind);
@@ -72,6 +82,7 @@ public sealed record ChatWebConversationSnapshot(
     public ChatWebApproval? PendingApproval { get; init; }
     public bool HasPendingRun { get; init; }
     public bool HasStagedMemoryCandidate { get; init; }
+    public IReadOnlyList<ChatWebToolCallSnapshot>? ActiveToolCalls { get; init; }
 }
 
 public sealed record ChatWebHistoryItem(

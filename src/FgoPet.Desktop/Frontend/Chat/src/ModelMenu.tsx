@@ -6,6 +6,7 @@ export type ModelMenuProps = {
   id: string;
   models: readonly Choice[];
   canManage: boolean;
+  loading?: boolean;
   status?: string;
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   onSelect: (id: string) => Promise<boolean>;
@@ -100,7 +101,7 @@ export function ModelMenu(props: ModelMenuProps) {
     }
   }
 
-  return <section ref={menu} id={props.id} className="model-menu" aria-label="模型选择" aria-busy={!!pendingId} tabIndex={-1}>
+  return <section ref={menu} id={props.id} className="model-menu" aria-label="模型选择" aria-busy={!!pendingId || !!props.loading} tabIndex={-1}>
     <header className="model-menu-heading">
       <strong>模型</strong><span>用于后续消息</span>
       <button type="button" aria-label="关闭模型菜单" onClick={() => props.onClose(true)}><X size={13} /></button>
@@ -121,7 +122,12 @@ export function ModelMenu(props: ModelMenuProps) {
         <Settings2 size={13} /><span>管理模型与连接</span><ArrowUpRight size={13} />
       </button>
     </div>
-    {props.status && <p className="model-menu-status">{props.status}</p>}
+    {(props.loading || props.status) && (
+      <p className={`model-menu-status ${props.loading ? "is-loading" : ""}`}>
+        {props.loading && <LoaderCircle size={12} className="model-menu-spinner" aria-hidden="true" />}
+        <span>{props.status || "正在刷新模型列表…"}</span>
+      </p>
+    )}
     {error && <p className="model-menu-error" role="alert">{error}</p>}
   </section>;
 }

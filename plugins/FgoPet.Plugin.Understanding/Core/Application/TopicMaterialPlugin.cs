@@ -19,6 +19,8 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
     private readonly IAgentQueryResolver _resolver;
     private readonly TimeProvider _clock;
     private readonly IShortTermTopicSource? _topicSource;
+    private readonly PreparedMaterialLibrary? _prepared;
+    private readonly Func<ToolScope, bool>? _preparedScope;
     private readonly object _gate = new();
     private readonly Dictionary<ToolScope, Offer> _offers = [];
     private CancellationToken _stopping;
@@ -32,7 +34,8 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
 
     public TopicMaterialPlugin(ITopicMaterialEvidence evidence, Action<ConversationScope, string, DateTimeOffset> markOffered,
         IUnderstandingReader reader, Func<ToolScope, bool> activeScope, IAgentQueryResolver resolver,
-        TimeProvider? clock = null, IShortTermTopicSource? topicSource = null)
+        TimeProvider? clock = null, IShortTermTopicSource? topicSource = null,
+        PreparedMaterialLibrary? prepared = null, Func<ToolScope, bool>? preparedScope = null)
     {
         _evidence = evidence ?? throw new ArgumentNullException(nameof(evidence));
         _markOffered = markOffered ?? throw new ArgumentNullException(nameof(markOffered));
@@ -41,6 +44,8 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _clock = clock ?? TimeProvider.System;
         _topicSource = topicSource;
+        _prepared = prepared;
+        _preparedScope = preparedScope;
     }
 
     public PluginManifest Manifest { get; } = new("firstparty.topic-material", "1.0.0", 1, []);
@@ -60,8 +65,8 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
 
     public IReadOnlyList<ConversationPromptBlock> BuildPrompt(ToolScope scope, string userMessage, bool toolsAvailable)
     {
-        var material = Select(scope, userMessage);
-        return material is null ? [] : [new("topic-material", Format(material), Whole: true)];
+        var content = SelectContent(scope, userMessage);
+        return content is null ? [] : [new("topic-material", content, Whole: true)];
     }
 
     public async ValueTask<IReadOnlyList<AgentContextBlock>> BuildAsync(AgentContextRequest request, CancellationToken token)
@@ -69,13 +74,13 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
         token.ThrowIfCancellationRequested();
         ForgetOffer(request.Scope);
         // Denied admission must precede even resolving the protected current-user reference.
-        if (ReadTopics(request.Scope).Length == 0) return [];
+        if (!PreparedAllowed(request.Scope) && ReadTopics(request.Scope).Length == 0) return [];
         var user = await _resolver.ResolveAsync(request.Scope, request.Query, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (user is null) return [];
-        var material = Select(request.Scope, user);
+        var content = SelectContent(request.Scope, user);
         token.ThrowIfCancellationRequested();
-        return material is null ? [] : [new("material", AgentContextKind.Data, Format(material), 30, Whole: true)];
+        return content is null ? [] : [new("material", AgentContextKind.Data, content, 30, Whole: true)];
     }
 
     public void Observe(ConversationCompletedTurn turn)
@@ -105,6 +110,20 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
 
     private bool Allowed(ToolScope scope) => Volatile.Read(ref _started) != 0 && Volatile.Read(ref _stopped) == 0
         && !_stopping.IsCancellationRequested && _activeScope(scope);
+
+    private bool PreparedAllowed(ToolScope scope) => _prepared is not null && Allowed(scope)
+        && _preparedScope?.Invoke(scope) == true && _prepared.IsEnabled();
+
+    private string? SelectContent(ToolScope scope, string userMessage)
+    {
+        if (PreparedAllowed(scope) && _prepared!.Match(userMessage) is { } prepared && PreparedAllowed(scope))
+        {
+            ForgetOffer(scope);
+            return PreparedMaterialLibrary.Format(prepared);
+        }
+        var material = Select(scope, userMessage);
+        return material is null ? null : Format(material);
+    }
 
     private ActiveTopic[] ReadTopics(ToolScope scope)
     {

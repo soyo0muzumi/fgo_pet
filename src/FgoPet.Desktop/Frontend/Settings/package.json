@@ -1,0 +1,30 @@
+{
+  "name": "fgo-pet-settings",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Astryx settings frontend for the FGO Pet WebView2 host.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build --configLoader runner",
+    "build:native": "tsc --noEmit && vite build --config vite.native.config.ts --configLoader runner && node scripts/sync-native.mjs"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.14",
+    "@astryxdesign/theme-neutral": "0.7.14",
+    "@heroicons/react": "2.2.0",
+    "@stylexjs/stylex": "0.19.2",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "0.7.14",
+    "@types/react": "19.2.0",
+    "@types/react-dom": "19.2.0",
+    "typescript": "5.9.3",
+    "vite": "6.4.5"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

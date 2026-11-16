@@ -28,6 +28,7 @@ public sealed class WebAccessSettingsWebPageTests
     [Theory]
     [InlineData("webAccess.search.setEnabled", "{\"enabled\":\"true\"}")]
     [InlineData("webAccess.search.setEnabled", "{\"enabled\":true,\"enabled\":false}")]
+    [InlineData("webAccess.search.setEnabled", "{\"enabled\":true,\"provider\":\"agent-reach-exa\"}")]
     [InlineData("webAccess.get", "{\"enabled\":true}")]
     [InlineData("webAccess.browser.save", "{\"nodePath\":\"x\",\"serverPath\":\"y\",\"VisualEnabled\":true}")]
     [InlineData("webAccess.browser.useBundled", "{\"pageId\":\"WebAccess\"}")]
@@ -78,6 +79,26 @@ public sealed class WebAccessSettingsWebPageTests
     }
 
     [Fact]
+    public async Task Legacy_search_consent_stays_single_provider_until_reenabled()
+    {
+        using var fixture = new Fixture();
+        Directory.CreateDirectory(fixture.Root);
+        var path = fixture.SearchPath;
+        var legacy = new WebSearchSettings(true, Guid.NewGuid().ToString("N"), 1);
+        File.WriteAllText(path, JsonSerializer.Serialize(legacy));
+        var opened = await fixture.Send("webAccess.get", "{}");
+        Assert.Equal("duckduckgo", Assert.IsType<WebAccessSnapshot>(opened.Payload).Search.Provider);
+        Assert.Equal(legacy, WebSearchSettings.Load(path));
+        await fixture.Send("webAccess.search.setEnabled", """{"enabled":false}""");
+        Assert.Null(WebSearchSettings.Load(path));
+        var enabled = await fixture.Send("webAccess.search.setEnabled", """{"enabled":true}""");
+        var state = Assert.IsType<WebAccessSnapshot>(enabled.Payload).Search;
+        Assert.True(state.Enabled);
+        Assert.Equal("duckduckgo-with-exa-fallback", state.Provider);
+        Assert.Equal(0, fixture.Checks);
+    }
+
+    [Fact]
     public async Task Late_connection_result_cannot_report_success_after_revocation()
     {
         using var fixture = new Fixture();
@@ -117,6 +138,7 @@ public sealed class WebAccessSettingsWebPageTests
     private sealed class Fixture : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "fgo-web-settings-" + Guid.NewGuid().ToString("N"));
+        public string SearchPath => Path.Combine(Root, "web-search.json");
         public ChromeBrowserSettingsStore Browser { get; }
         public WebAccessSettingsWebPage Page { get; }
         public int Checks { get; private set; }
@@ -124,7 +146,7 @@ public sealed class WebAccessSettingsWebPageTests
         public Fixture()
         {
             Browser = new(Path.Combine(Root, "chrome-browser.json"));
-            var search = new WebSearchSettingsStore(Path.Combine(Root, "web-search.json"), Path.Combine(Root, "worker.exe"));
+            var search = new WebSearchSettingsStore(SearchPath, Path.Combine(Root, "worker.exe"));
             Page = new(search, Browser, Check, token => BrowserCheck?.Invoke(token) ?? Check(token), Check, Path.Combine(Root, "app"));
         }
         private ValueTask<ToolAvailability> Check(CancellationToken token)

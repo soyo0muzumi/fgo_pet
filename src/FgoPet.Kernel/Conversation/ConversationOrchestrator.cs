@@ -306,6 +306,36 @@ public sealed partial class ConversationOrchestrator
             }
             var (responseText, aggregatedCall, sawToolCalls, toolsOffered) = streamed;
             ConversationContributionResult? contribution = null;
+            var ordinaryToolCalls = new List<ConversationToolCallSummary>();
+            async Task<ToolResult> InvokeTrackedReadAsync(string callId, string toolName, System.Text.Json.JsonElement arguments, int? existingIndex = null)
+            {
+                var startIndex = existingIndex ?? ordinaryToolCalls.Count;
+                var pending = ConversationToolCallSanitizer.FromOrdinaryCall(
+                    callId, toolName, arguments, ConversationToolCallStatus.Running);
+                if (existingIndex is null) ordinaryToolCalls.Add(pending);
+                else ordinaryToolCalls[startIndex] = pending;
+                Publish(new(ConversationUpdateType.ToolCalls, conversationId, ServantId: servantId)
+                {
+                    ToolCalls = ordinaryToolCalls.ToArray(),
+                });
+                var startedAt = _time.GetTimestamp();
+                var invoked = await lease.Commit(() => _capabilities!.InvokeAsync(toolName,
+                    new(capabilityScope, arguments), requestCancellation.Token));
+                lease.CheckCurrent();
+                var duration = ConversationToolCallSanitizer.FormatDuration(_time.GetElapsedTime(startedAt));
+                ordinaryToolCalls[startIndex] = ConversationToolCallSanitizer.FromOrdinaryCall(
+                    callId,
+                    toolName,
+                    arguments,
+                    invoked.Success ? ConversationToolCallStatus.Completed : ConversationToolCallStatus.Error,
+                    invoked.Success ? duration : null,
+                    invoked.ErrorCode);
+                Publish(new(ConversationUpdateType.ToolCalls, conversationId, ServantId: servantId)
+                {
+                    ToolCalls = ordinaryToolCalls.ToArray(),
+                });
+                return invoked;
+            }
             while (true)
             {
                 if (aggregatedCall is { } call)
@@ -317,14 +347,26 @@ public sealed partial class ConversationOrchestrator
                             contribution = new(CapabilityOutcome.InvalidToolCall, Detail: "模型同时调用了多个工具调用。");
                         else
                         {
+                            var batchStart = ordinaryToolCalls.Count;
+                            var parsedArgs = new System.Text.Json.JsonElement[readBatch.Length];
+                            for (var index = 0; index < readBatch.Length; index++)
+                            {
+                                if (!readBatch[index].TryGetArguments(out parsedArgs[index]))
+                                    throw new InvalidOperationException("MODEL_INVALID_READ_CALL");
+                                ordinaryToolCalls.Add(ConversationToolCallSanitizer.FromOrdinaryCall(
+                                    readBatch[index].CallId, readBatch[index].Name, parsedArgs[index],
+                                    ConversationToolCallStatus.Pending));
+                            }
+                            Publish(new(ConversationUpdateType.ToolCalls, conversationId, ServantId: servantId)
+                            {
+                                ToolCalls = ordinaryToolCalls.ToArray(),
+                            });
                             var results = new List<ToolResult>(readBatch.Length);
                             // Validate the complete batch first; sequential reads keep the existing execution concurrency.
-                            foreach (var read in readBatch)
+                            for (var index = 0; index < readBatch.Length; index++)
                             {
-                                if (!read.TryGetArguments(out var readArguments)) throw new InvalidOperationException("MODEL_INVALID_READ_CALL");
-                                results.Add(await lease.Commit(() => _capabilities.InvokeAsync(read.Name,
-                                    new(capabilityScope, readArguments), requestCancellation.Token)));
-                                lease.CheckCurrent();
+                                var read = readBatch[index];
+                                results.Add(await InvokeTrackedReadAsync(read.CallId, read.Name, parsedArgs[index], batchStart + index));
                             }
                             (responseText, aggregatedCall, sawToolCalls, toolsOffered) = await session.ContinueReadsAsync(
                                 prompt, readBatch, responseText.ToString(), results, requestCancellation.Token);
@@ -339,8 +381,10 @@ public sealed partial class ConversationOrchestrator
                         var descriptor = _capabilities.Tools.FirstOrDefault(tool => tool.Name == call.Name);
                         if (descriptor?.Effect == ToolEffect.ReadOnly)
                             session.ValidateOrdinaryReadCall(call, responseText.ToString());
-                        var result = await lease.Commit(() => _capabilities.InvokeAsync(call.Name,
-                            new(capabilityScope, arguments), requestCancellation.Token));
+                        var result = descriptor?.Effect == ToolEffect.ReadOnly
+                            ? await InvokeTrackedReadAsync(call.CallId, call.Name, arguments)
+                            : await lease.Commit(() => _capabilities.InvokeAsync(call.Name,
+                                new(capabilityScope, arguments), requestCancellation.Token));
                         lease.CheckCurrent();
                         if (descriptor?.Effect == ToolEffect.ReadOnly && result.Conversation is null)
                         {
@@ -418,7 +462,10 @@ public sealed partial class ConversationOrchestrator
                 CapabilityDetail: contribution?.Detail,
                 Expression: requestCancellation.IsCancellationRequested ? null : output.Expression,
                 DraftId: contribution?.DraftId,
-                DraftVersion: contribution?.DraftVersion, WorkspaceId: contribution?.WorkspaceId, Sticker: assistant.Sticker));
+                DraftVersion: contribution?.DraftVersion, WorkspaceId: contribution?.WorkspaceId, Sticker: assistant.Sticker)
+            {
+                ToolCalls = ordinaryToolCalls.Count > 0 ? ordinaryToolCalls.ToArray() : null,
+            });
             Publish(new ConversationUpdate(
                 ConversationUpdateType.RequestStage,
                 conversationId,

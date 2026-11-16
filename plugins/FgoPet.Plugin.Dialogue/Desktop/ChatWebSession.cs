@@ -417,6 +417,8 @@ internal sealed class ChatWebSession : IChatWebSession
             StickerId = !turn.IsStreaming && turn.IsAssistant ? stickerAssets.FirstOrDefault(a => a.Id == turn.Sticker?.AssetId)?.Id : null,
             StickerPosition = turn.Sticker?.Position,
             StickerLabel = stickerAssets.FirstOrDefault(a => a.Id == turn.Sticker?.AssetId)?.Label,
+            ToolCalls = turn.ToolCalls.Count > 0 ? SanitizeToolCalls(turn.ToolCalls) : null,
+            IsStopped = turn.IsStopped,
         }).ToArray();
         var chips = _conversation.SessionContext.Chips
             .Select(chip => new ChatWebContextChip(Safe(chip.Id, 256), Safe(chip.Label, 320))).ToArray();
@@ -447,6 +449,7 @@ internal sealed class ChatWebSession : IChatWebSession
         {
             HasPendingRun = _conversation.HasPendingRun,
             HasStagedMemoryCandidate = _conversation.HasStagedMemoryCandidate,
+            ActiveToolCalls = _conversation.ActiveToolCalls.Count > 0 ? SanitizeToolCalls(_conversation.ActiveToolCalls) : null,
             PendingApproval = _conversation.ReadApproval(),
             PendingInput = _conversation.PendingInput is { } input ? new ChatWebUserInput(
                 input.Binding.Identity.RunId, input.Binding.RequestId, input.Binding.WaitingRevision, input.Binding.ExpiresAt,
@@ -495,6 +498,21 @@ internal sealed class ChatWebSession : IChatWebSession
             raw.WindowContext is { Status: "complete" or "partial", CharacterCount: > 0 and <= 6000 } selected
                 ? selected with { SourceTitle = Safe(selected.SourceTitle, 160), Application = Safe(selected.Application, 80) } : null);
     }
+
+    private static IReadOnlyList<ChatWebToolCallSnapshot> SanitizeToolCalls(IReadOnlyList<ConversationToolCallSummary> calls) =>
+        calls.Select(call => new ChatWebToolCallSnapshot(
+            Safe(call.CallId, 128),
+            Safe(call.Name, 96),
+            call.Status switch
+            {
+                ConversationToolCallStatus.Pending => "pending",
+                ConversationToolCallStatus.Running => "running",
+                ConversationToolCallStatus.Completed => "complete",
+                _ => "error",
+            },
+            call.Target is null ? null : Safe(call.Target, 120),
+            call.DurationText is null ? null : Safe(call.DurationText, 32),
+            call.ErrorMessage is null ? null : Safe(call.ErrorMessage, 120))).ToArray();
 
     private static IReadOnlyList<ChatWebChoice> SanitizeChoices(IReadOnlyList<ChatWebChoice>? choices,
         string selectedId, bool canSelect)

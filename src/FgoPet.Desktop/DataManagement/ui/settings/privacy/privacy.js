@@ -1,80 +1,115 @@
-const english = {
-  "data.export": "Export user data",
-  "data.exportHint": "Export conversations, summaries, candidates, confirmed memories and safe content metadata. API keys, full prompts, original story text and character-package assets are excluded.",
-  "data.exportTo": "Export to file…",
-  "data.backup": "Private backup & restore",
-  "data.backupHint": "A .fgopetbackup contains restorable application data, non-sensitive settings and character-package references. API keys, Agent credentials, original package assets and prompts are excluded.",
-  "data.createBackup": "Create private backup…",
-  "data.restoreBackup": "Restore private backup…",
-  "data.restoreGroup": "Confirm backup restore",
-  "data.restorePrompt": "After validating the backup, the app will close. Reopen it to finish restoring. Restore replaces current application data. API keys and Agent credentials are not restored. Agent tasks in progress need review and are not dispatched again automatically.",
-  "data.confirmRestore": "Confirm restore",
-  "data.cancel": "Cancel",
-  "data.deleteAll": "Delete all user data",
-  "data.deleteHint": "Delete all conversations, memories, address preferences and model-connection metadata. This cannot be undone. Focus and bond history are unaffected.",
-  "data.deleteGroup": "Confirm deletion of all user data",
-  "data.deletePrompt": "Delete all conversations, memories, address preferences and model connections? This cannot be undone.",
-  "data.confirmDelete": "Confirm deletion",
-  "data.unavailable": "This page is temporarily unavailable.",
-  "data.failed": "The action did not complete. Current state was reloaded; you can retry."
+const zhCN = {
+  "data.export": "导出用户数据",
+  "data.exportHint": "导出对话记录、摘要、记忆候选、已确认记忆及脱敏内容元数据。不会包含 API Key、完整提示词、原始剧情文本和角色包资产。",
+  "data.exportTo": "选择文件导出…",
+  "data.backup": "私有备份与恢复",
+  "data.backupHint": "生成包含可恢复应用数据、非敏感设置与角色包引用的 .fgopetbackup 私有包；不会包含 API Key、Agent 凭据、原始角色包资产和提示词。",
+  "data.createBackup": "创建私有备份…",
+  "data.restoreBackup": "从私有备份恢复…",
+  "data.restoreGroup": "确认恢复私有备份",
+  "data.restorePrompt": "校验备份包后应用将自动关闭，重新打开即可完成恢复。恢复会覆盖当前应用数据；API Key 与 Agent 凭据不会被恢复，进行中的 Agent 任务需人工复核且不会自动重派。",
+  "data.confirmRestore": "确认恢复并退出",
+  "data.cancel": "取消",
+  "data.dangerSummary": "危险操作：清理全部用户数据",
+  "data.deleteAll": "删除所有用户数据",
+  "data.deleteHint": "永久删除全部对话、记忆、称呼偏好与模型连接元数据，操作不可撤销。专注与羁绊历史不受影响。",
+  "data.deleteGroup": "确认删除所有用户数据",
+  "data.deletePrompt": "确定要删除所有对话、记忆、称呼偏好和模型连接吗？此操作无法撤销。",
+  "data.confirmDelete": "确认彻底删除",
+  "data.unavailable": "此页面暂时不可用。",
+  "data.failed": "操作未能完成，已重新读取当前状态；请重试。",
+  "data.retry": "重试",
 };
-const t = key => english[key] || key;
+const t = key => zhCN[key] || key;
 
-// 统一 Web 设置：数据与隐私页。
+// 统一 Web 设置：本地数据与备份页（Privacy）。
 // 命令（经 context.request 调用，pageId 由 root 自动注入）：
 //   privacy.get / privacy.export / privacy.createBackup / privacy.restoreBackup / privacy.deleteAll
 // 本页是最高危路径：删除与恢复都必须在页面内联二段式确认；文件位置一律由宿主原生 picker 决定，
 // 页面不出现、也不传递任何本机路径。
 const OWNER = "privacy";
 
+const ICON_EXPORT = `<svg class="pp-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.25v8.5m0 0-3.25-3.25M10 11.75l3.25-3.25M4.25 13.75v1.5a1.5 1.5 0 0 0 1.5 1.5h8.5a1.5 1.5 0 0 0 1.5-1.5v-1.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_BACKUP = `<svg class="pp-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.75 15.75 5v4.6c0 3.55-2.42 6.53-5.75 7.65-3.33-1.12-5.75-4.1-5.75-7.65V5L10 2.75Z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><path d="M7.6 10.1 9.3 11.8l3.25-3.4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_TRASH = `<svg class="pp-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.25 5.75h11.5M8 3.5h4M6.25 5.75l.65 9.6a1.5 1.5 0 0 0 1.5 1.4h3.2a1.5 1.5 0 0 0 1.5-1.4l.65-9.6" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_WARN = `<svg class="pp-inline-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.4 13.85 12.6a.9.9 0 0 1-.78 1.35H2.93a.9.9 0 0 1-.78-1.35L8 2.4Z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><path d="M8 6.2v3.1m0 2.15h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const ICON_CHEVRON = `<svg class="pp-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
 const MARKUP = `
   <section class="pp-page settings-page-body" data-state="loading" aria-busy="true">
-    <p class="pp-error settings-status is-error" data-error role="alert" aria-live="assertive" hidden></p>
+    <div class="pp-error-banner" data-error-banner hidden>
+      <p class="pp-error" data-error role="alert" aria-live="assertive" hidden></p>
+      <button type="button" class="pp-button pp-retry" data-retry>${t("data.retry")}</button>
+    </div>
 
-    <section class="pp-card settings-section" aria-label="${t("data.export")}">
-      <h2 class="settings-section-heading">${t("data.export")}</h2>
-      <p class="pp-note settings-help">${t("data.exportHint")}</p>
-      <div class="pp-actions settings-actions">
-        <button type="button" class="pp-button pp-primary settings-secondary settings-primary" data-export>${t("data.exportTo")}</button>
+    <section class="pp-card" aria-label="${t("data.export")}">
+      <div class="pp-card-head">
+        <span class="pp-icon-bed pp-bed-sky" aria-hidden="true">${ICON_EXPORT}</span>
+        <div class="pp-card-copy">
+          <h2 class="pp-card-title">${t("data.export")}</h2>
+          <p class="pp-note">${t("data.exportHint")}</p>
+        </div>
       </div>
-      <p class="pp-status settings-status" data-export-status role="status" aria-live="polite"></p>
+      <div class="pp-actions">
+        <button type="button" class="pp-button pp-primary" data-export>${t("data.exportTo")}</button>
+      </div>
+      <p class="pp-status" data-export-status role="status" aria-live="polite"></p>
     </section>
 
-    <section class="pp-card settings-section" aria-label="${t("data.backup")}">
-      <h2 class="settings-section-heading">${t("data.backup")}</h2>
-      <p class="pp-note settings-help">${t("data.backupHint")}</p>
-      <div class="pp-actions settings-actions">
-        <button type="button" class="pp-button pp-primary settings-secondary settings-primary" data-create-backup>${t("data.createBackup")}</button>
-        <button type="button" class="pp-button pp-danger settings-secondary settings-danger" data-restore-backup>${t("data.restoreBackup")}</button>
+    <section class="pp-card" aria-label="${t("data.backup")}">
+      <div class="pp-card-head">
+        <span class="pp-icon-bed pp-bed-sakura" aria-hidden="true">${ICON_BACKUP}</span>
+        <div class="pp-card-copy">
+          <h2 class="pp-card-title">${t("data.backup")}</h2>
+          <p class="pp-note">${t("data.backupHint")}</p>
+        </div>
       </div>
-      <p class="pp-status settings-status" data-backup-status role="status" aria-live="polite"></p>
+      <div class="pp-actions">
+        <button type="button" class="pp-button pp-primary" data-create-backup>${t("data.createBackup")}</button>
+        <button type="button" class="pp-button pp-soft-danger" data-restore-backup>${t("data.restoreBackup")}</button>
+      </div>
+      <p class="pp-status" data-backup-status role="status" aria-live="polite"></p>
 
-      <div class="pp-confirm" data-restore-confirm hidden role="group" aria-label="${t("data.restoreGroup")}">
+      <div class="pp-confirm pp-confirm-warn" data-restore-confirm hidden role="group" aria-label="${t("data.restoreGroup")}">
+        <div class="pp-confirm-head">${ICON_WARN}<span>${t("data.restoreGroup")}</span></div>
         <p>${t("data.restorePrompt")}</p>
-        <div class="pp-actions settings-actions">
-          <button type="button" class="pp-button pp-danger settings-secondary settings-danger" data-restore-confirm-btn>${t("data.confirmRestore")}</button>
-          <button type="button" class="pp-button settings-secondary" data-restore-cancel>${t("data.cancel")}</button>
+        <div class="pp-actions">
+          <button type="button" class="pp-button pp-danger-solid" data-restore-confirm-btn>${t("data.confirmRestore")}</button>
+          <button type="button" class="pp-button pp-ghost" data-restore-cancel>${t("data.cancel")}</button>
         </div>
       </div>
     </section>
 
-    <details class="settings-advanced pp-maintenance"><summary>${t("data.deleteAll")}</summary>
-    <section class="pp-card settings-section" aria-label="${t("data.deleteAll")}">
-      <h2 class="pp-danger-title settings-section-heading">${t("data.deleteAll")}</h2>
-      <p class="pp-note settings-help">${t("data.deleteHint")}</p>
-      <div class="pp-actions settings-actions">
-        <button type="button" class="pp-button pp-danger settings-secondary settings-danger" data-delete-all>${t("data.deleteAll")}</button>
-      </div>
-      <p class="pp-status settings-status" data-delete-status role="status" aria-live="polite"></p>
-
-      <div class="pp-confirm" data-delete-confirm hidden role="group" aria-label="${t("data.deleteGroup")}">
-        <p>${t("data.deletePrompt")}</p>
-        <div class="pp-actions settings-actions">
-          <button type="button" class="pp-button pp-danger settings-secondary settings-danger" data-delete-confirm-btn>${t("data.confirmDelete")}</button>
-          <button type="button" class="pp-button settings-secondary" data-delete-cancel>${t("data.cancel")}</button>
+    <details class="pp-maintenance">
+      <summary class="pp-maintenance-summary">
+        <span class="pp-summary-main">
+          <span class="pp-summary-dot" aria-hidden="true"></span>
+          <span>${t("data.dangerSummary")}</span>
+        </span>
+        ${ICON_CHEVRON}
+      </summary>
+      <section class="pp-card pp-card-danger" aria-label="${t("data.deleteAll")}">
+        <div class="pp-card-head">
+          <span class="pp-icon-bed pp-bed-danger" aria-hidden="true">${ICON_TRASH}</span>
+          <div class="pp-card-copy">
+            <h2 class="pp-danger-title">${t("data.deleteAll")}</h2>
+            <p class="pp-note">${t("data.deleteHint")}</p>
+          </div>
         </div>
-      </div>
-    </section>
+        <div class="pp-actions">
+          <button type="button" class="pp-button pp-danger" data-delete-all>${ICON_TRASH}<span>${t("data.deleteAll")}</span></button>
+        </div>
+        <p class="pp-status" data-delete-status role="status" aria-live="polite"></p>
+
+        <div class="pp-confirm pp-confirm-danger" data-delete-confirm hidden role="group" aria-label="${t("data.deleteGroup")}">
+          <div class="pp-confirm-head">${ICON_WARN}<span>${t("data.deleteGroup")}</span></div>
+          <p>${t("data.deletePrompt")}</p>
+          <div class="pp-actions">
+            <button type="button" class="pp-button pp-danger-solid" data-delete-confirm-btn>${t("data.confirmDelete")}</button>
+            <button type="button" class="pp-button pp-ghost" data-delete-cancel>${t("data.cancel")}</button>
+          </div>
+        </div>
+      </section>
     </details>
   </section>
 `;
@@ -111,13 +146,16 @@ export async function mount(container, context) {
   link.dataset.settingsOwner = OWNER;
   document.head.append(link);
 
+  const errorBanner = page.querySelector("[data-error-banner]");
   const errorEl = page.querySelector("[data-error]");
+  const retryButton = page.querySelector("[data-retry]");
   const exportStatus = page.querySelector("[data-export-status]");
   const backupStatus = page.querySelector("[data-backup-status]");
   const deleteStatus = page.querySelector("[data-delete-status]");
   const exportButton = page.querySelector("[data-export]");
   const createBackupButton = page.querySelector("[data-create-backup]");
   const restoreButton = page.querySelector("[data-restore-backup]");
+  const deleteAllButton = page.querySelector("[data-delete-all]");
   const restoreConfirm = page.querySelector("[data-restore-confirm]");
   const deleteConfirm = page.querySelector("[data-delete-confirm]");
 
@@ -125,12 +163,19 @@ export async function mount(container, context) {
   let disposed = false;
   let unsubscribeTheme = null;
 
-  // 禁用态的唯一出口：busy 优先，其次服务可用性。所有按钮都由这里裁决，
-  // 避免「busy 结束无条件解禁」覆盖可用性判断。
+  // 禁用态的唯一出口：busy 优先，其次服务可用性。未成功读到快照时仅允许重试。
   function syncDisabled() {
     const busy = page.getAttribute("aria-busy") === "true";
     for (const control of page.querySelectorAll("button")) control.disabled = busy;
-    if (busy || snapshot === null) return;
+    if (busy) return;
+    if (snapshot === null) {
+      exportButton.disabled = true;
+      createBackupButton.disabled = true;
+      restoreButton.disabled = true;
+      deleteAllButton.disabled = true;
+      retryButton.disabled = false;
+      return;
+    }
     exportButton.disabled = !snapshot.canExport;
     createBackupButton.disabled = !snapshot.canCreateBackup;
     restoreButton.disabled = !snapshot.canRestoreBackup;
@@ -145,6 +190,7 @@ export async function mount(container, context) {
     errorEl.textContent = typeof errorText === "string" && errorText.length > 0
       ? errorText : t("data.unavailable");
     errorEl.hidden = false;
+    errorBanner.hidden = false;
     page.dataset.state = "error";
     setBusy(false);
   }
@@ -174,7 +220,9 @@ export async function mount(container, context) {
       const next = normalizeSnapshot(await context.request(type, {}));
       if (disposed || next === null) return null;
       snapshot = next;
+      errorEl.textContent = "";
       errorEl.hidden = true;
+      errorBanner.hidden = true;
       page.dataset.state = "ready";
       render();
       return snapshot;
@@ -188,6 +236,7 @@ export async function mount(container, context) {
     }
   }
 
+  retryButton.addEventListener("click", () => { void send("privacy.get", t("data.unavailable")); });
   exportButton.addEventListener("click", () => { void send("privacy.export"); });
   createBackupButton.addEventListener("click", () => { void send("privacy.createBackup"); });
 
@@ -202,7 +251,7 @@ export async function mount(container, context) {
     void send("privacy.restoreBackup");
   });
 
-  page.querySelector("[data-delete-all]").addEventListener("click", () => {
+  deleteAllButton.addEventListener("click", () => {
     deleteConfirm.hidden = false;
     page.querySelector("[data-delete-confirm-btn]").focus();
   });
@@ -213,7 +262,7 @@ export async function mount(container, context) {
   });
 
   if (typeof context.onThemeChanged === "function") {
-    unsubscribeTheme = context.onThemeChanged(() => { /* palette comes from root.css variables */ });
+    unsubscribeTheme = context.onThemeChanged(() => { /* palette comes from root.css and light-dark() tokens */ });
   }
 
   context.signal.addEventListener("abort", dispose, { once: true });

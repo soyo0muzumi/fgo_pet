@@ -298,6 +298,64 @@ public sealed class ConversationViewModelPresentationTests : IDisposable
         Assert.False(viewModel.IsConfigurationRequired);
     }
 
+    [Fact]
+    public async Task Chat_model_selector_is_scoped_to_active_profile_and_applies_per_model_parameters()
+    {
+        var profileA = new ModelProfile(
+            "prof_a",
+            "custom-openai-compatible",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            [
+                new ModelEntry("gemini-2.5-flash", "Gemini 2.5 Flash", enabled: true, toolsSupported: true, contextWindowOverride: 32768, maxOutputTokens: 2048),
+                new ModelEntry("gemini-2.5-pro", "Gemini 2.5 Pro", enabled: true, toolsSupported: false, contextWindowOverride: 131072, maxOutputTokens: 8192),
+                new ModelEntry("gemini-disabled", "Disabled Model", enabled: false),
+            ],
+            displayName: "Profile A",
+            presetId: "gemini",
+            selectedModelId: "gemini-2.5-flash");
+        var profileB = new ModelProfile(
+            "prof_b",
+            "custom-openai-compatible",
+            "https://api.siliconflow.cn/v1",
+            [
+                new ModelEntry("Qwen/Qwen2.5-72B-Instruct", "Qwen 2.5 72B", enabled: true),
+            ],
+            displayName: "Profile B",
+            presetId: "siliconflow",
+            selectedModelId: "Qwen/Qwen2.5-72B-Instruct");
+        var library = new ModelLibrary([profileA, profileB], new ActiveModelRef("prof_a", "gemini-2.5-flash"));
+        var settings = new SequenceSettingsStore(DialogueSettings.FromLibrary(library, showReasoning: true));
+        var credentials = new TestCredentials();
+        await credentials.SaveAsync("fgo-pet/provider/prof_a", "key-a", CancellationToken.None);
+        await credentials.SaveAsync("fgo-pet/provider/prof_b", "key-b", CancellationToken.None);
+        var catalog = new ProviderCatalog();
+        var connection = new ModelConnectionViewModel(
+            settings,
+            credentials,
+            catalog,
+            new ChatProviderFactory(catalog, credentials, new HttpClient()));
+        var viewModel = CreateViewModel(settings, connection);
+
+        var authority = Assert.IsAssignableFrom<IConfiguredModelAuthority>(viewModel.ModelAuthority);
+        Assert.Equal(new[] { "gemini-2.5-flash", "gemini-2.5-pro" }, authority.AvailableModels.Select(m => m.Id).ToArray());
+        Assert.False(authority.IsAvailable("gemini-disabled"));
+        Assert.False(authority.IsAvailable("Qwen/Qwen2.5-72B-Instruct"));
+
+        Assert.True(viewModel.SelectModelForFutureRequests("gemini-2.5-pro"));
+        var updatedConnection = settings.Load().ModelConnection!;
+        Assert.Equal("prof_a", updatedConnection.ProfileId);
+        Assert.Equal("gemini-2.5-pro", updatedConnection.ModelId);
+        Assert.False(updatedConnection.ToolsSupported);
+        Assert.Equal(131072, updatedConnection.ContextWindowOverride);
+        Assert.Equal(8192, updatedConnection.MaxOutputTokens);
+        Assert.Equal("gemini-2.5-pro", settings.Load().ModelLibrary.Active?.ModelId);
+
+        // Switching active profile in Settings immediately updates the chat authority to Profile B's models
+        Assert.True(connection.SelectProfile("prof_b"));
+        await connection.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(new[] { "Qwen/Qwen2.5-72B-Instruct" }, authority.AvailableModels.Select(m => m.Id).ToArray());
+    }
+
     private ConversationViewModel CreateViewModel(
         SequenceSettingsStore? settings = null,
         ModelConnectionViewModel? modelConnection = null)
@@ -343,11 +401,22 @@ public sealed class ConversationViewModelPresentationTests : IDisposable
 
     private sealed class TestCredentials : ICredentialStore, ICredentialReader
     {
-        public Task SaveAsync(string target, string secret, CancellationToken cancellationToken) => Task.CompletedTask;
+        private readonly HashSet<string> _saved = new(StringComparer.Ordinal);
 
-        public Task<bool> ExistsAsync(string target, CancellationToken cancellationToken) => Task.FromResult(false);
+        public Task SaveAsync(string target, string secret, CancellationToken cancellationToken)
+        {
+            _saved.Add(target);
+            return Task.CompletedTask;
+        }
 
-        public Task DeleteAsync(string target, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<bool> ExistsAsync(string target, CancellationToken cancellationToken) =>
+            Task.FromResult(_saved.Contains(target));
+
+        public Task DeleteAsync(string target, CancellationToken cancellationToken)
+        {
+            _saved.Remove(target);
+            return Task.CompletedTask;
+        }
 
         public Task<string?> ReadAsync(string target, CancellationToken cancellationToken) => Task.FromResult<string?>("secret-value");
     }

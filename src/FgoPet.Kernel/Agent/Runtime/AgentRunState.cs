@@ -12,6 +12,7 @@ internal sealed class AgentRunState : IModelRequestBudget, IToolExecutionIntent
     private readonly IAgentRunStore _store;
     private readonly TimeProvider _time;
     private readonly AgentEventDispatcher? _events;
+    private readonly Action<AgentRunCheckpoint>? _checkpointObserver;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly HashSet<string> _acceptedCallIds = new(StringComparer.Ordinal);
     private AgentRunCheckpoint _checkpoint;
@@ -19,11 +20,14 @@ internal sealed class AgentRunState : IModelRequestBudget, IToolExecutionIntent
     public AgentRunCheckpoint Checkpoint => Volatile.Read(ref _checkpoint);
     public AgentRunSnapshot Snapshot => Checkpoint.Snapshot;
 
-    private AgentRunState(IAgentRunStore store, TimeProvider time, AgentRunCheckpoint initial, AgentEventDispatcher? events)
-        => (_store, _time, _checkpoint, _events) = (store, time, initial, events);
+    private AgentRunState(IAgentRunStore store, TimeProvider time, AgentRunCheckpoint initial,
+        AgentEventDispatcher? events, Action<AgentRunCheckpoint>? checkpointObserver)
+        => (_store, _time, _checkpoint, _events, _checkpointObserver)
+            = (store, time, initial, events, checkpointObserver);
 
     public static async ValueTask<AgentRunState> CreateAsync(AgentRunRequest request,
-        IAgentRunStore store, TimeProvider time, CancellationToken token, AgentEventDispatcher? dispatcher = null)
+        IAgentRunStore store, TimeProvider time, CancellationToken token, AgentEventDispatcher? dispatcher = null,
+        Action<AgentRunCheckpoint>? checkpointObserver = null)
     {
         ValidateRequest(request);
         var snapshot = new AgentRunSnapshot { Identity = request.Identity, Budget = request.Budget,
@@ -38,9 +42,10 @@ internal sealed class AgentRunState : IModelRequestBudget, IToolExecutionIntent
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (AgentStateException) { throw; }
         catch (Exception) { throw new AgentStateException("RUN_STORE_FAILED"); }
-        var state = new AgentRunState(store, time, initial, dispatcher);
+        var state = new AgentRunState(store, time, initial, dispatcher, checkpointObserver);
         foreach (var call in request.InitialMessages.SelectMany(message => message.ToolCalls))
             state._acceptedCallIds.Add(call.CallId);
+        state.ObserveCheckpoint(initial);
         await state.NotifyAsync(events);
         return state;
     }
@@ -344,9 +349,17 @@ internal sealed class AgentRunState : IModelRequestBudget, IToolExecutionIntent
                 throw new AgentStateException("RUN_STORE_FAILED");
             }
             Volatile.Write(ref _checkpoint, next);
+            ObserveCheckpoint(next);
             await NotifyAsync(events);
         }
         finally { _gate.Release(); }
+    }
+
+    private void ObserveCheckpoint(AgentRunCheckpoint checkpoint)
+    {
+        if (_checkpointObserver is null) return;
+        try { _checkpointObserver(checkpoint); }
+        catch (Exception) { /* Secondary progress projection must not break committed transitions. */ }
     }
 
     private async ValueTask NotifyAsync(ImmutableArray<AgentEvent> events)

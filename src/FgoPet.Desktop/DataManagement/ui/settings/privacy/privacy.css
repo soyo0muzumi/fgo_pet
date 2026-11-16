@@ -1,6 +1,465 @@
-/* Data actions use the same sections, controls and page scroll as other settings. */
-.pp-card { display:grid; gap:14px; min-width:0; }
-.pp-danger-title { margin:0; color:var(--danger); font-size:14px; font-weight:500; }
-.pp-confirm { display:grid; gap:12px; padding:16px; border:1px solid var(--rule); border-radius:8px; background:var(--paper-sunk); }
-.pp-confirm p { margin:0; color:var(--muted); font-size:12px; line-height:1.7; }
-.pp-status:empty,.pp-error:empty { display:none; }
+/* 本地数据与备份（Privacy）：Kawaii Minimal 暖白纸面、柔和粉樱与审慎危险确认。 */
+
+:root[data-theme="dark"] .pp-page { color-scheme: dark; }
+:root[data-theme="light"] .pp-page { color-scheme: light; }
+
+.settings-main:has(.pp-page) {
+  background-color: light-dark(#faf7f2, var(--page, #201e20));
+}
+
+.pp-page {
+  --pp-ink: light-dark(#2e2a26, var(--ink, #f2ede6));
+  --pp-muted: light-dark(#6d665e, var(--muted, #b6aea5));
+  --pp-line: light-dark(#e8e0d5, var(--rule, #3b3538));
+  --pp-control-line: light-dark(#d8cfc3, var(--rule-2, #4c4448));
+  --pp-card: light-dark(#ffffff, var(--paper, #292629));
+  --pp-well: light-dark(#f6f2ec, var(--paper-sunk, #343033));
+  --pp-hover: light-dark(#faf3f6, #312830);
+  --pp-accent: light-dark(#f5bfd9, #e796be);
+  --pp-accent-hover: light-dark(#efa8cb, #f0a4ca);
+  --pp-on-accent: light-dark(#4a1c33, #28101c);
+  --pp-accent-line: light-dark(#e397bd, #cf7ca5);
+  --pp-accent-soft: light-dark(#fdf2f7, rgba(231, 150, 190, .15));
+  --pp-accent-text: light-dark(#9e436c, #f3b3d2);
+  --pp-sky-soft: light-dark(rgba(103, 232, 249, .18), rgba(103, 232, 249, .14));
+  --pp-sky-ink: light-dark(#0e7490, #67e8f9);
+  --pp-danger: light-dark(#b42318, #f87171);
+  --pp-danger-hover: light-dark(#991b1b, #ef4444);
+  --pp-danger-soft: light-dark(#fdf2f2, rgba(248, 113, 113, .13));
+  --pp-danger-line: light-dark(#f1cccc, rgba(248, 113, 113, .34));
+  --pp-shadow-soft: light-dark(0 4px 12px rgba(244, 122, 189, .10), 0 4px 14px rgba(0, 0, 0, .24));
+  --pp-shadow-hover: light-dark(0 8px 20px rgba(244, 122, 189, .16), 0 8px 22px rgba(0, 0, 0, .32));
+  --pp-spring: cubic-bezier(.34, 1.56, .64, 1);
+
+  container-type: inline-size;
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  max-width: 780px;
+  min-width: 0;
+  padding-bottom: 20px;
+  color: var(--pp-ink);
+  font: 14px/1.65 var(--ui);
+}
+
+.pp-page *,
+.pp-page *::before,
+.pp-page *::after {
+  box-sizing: border-box;
+}
+
+.pp-page [hidden] {
+  display: none !important;
+}
+
+.pp-page :is(button, summary):focus-visible {
+  outline: 2px solid var(--pp-accent-line);
+  outline-offset: 2px;
+}
+
+/* 错误横幅 */
+.pp-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--pp-danger-line);
+  border-radius: 18px;
+  background: var(--pp-danger-soft);
+}
+
+.pp-error {
+  margin: 0;
+  color: var(--pp-danger);
+  font: 500 13px/1.6 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+.pp-error:empty {
+  display: none;
+}
+
+/* 卡片骨架 */
+.pp-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--pp-line);
+  border-radius: 22px;
+  background: var(--pp-card);
+  box-shadow: var(--pp-shadow-soft);
+  transition: border-color .18s ease, box-shadow .22s ease;
+}
+
+.pp-card:hover {
+  border-color: color-mix(in srgb, var(--pp-accent-line) 55%, var(--pp-line));
+  box-shadow: var(--pp-shadow-hover);
+}
+
+.pp-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pp-icon-bed {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid light-dark(rgba(255, 255, 255, .8), rgba(255, 255, 255, .08));
+}
+
+.pp-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.pp-bed-sky {
+  background: var(--pp-sky-soft);
+  color: var(--pp-sky-ink);
+}
+
+.pp-bed-sakura {
+  background: var(--pp-accent-soft);
+  color: var(--pp-accent-text);
+}
+
+.pp-bed-danger {
+  background: var(--pp-danger-soft);
+  color: var(--pp-danger);
+}
+
+.pp-card-copy {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.pp-card-title,
+.pp-danger-title {
+  margin: 0;
+  font: 700 16.5px/1.35 var(--ui);
+  color: var(--pp-ink);
+  overflow-wrap: anywhere;
+}
+
+.pp-danger-title {
+  color: var(--pp-danger);
+}
+
+.pp-note {
+  margin: 0;
+  color: var(--pp-muted);
+  font: 400 13px/1.7 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+/* 按钮体系（全胶囊圆角 999px + Q弹反馈） */
+.pp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  max-width: 100%;
+  padding: 8px 18px;
+  border: 1px solid var(--pp-control-line);
+  border-radius: 999px;
+  background: var(--pp-card);
+  color: var(--pp-ink);
+  font: 600 13px/1.35 var(--ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .2s ease, transform .18s var(--pp-spring);
+}
+
+.pp-button .pp-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.pp-button:hover:not(:disabled) {
+  transform: scale(1.03);
+}
+
+.pp-button:active:not(:disabled) {
+  transform: scale(.96);
+}
+
+.pp-button:disabled {
+  opacity: .46;
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+.pp-primary {
+  border-color: var(--pp-accent-line);
+  background: var(--pp-accent);
+  color: var(--pp-on-accent);
+  box-shadow: light-dark(0 4px 12px rgba(244, 122, 189, .18), none);
+}
+
+.pp-primary:hover:not(:disabled) {
+  background: var(--pp-accent-hover);
+  box-shadow: light-dark(0 6px 18px rgba(244, 122, 189, .26), none);
+}
+
+.pp-soft-danger,
+.pp-danger {
+  border-color: var(--pp-danger-line);
+  background: var(--pp-card);
+  color: var(--pp-danger);
+}
+
+.pp-soft-danger:hover:not(:disabled),
+.pp-danger:hover:not(:disabled) {
+  border-color: var(--pp-danger);
+  background: var(--pp-danger-soft);
+}
+
+.pp-danger-solid {
+  border-color: var(--pp-danger);
+  background: var(--pp-danger);
+  color: light-dark(#ffffff, #281012);
+}
+
+.pp-danger-solid:hover:not(:disabled) {
+  border-color: var(--pp-danger-hover);
+  background: var(--pp-danger-hover);
+}
+
+.pp-ghost,
+.pp-retry {
+  border-color: var(--pp-control-line);
+  background: var(--pp-card);
+  color: var(--pp-ink);
+}
+
+.pp-ghost:hover:not(:disabled),
+.pp-retry:hover:not(:disabled) {
+  border-color: var(--pp-accent-line);
+  background: var(--pp-hover);
+}
+
+.pp-retry {
+  min-height: 32px;
+  padding: 5px 14px;
+  font-size: 12px;
+  border-color: var(--pp-danger-line);
+  color: var(--pp-danger);
+}
+
+.pp-retry:hover:not(:disabled) {
+  border-color: var(--pp-danger);
+  background: var(--pp-card);
+}
+
+/* 操作反馈胶囊（textContent 纯文本，空值隐藏） */
+.pp-status {
+  margin: 0;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--pp-line);
+  border-radius: 14px;
+  background: var(--pp-well);
+  color: var(--pp-ink);
+  font: 500 12.5px/1.65 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+.pp-status:empty {
+  display: none;
+}
+
+/* 原地二段式确认框 */
+.pp-confirm {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--pp-danger-line);
+  border-radius: 18px;
+  background: var(--pp-danger-soft);
+}
+
+.pp-confirm-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--pp-danger);
+  font: 700 13px/1.4 var(--ui);
+}
+
+.pp-inline-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.pp-confirm p {
+  margin: 0;
+  color: var(--pp-ink);
+  font: 400 12.5px/1.7 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+/* 折叠危险区（保留 .pp-maintenance > summary 结构契约） */
+.pp-maintenance {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.pp-maintenance-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 18px;
+  border: 1px solid var(--pp-line);
+  border-radius: 18px;
+  background: var(--pp-card);
+  color: var(--pp-muted);
+  font: 600 13.5px/1.45 var(--ui);
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+}
+
+.pp-maintenance-summary::-webkit-details-marker {
+  display: none;
+}
+
+.pp-maintenance-summary:hover {
+  border-color: var(--pp-danger-line);
+  background: var(--pp-danger-soft);
+  color: var(--pp-danger);
+}
+
+.pp-maintenance[open] > .pp-maintenance-summary {
+  border-color: var(--pp-danger-line);
+  background: var(--pp-danger-soft);
+  color: var(--pp-danger);
+}
+
+.pp-summary-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pp-summary-main > span:last-child {
+  overflow-wrap: anywhere;
+}
+
+.pp-summary-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pp-danger);
+  opacity: .72;
+}
+
+.pp-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transition: transform .18s var(--pp-spring);
+}
+
+.pp-maintenance[open] > .pp-maintenance-summary .pp-chevron {
+  transform: rotate(90deg);
+}
+
+.pp-card-danger {
+  border-color: var(--pp-danger-line);
+  box-shadow: none;
+}
+
+.pp-card-danger:hover {
+  border-color: var(--pp-danger);
+  box-shadow: none;
+}
+
+/* 响应式适配：确保 360px 与 280px 窄屏无横向溢出 */
+@container (max-width: 480px) {
+  .pp-card {
+    padding: 18px;
+    border-radius: 18px;
+    gap: 14px;
+  }
+
+  .pp-confirm {
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .pp-maintenance-summary {
+    padding: 12px 14px;
+    border-radius: 16px;
+  }
+}
+
+@container (max-width: 340px) {
+  .pp-card {
+    padding: 14px;
+  }
+
+  .pp-card-head {
+    gap: 10px;
+  }
+
+  .pp-icon-bed {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pp-icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .pp-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pp-button {
+    width: 100%;
+    white-space: normal;
+    text-align: center;
+    padding: 9px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-card,
+  .pp-button,
+  .pp-maintenance-summary,
+  .pp-chevron {
+    transition: none;
+  }
+}

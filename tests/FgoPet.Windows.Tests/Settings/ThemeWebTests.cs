@@ -220,8 +220,8 @@ public sealed class ThemeWebTests
                     "document.querySelector('.theme-page')?.dataset.state === 'ready'") == "true");
                 LogBoundary("webview-ready", "theme-root", "theme.get", "success");
                 window.Width = 824;
-                Assert.Equal("Follow Windows", await Script(web, "document.querySelector('[data-theme-choice=System] .theme-choice-title').textContent"));
-                Assert.Equal("10px", await Script(web, "getComputedStyle(document.querySelector('.theme-choice')).borderRadius"));
+                Assert.Equal("跟随系统", await Script(web, "document.querySelector('[data-theme-choice=System] .theme-choice-title').textContent"));
+                Assert.Equal("18px", await Script(web, "getComputedStyle(document.querySelector('.theme-choice')).borderRadius"));
                 await MarginCharacterCapture.Save(web, "appearance-normal");
                 Assert.Equal("1", await Script(web, "document.querySelectorAll('main h1#page-title').length"));
                 Assert.Equal("0", await Script(web, "document.querySelectorAll('.theme-page h1').length"));
@@ -387,18 +387,7 @@ public sealed class ThemeWebTests
             errorCode,
         }));
 
-    private static async Task NavigateMobile(WebView2 web, string pageId)
-    {
-        Assert.Equal("true", await Script(web,
-            "document.getElementById('settings-mobile-page').getBoundingClientRect().width > 0"));
-        await web.CoreWebView2.ExecuteScriptAsync($$"""
-            (() => {
-                const select = document.getElementById('settings-mobile-page');
-                select.value = {{JsonSerializer.Serialize(pageId)}};
-                select.dispatchEvent(new Event('change', { bubbles: true }));
-            })()
-            """);
-    }
+    private static Task NavigateMobile(WebView2 web, string pageId) => SettingsSearch.Open(web, pageId);
 
     private static async Task<string> Script(WebView2 web, string code)
     {

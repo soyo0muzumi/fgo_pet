@@ -87,7 +87,7 @@ public sealed class RelationshipV2WebTests
                     { time = DateTimeOffset.UtcNow, correlation = "synthetic-v2", stage, result = "captured", errorCode = (string?)null }) + Environment.NewLine);
             }
             await MemoryReady();
-            Assert.True(await Js("document.querySelector('#page-title').textContent==='关系与成长' && document.querySelectorAll('[role=tab][aria-selected=true]').length===1"));
+            Assert.True(await Js("document.querySelector('#page-title').textContent==='关系与成长' && document.querySelectorAll('#relationship-tabs [role=tab][aria-selected=true]').length===1"));
             Assert.True(await Js("document.querySelector('[data-memory-pane=candidates]').hidden && !document.querySelector('[data-memory-pane=confirmed]').hidden"));
             Assert.True(await Js("getComputedStyle(document.querySelector('[data-memory-pane=confirmed] h3')).fontSize==='13px'"));
             await Capture("memory-wide");
@@ -161,6 +161,7 @@ public sealed class RelationshipV2WebTests
                 Assert.True(await Js("document.querySelectorAll('.understanding-card').length>0 && document.querySelector('#settings-scroll').scrollWidth<=document.querySelector('#settings-scroll').clientWidth"));
                 await Capture("thoughts-viewport-" + width);
                 await Click("[data-open-settings]");
+                await Wait(() => Js("document.querySelector('[data-settings]').getAnimations().every(animation=>animation.playState==='finished')"));
                 Assert.True(await Js("document.querySelector('[data-settings]').getBoundingClientRect().right<=innerWidth && document.querySelector('[data-settings]').getBoundingClientRect().left>=0"));
                 Assert.True(await Js("(() => { const footer=document.querySelector('.understanding-drawer-footer').getBoundingClientRect(), drawer=document.querySelector('[data-settings]').getBoundingClientRect(); return footer.height>0 && footer.top>=drawer.top && footer.bottom<=drawer.bottom; })()"));
                 Assert.True(await Js("document.querySelectorAll('.understanding-presets input').length===3 && document.querySelector('.understanding-presets input:checked').value==='proposals'"));

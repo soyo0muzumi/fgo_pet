@@ -12,6 +12,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using FgoPet.App.Services;
 using FgoPet.Core.Todo;
+using System.Windows.Data;
 
 namespace FgoPet.App.Views;
 
@@ -159,7 +160,7 @@ public partial class TodoWorkspaceView : UserControl, IWorkspaceSurface, IAsyncD
         try
         {
             var activeItems = _service.ListActive();
-            NotebookHeading.Text = DateTime.Now.ToString(TodoWorkspaceStrings.Get("todo.dateFormat"), System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            NotebookHeading.Text = DateTime.Now.ToString(TodoWorkspaceStrings.Get("todo.dateFormat"), System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
             NotebookSummary.Text = TodoWorkspaceStrings.Format("todo.count", activeItems.Count);
             var historyItems = _service.ListHistory();
             var historyIds = historyItems.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
@@ -171,7 +172,8 @@ public partial class TodoWorkspaceView : UserControl, IWorkspaceSurface, IAsyncD
             ReconcileRows(_historyRows, historyItems.Where(item => !_sessionCompletedIds.Contains(item.Id)));
             ActiveItems.ItemsSource = _activeRows;
             CompletedItems.ItemsSource = _historyRows;
-            EmptyText.Visibility = _activeRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ApplyActiveFilter();
+            UpdateFilterEmptyState();
             if (_focusTodoId is not null) QueueFocusAttempt();
         }
         catch (Exception ex) when (IsRecoverable(ex))
@@ -1207,6 +1209,75 @@ public partial class TodoWorkspaceView : UserControl, IWorkspaceSurface, IAsyncD
         }
     }
 
+    private string _filterMode = "All";
+    private string _searchText = string.Empty;
+
+    private void ApplyActiveFilter()
+    {
+        var view = CollectionViewSource.GetDefaultView(_activeRows);
+        if (view is null) return;
+        if (_filterMode == "All" && string.IsNullOrWhiteSpace(_searchText))
+        {
+            if (view.Filter is not null) view.Filter = null; EmptyText.Text = TodoWorkspaceStrings.Empty; EmptyText.Visibility = _activeRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed; StillRememberedHeader.Visibility = _activeRows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            return;
+        }
+
+        var term = _searchText.Trim();
+        view.Filter = obj =>
+        {
+            if (obj is not Row row) return false;
+            var item = row.Item;
+
+            if (_filterMode == "Today")
+            {
+                var isToday = item.DueAt is { } dueToday && dueToday.LocalDateTime.Date == DateTime.Today;
+                if (!isToday) return false;
+            }
+            else if (_filterMode == "Overdue")
+            {
+                var isOverdue = item.DueAt is { } dueOverdue && dueOverdue.LocalDateTime.Date < DateTime.Today;
+                if (!isOverdue) return false;
+            }
+
+            if (!string.IsNullOrEmpty(term))
+            {
+                var matches = item.Title.Contains(term, StringComparison.CurrentCultureIgnoreCase)
+                    || (!string.IsNullOrEmpty(item.Description) && item.Description.Contains(term, StringComparison.CurrentCultureIgnoreCase))
+                    || item.Steps.Any(s => s.Title.Contains(term, StringComparison.CurrentCultureIgnoreCase));
+                if (!matches) return false;
+            }
+
+            return true;
+        };
+    }
+
+    private void OnFilterAllClick(object sender, RoutedEventArgs e)
+    {
+        _filterMode = "All";
+        ApplyActiveFilter();
+    }
+
+    private void OnFilterTodayClick(object sender, RoutedEventArgs e)
+    {
+        _filterMode = "Today"; ApplyActiveFilter(); UpdateFilterEmptyState();
+        ApplyActiveFilter();
+    }
+
+    private void OnFilterOverdueClick(object sender, RoutedEventArgs e)
+    {
+        _filterMode = "Overdue"; ApplyActiveFilter(); UpdateFilterEmptyState();
+        ApplyActiveFilter();
+    }
+
+    private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is TextBox textBox)
+        {
+            _searchText = textBox.Text; ApplyActiveFilter(); UpdateFilterEmptyState();
+            ApplyActiveFilter();
+        }
+    }
+    private void UpdateFilterEmptyState() { var visibleCount = ActiveItems.Items.Count; EmptyText.Text = _activeRows.Count == 0 ? TodoWorkspaceStrings.Empty : "当前筛选条件下没有匹配的待办。"; EmptyText.Visibility = visibleCount == 0 ? Visibility.Visible : Visibility.Collapsed; StillRememberedHeader.Visibility = visibleCount == 0 ? Visibility.Collapsed : Visibility.Visible; }
     private static bool IsRecoverable(Exception ex) => ex is ArgumentException or InvalidOperationException or
         System.IO.IOException or UnauthorizedAccessException or System.Data.Common.DbException or KeyNotFoundException;
 }

@@ -4,6 +4,7 @@ using FgoPet.Core.Dialogue;
 using FgoPet.Dialogue.Settings;
 using FgoPet.Infrastructure.Dialogue;
 using FgoPet.Infrastructure.Providers;
+using FgoPet.Infrastructure.Secrets;
 using FgoPet.Kernel.Conversation;
 using FgoPet.Kernel.Lifecycle;
 using Microsoft.Extensions.Logging;
@@ -63,6 +64,15 @@ public static class ModelConnectionRegistration
                 ? provider.GetRequiredService<IndependentConversationImages>().Store : provider.GetRequiredService<SelectedImageStore>()))
         .AddSingleton<ProviderCatalog>()
         .AddSingleton<ChatProviderFactory>()
+        .AddSingleton(provider => new ModelLibraryService(
+            provider.GetRequiredService<IDialogueSettingsStore>(),
+            provider.GetRequiredService<ICredentialStore>(),
+            provider.GetRequiredService<ProviderCatalog>(),
+            provider.GetRequiredService<TimeProvider>(),
+            diagnostic => provider.GetRequiredService<ILogger<ModelLibraryService>>().LogInformation(
+                "Model library {Timestamp} {Correlation} {Stage} {Result} {ErrorCode}",
+                diagnostic.TimestampUtc, diagnostic.ProfileCorrelation, diagnostic.Stage,
+                diagnostic.Result, diagnostic.ErrorCode ?? "none")))
         .AddSingleton<ApprovedKnowledgeQuery>()
         .AddSingleton<IRequestTokenMeter, RequestTokenMeter>()
         .AddSingleton(provider => new ManagedStickerLibrary(

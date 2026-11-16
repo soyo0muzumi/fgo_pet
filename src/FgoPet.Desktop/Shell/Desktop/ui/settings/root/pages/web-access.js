@@ -1,42 +1,42 @@
 const MARKUP = `
   <div class="web-access-page settings-page-body" aria-busy="true">
-    <p class="web-access-lead">Let Mash find public information and read pages in Chrome. Enable each service when you want to use it.</p>
-    <section class="web-access-card settings-section" aria-labelledby="web-search-heading">
-      <div class="web-access-heading settings-section-heading"><h2 id="web-search-heading">Web search</h2><span class="web-access-badge" data-search-state>Loading…</span></div>
-      <p class="web-access-hint">Search text is sent to DuckDuckGo. No API key is needed.</p>
+    <p class="web-access-lead">允许玛修在你提问时检索公开网页信息，或读取当前浏览器页面。</p>
+    <section class="web-access-card settings-card settings-section" aria-labelledby="web-search-heading">
+      <div class="web-access-heading settings-section-heading"><h2 id="web-search-heading">联网搜索</h2><span class="web-access-badge" data-search-state>正在读取…</span></div>
+      <p class="web-access-hint" data-search-recipient></p>
       <p class="web-access-status" data-search-detail role="status" aria-live="polite"></p>
       <p class="web-access-hint" data-search-checked></p>
       <div class="web-access-actions settings-actions">
-        <button class="web-access-button settings-primary" data-search-toggle type="button" disabled>Enable search</button>
-        <button class="web-access-button settings-secondary" data-search-test type="button" disabled>Test search</button>
+        <button class="web-access-button settings-primary" data-search-toggle type="button" disabled>启用网页搜索</button>
+        <button class="web-access-button settings-secondary" data-search-test type="button" disabled>测试搜索</button>
       </div>
-      <p class="web-access-hint">Test search sends a fixed, non-personal query and checks that the search service responds.</p>
+      <p class="web-access-hint">测试搜索会发送一条固定的非个人查询，以验证搜索服务可用。</p>
     </section>
-    <section class="web-access-card settings-section" aria-labelledby="web-browser-heading">
-      <div class="web-access-heading settings-section-heading"><h2 id="web-browser-heading">Chrome</h2><span class="web-access-badge" data-browser-state>Loading…</span></div>
-      <p class="web-access-hint">Allow Mash to read page text and, when needed, one rendered image or viewport per task in your connected Chrome session, including signed-in tabs. Text and screenshots may be sent to your configured model. With the local Buddy route, screenshots may be saved, re-encoded, forwarded or retried upstream; stopping cannot recall an image already sent. Keep Chrome open, enable remote debugging in Chrome, and approve its connection prompt when requested.</p>
+    <section class="web-access-card settings-card settings-section" aria-labelledby="web-browser-heading">
+      <div class="web-access-heading settings-section-heading"><h2 id="web-browser-heading">浏览器页面读取 (Chrome)</h2><span class="web-access-badge" data-browser-state>正在读取…</span></div>
+      <p class="web-access-hint">允许玛修读取已连接 Chrome 会话（含已登录标签页）中的页面文本，并在需要时按任务读取单个渲染画面或视口。文本和截图可能发送给配置的模型。使用本地 Buddy 路由时，截图可能会在本地保存、重新编码、向上游转发或重试；已发送的图片无法撤回。请保持 Chrome 开启，启用 Chrome 远程调试，并在提示时允许连接。</p>
       <p class="web-access-status" data-browser-detail role="status" aria-live="polite"></p>
       <p class="web-access-hint" data-browser-checked></p>
       <div class="web-access-actions settings-actions">
-        <button class="web-access-button settings-primary" data-browser-toggle type="button" disabled>Enable browser</button>
-        <button class="web-access-button settings-secondary" data-browser-test type="button" disabled>Test connection</button>
-        <button class="web-access-button settings-secondary" data-browser-reconnect type="button" disabled>Reconnect</button>
+        <button class="web-access-button settings-primary" data-browser-toggle type="button" disabled>允许读取浏览器页面</button>
+        <button class="web-access-button settings-secondary" data-browser-test type="button" disabled>测试连接</button>
+        <button class="web-access-button settings-secondary" data-browser-reconnect type="button" disabled>重新连接</button>
       </div>
       <p class="web-access-hint" data-visual-state></p>
       <details class="web-access-advanced settings-advanced">
-        <summary>Advanced connection setup</summary>
-        <p class="web-access-hint">The included browser component is used by default. Change these paths only when using a separately prepared component.</p>
-        <form data-browser-form aria-label="Chrome connection setup">
-          <label class="settings-label" for="web-browser-node">Node executable</label>
+        <summary>高级连接设置</summary>
+        <p class="web-access-hint">默认使用内置浏览器组件。仅在使用自定义组件时修改以下路径。</p>
+        <form data-browser-form aria-label="Chrome 连接设置">
+          <label class="settings-label" for="web-browser-node">Node 可执行文件路径</label>
           <input id="web-browser-node" class="web-access-input settings-input" name="nodePath" maxlength="4096" autocomplete="off" spellcheck="false" required disabled>
-          <label class="settings-label" for="web-browser-server">Browser connector</label>
+          <label class="settings-label" for="web-browser-server">浏览器连接器路径</label>
           <input id="web-browser-server" class="web-access-input settings-input" name="serverPath" maxlength="4096" autocomplete="off" spellcheck="false" required disabled>
-          <label class="settings-label" for="web-browser-profile">Chrome profile directory <span class="web-access-hint">(optional)</span></label>
+          <label class="settings-label" for="web-browser-profile">Chrome 用户数据目录 <span class="web-access-hint">(可选)</span></label>
           <input id="web-browser-profile" class="web-access-input settings-input" name="userDataDirectory" maxlength="4096" autocomplete="off" spellcheck="false" disabled>
-          <p class="web-access-hint" data-dirty hidden>You have unsaved changes.</p>
+          <p class="web-access-hint" data-dirty hidden>有未保存的更改。</p>
           <div class="web-access-actions settings-actions">
-            <button class="web-access-button settings-secondary" type="submit" data-browser-save disabled>Save setup</button>
-            <button class="web-access-button settings-secondary" type="button" data-browser-bundled disabled>Use included component & enable</button>
+            <button class="web-access-button settings-secondary" type="submit" data-browser-save disabled>保存设置</button>
+            <button class="web-access-button settings-secondary" type="button" data-browser-bundled disabled>使用内置组件并启用</button>
           </div>
         </form>
       </details>
@@ -44,47 +44,49 @@ const MARKUP = `
     <div class="web-access-feedback">
       <p class="web-access-status" data-feedback role="status" aria-live="polite"></p>
       <p class="web-access-error" data-error role="alert" hidden></p>
-      <button class="web-access-button settings-secondary" data-reload type="button">Refresh status</button>
+      <button class="web-access-button settings-secondary" data-reload type="button">刷新状态</button>
     </div>
   </div>`;
 
 const ERROR_TEXT = {
-  WEB_SEARCH_NOT_CONFIGURED: "Enable search to use it. No account or API key is required.",
-  WEB_SEARCH_NOT_ENABLED: "Search is turned off.",
-  WEB_SEARCH_PROVIDER_CHANGED: "Enable search again to authorize DuckDuckGo for this setup.",
-  WEB_SEARCH_CONFIG_INVALID: "The saved search settings are invalid. Enable search to create a new grant.",
-  WEB_SEARCH_CONFIG_UNREADABLE: "The search settings could not be read. Check access to the app's local data, then refresh.",
-  WEB_SEARCH_CONFIG_WRITE_FAILED: "The search setting could not be saved. Check access to the app's local data and try again.",
-  WEB_SEARCH_CONFIG_CHANGED: "Search settings changed in another window. Refresh before trying again.",
-  WEB_SEARCH_RUNTIME_MISSING: "The search component is missing. Repair or replace this test package, then refresh.",
-  WEB_SEARCH_RUNTIME_INVALID: "The search component could not start. Repair or replace this test package.",
-  WEB_SEARCH_RUNTIME_FAILED: "The search component could not run. Repair or replace this test package, then test again.",
-  WEB_SEARCH_NETWORK_FAILED: "Search could not reach DuckDuckGo. Check your network or proxy, then try again.",
-  WEB_SEARCH_TIMEOUT: "The search request timed out. Check your connection and try again later.",
-  WEB_SEARCH_RATE_LIMITED: "DuckDuckGo is limiting requests. Wait before trying again.",
-  WEB_SEARCH_BLOCKED: "DuckDuckGo blocked this request. Check your connection and try again later.",
-  WEB_SEARCH_RESPONSE_INVALID: "The search service returned an unexpected response. Try again later.",
-  WEB_SEARCH_AUTHORIZATION_CHANGED: "Search access changed during the test. Refresh its status.",
-  WEB_SEARCH_STOPPED: "Search is not running. Restart the app and try again.",
-  BROWSER_NOT_CONFIGURED: "Enable browser to use the included connector, or choose a component under Advanced connection setup.",
-  BROWSER_NOT_ENABLED: "Browser access is turned off.",
-  BROWSER_SETTINGS_INVALID: "The saved browser setup is invalid. Review Advanced connection setup or use the included component.",
-  BROWSER_SETTINGS_UNREADABLE: "The browser settings could not be read. Check access to the app's local data, then refresh.",
-  BROWSER_SETTINGS_WRITE_FAILED: "Browser settings could not be saved. Your input has been kept.",
-  BROWSER_SETTINGS_CHANGED: "Browser settings changed elsewhere. Refresh before saving again.",
-  BROWSER_DEPENDENCY_MISSING: "The browser component is missing. Repair the test package or choose valid paths under Advanced connection setup.",
-  BROWSER_PROFILE_MISSING: "The selected Chrome profile directory is missing. Correct or clear it under Advanced connection setup.",
-  BROWSER_SETUP_REQUIRED: "Check the browser component and profile under Advanced connection setup.",
-  BROWSER_CONNECTION_FAILED: "Chrome could not be reached. Keep Chrome open, enable remote debugging, approve its connection prompt, then reconnect.",
-  BROWSER_CONNECTION_TIMEOUT: "Chrome did not respond in time. Check its connection prompt and try reconnecting.",
-  BROWSER_CONNECTION_CLOSED: "The Chrome connection closed. Reconnect to continue.",
-  BROWSER_SERVER_VERSION_UNSUPPORTED: "The browser connector version does not match this app. Use the component supplied with this package.",
-  BROWSER_SERVER_TOOLS_MISSING: "The browser connector is incomplete. Repair or replace the browser component.",
-  BROWSER_AUTHORIZATION_CHANGED: "Browser access changed during the test. Refresh its status.",
-  BROWSER_STOPPED: "The browser service is not running. Restart the app and try again.",
-  SETTINGS_INVALID_INPUT: "Check the connection paths and try again.",
-  SETTINGS_TIMEOUT: "The operation took too long. Refresh the status before trying again.",
-  WEB_ACCESS_SETTINGS_UNAVAILABLE: "Web access settings could not be loaded or saved. Refresh and try again.",
+  WEB_SEARCH_NOT_CONFIGURED: "启用网页搜索即可使用，无需额外配置或账号。",
+  WEB_SEARCH_NOT_ENABLED: "网页搜索已关闭。",
+  WEB_SEARCH_PROVIDER_CHANGED: "请重新启用搜索以授权当前来源。",
+  WEB_SEARCH_AGENT_REACH_MISSING: "未找到通过 uv 安装的 Agent Reach。",
+  WEB_SEARCH_AGENT_REACH_UNSUPPORTED: "当前只支持 Agent Reach 1.6.1，请检查本机安装版本。",
+  WEB_SEARCH_CONFIG_INVALID: "保存的搜索设置无效。请重新启用以重新授权。",
+  WEB_SEARCH_CONFIG_UNREADABLE: "无法读取搜索设置。请检查应用本地数据访问权限后刷新。",
+  WEB_SEARCH_CONFIG_WRITE_FAILED: "无法保存搜索设置。请检查应用本地数据访问权限后重试。",
+  WEB_SEARCH_CONFIG_CHANGED: "搜索设置已在其他窗口被修改。请先刷新后再试。",
+  WEB_SEARCH_RUNTIME_MISSING: "缺少搜索组件，请修复或替换后刷新。",
+  WEB_SEARCH_RUNTIME_INVALID: "搜索组件无法启动，请检查环境。",
+  WEB_SEARCH_RUNTIME_FAILED: "搜索组件运行异常，请重试。",
+  WEB_SEARCH_NETWORK_FAILED: "无法连接到搜索服务。请检查网络或代理设置后重试。",
+  WEB_SEARCH_TIMEOUT: "搜索请求超时，请检查网络连接后重试。",
+  WEB_SEARCH_RATE_LIMITED: "搜索请求频率超限，请稍后再试。",
+  WEB_SEARCH_BLOCKED: "搜索请求被拦截，请稍后再试。",
+  WEB_SEARCH_RESPONSE_INVALID: "搜索服务返回异常响应，请稍后再试。",
+  WEB_SEARCH_AUTHORIZATION_CHANGED: "测试期间搜索授权发生改变，请刷新状态。",
+  WEB_SEARCH_STOPPED: "搜索服务未运行，请重启应用后重试。",
+  BROWSER_NOT_CONFIGURED: "启用浏览器以使用内置连接器，或在高级连接设置中指定组件。",
+  BROWSER_NOT_ENABLED: "浏览器访问已关闭。",
+  BROWSER_SETTINGS_INVALID: "保存的浏览器设置无效，请检查高级连接设置或使用内置组件。",
+  BROWSER_SETTINGS_UNREADABLE: "无法读取浏览器设置，请检查本地数据权限后刷新。",
+  BROWSER_SETTINGS_WRITE_FAILED: "无法保存浏览器设置，已保留你的输入。",
+  BROWSER_SETTINGS_CHANGED: "浏览器设置已在其他位置修改，请刷新后再试。",
+  BROWSER_DEPENDENCY_MISSING: "缺少浏览器组件，请在高级连接设置中配置有效路径。",
+  BROWSER_PROFILE_MISSING: "指定的 Chrome 配置目录不存在，请检查高级设置。",
+  BROWSER_SETUP_REQUIRED: "请在高级连接设置中检查浏览器组件与配置目录。",
+  BROWSER_CONNECTION_FAILED: "无法连接到 Chrome。请保持 Chrome 开启并允许远程调试，同意连接提示后重新连接。",
+  BROWSER_CONNECTION_TIMEOUT: "Chrome 响应超时，请确认连接提示后重连。",
+  BROWSER_CONNECTION_CLOSED: "与 Chrome 的连接已断开，请重新连接。",
+  BROWSER_SERVER_VERSION_UNSUPPORTED: "浏览器连接器版本与当前应用不匹配，请使用随附组件。",
+  BROWSER_SERVER_TOOLS_MISSING: "浏览器连接器不完整，请修复或替换。",
+  BROWSER_AUTHORIZATION_CHANGED: "测试期间浏览器授权改变，请刷新状态。",
+  BROWSER_STOPPED: "浏览器服务未运行，请重启应用。",
+  SETTINGS_INVALID_INPUT: "请检查连接路径后重试。",
+  SETTINGS_TIMEOUT: "操作超时，请刷新状态后重试。",
+  WEB_ACCESS_SETTINGS_UNAVAILABLE: "无法读取或保存网络访问设置，请刷新重试。",
 };
 
 function explanation(code, fallback) {
@@ -92,13 +94,13 @@ function explanation(code, fallback) {
 }
 
 function statusText(state, service) {
-  if (!state) return "Loading…";
+  if (!state) return "正在读取…";
   if (state.errorCode && state.errorCode !== "WEB_SEARCH_NOT_ENABLED" && state.errorCode !== "BROWSER_NOT_ENABLED"
-      && state.errorCode !== "WEB_SEARCH_NOT_CONFIGURED" && state.errorCode !== "BROWSER_NOT_CONFIGURED") return "Needs attention";
-  if (!state.configured) return "Not configured";
-  if (!state.enabled) return "Off";
-  if (state.checkSucceeded === true) return service === "browser" ? "Connected at last test" : "Last test passed";
-  return state.ready ? "Ready to test" : "Needs setup";
+      && state.errorCode !== "WEB_SEARCH_NOT_CONFIGURED" && state.errorCode !== "BROWSER_NOT_CONFIGURED") return "需要关注";
+  if (!state.configured) return "未配置";
+  if (!state.enabled) return "已关闭";
+  if (state.checkSucceeded === true) return service === "browser" ? "上次测试连接正常" : "上次测试通过";
+  return state.ready ? "可进行测试" : "需要配置";
 }
 
 function readSnapshot(value) {
@@ -110,6 +112,8 @@ function readSnapshot(value) {
   }
   if (typeof value.browser.nodePath !== "string" || typeof value.browser.serverPath !== "string"
       || (value.browser.userDataDirectory != null && typeof value.browser.userDataDirectory !== "string"))
+    throw new Error("WEB_ACCESS_SETTINGS_UNAVAILABLE");
+  if (!["duckduckgo", "agent-reach-exa", "duckduckgo-with-exa-fallback"].includes(value.search.provider))
     throw new Error("WEB_ACCESS_SETTINGS_UNAVAILABLE");
   return value;
 }
@@ -138,17 +142,24 @@ export async function mount(container, context) {
       badge.textContent = statusText(state, name);
       badge.dataset.tone = state?.checkSucceeded === true && !state.errorCode ? "good" : state?.errorCode && state.enabled ? "attention" : "neutral";
       find(`[data-${name}-detail]`).textContent = state ? explanation(state.errorCode,
-        "The service could not complete the request. Refresh the status and try again.")
-        || (state.ready && state.checkSucceeded == null ? "Configuration is ready. Run a test to check the current connection."
-          : name === "browser" && state.checkSucceeded === true ? "Chrome responded at the last test. Reconnect if the session has since closed." : "") : "Loading settings…";
+        "服务无法完成请求。请刷新状态后重试。")
+        || (state.ready && state.checkSucceeded == null ? "配置已就绪。可以运行测试以检查当前连接。"
+          : name === "browser" && state.checkSucceeded === true ? "Chrome 在上次测试时响应正常。如果会话已关闭，请重新连接。" : "") : "正在读取设置…";
       const checked = Date.parse(state?.checkedAtUtc || "");
       find(`[data-${name}-checked]`).textContent = Number.isFinite(checked)
-        ? `Last tested at ${new Date(checked).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.` : "";
+        ? `上次测试于 ${new Date(checked).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}。` : "";
       find(`[data-${name}-test]`).disabled = busy || !state?.ready || (name === "browser" && dirty);
       find(`[data-${name}-toggle]`).textContent = name === "browser" && state?.enabled && !state?.visualEnabled
-        ? "Upgrade browser access" : state?.enabled ? "Turn off" : name === "search" ? "Enable search" : "Enable browser";
+        ? "升级浏览器访问权限" : state?.enabled ? "关闭" : name === "search" ? "启用网页搜索" : "允许读取浏览器页面";
       if (name === "search" && state?.errorCode === "WEB_SEARCH_CONFIG_INVALID")
-        find("[data-search-toggle]").textContent = "Repair settings & enable";
+        find("[data-search-toggle]").textContent = "修复配置并启用";
+    }
+    if (snapshot) {
+      const { provider, enabled } = snapshot.search;
+      const legacy = enabled && provider !== "duckduckgo-with-exa-fallback";
+      find("[data-search-recipient]").textContent = legacy
+        ? `当前仅授权 ${provider === "agent-reach-exa" ? "Exa" : "DuckDuckGo"}。关闭后重新启用，即可授权自动备用搜索。`
+        : "搜索词会先发给 DuckDuckGo。遇到限流或拦截时，会通过本机 Agent Reach 再向 Exa 搜索一次。";
     }
     find("[data-browser-reconnect]").disabled = busy || !snapshot?.browser.ready || dirty;
     find("[data-browser-toggle]").disabled = busy || !snapshot || dirty;
@@ -160,8 +171,8 @@ export async function mount(container, context) {
     find("[data-browser-save]").disabled = busy || !snapshot || !dirty;
     find("[data-dirty]").hidden = !dirty;
     find("[data-visual-state]").textContent = snapshot?.browser.enabled && !snapshot.browser.visualEnabled
-      ? "This browser grant covers text only. Upgrade to include images; existing grants and changed connections are not expanded automatically."
-      : "Browser access includes text and on-demand images. Chrome may ask you to approve its connection separately.";
+      ? "当前浏览器授权仅涵盖文本。升级后可包含图像；已有授权和变更的连接不会自动扩展。"
+      : "浏览器访问包含文本和按需画面。Chrome 可能会另行提示确认连接。";
     find("[data-feedback]").textContent = feedback;
     find("[data-error]").textContent = actionError;
     find("[data-error]").hidden = !actionError;
@@ -171,20 +182,20 @@ export async function mount(container, context) {
     if (disposed || busy) return;
     busy = true;
     actionError = "";
-    feedback = command.endsWith("check") || command.endsWith("reconnect") ? "Checking connection…" : "";
+    feedback = command.endsWith("check") || command.endsWith("reconnect") ? "正在测试连接…" : "";
     render();
     try {
       const next = readSnapshot(await context.request(command, payload));
       if (disposed) return;
       snapshot = next;
       if (command === "webAccess.browser.save" || command === "webAccess.browser.useBundled") dirty = false;
-      feedback = command === "webAccess.browser.save" ? "Connection setup saved."
-        : command === "webAccess.browser.useBundled" ? "Included browser component selected."
-        : command.endsWith("setEnabled") ? "Setting saved."
-        : command.endsWith("check") || command.endsWith("reconnect") ? "Connection check finished." : "";
+      feedback = command === "webAccess.browser.save" ? "连接设置已保存。"
+        : command === "webAccess.browser.useBundled" ? "已选用内置浏览器组件。"
+        : command.endsWith("setEnabled") ? "设置已保存。"
+        : command.endsWith("check") || command.endsWith("reconnect") ? "连接检查完成。" : "";
     } catch (error) {
       if (!disposed) {
-        actionError = explanation(error?.message, "The action could not be completed. Your input has been kept; refresh and try again.");
+        actionError = explanation(error?.message, "操作无法完成。已保留你的输入；请刷新后重试。");
         feedback = "";
       }
     } finally {

@@ -233,6 +233,103 @@ public sealed class SettingsDocumentV2CodecTests
         Assert.Equal(kind, codec.Deserialize(serialized).Speech.Connection.Provider);
     }
 
+    [Fact]
+    public void Legacy_v2_without_model_library_migrates_to_single_active_profile_and_dual_writes()
+    {
+        var codec = new SettingsDocumentV2Codec();
+        var snapshot = codec.Deserialize(File.ReadAllText(Fixture("settings-v2-complete.json")));
+
+        var profile = Assert.Single(snapshot.Dialogue.ModelLibrary.Profiles);
+        Assert.Equal("fixture", profile.ProfileId);
+        Assert.Equal("fixture", profile.Kind);
+        Assert.Equal("http://127.0.0.1:12345", profile.BaseUrl);
+        var model = Assert.Single(profile.Models);
+        Assert.Equal("fixture-model", model.ModelId);
+        Assert.Equal(new ActiveModelRef("fixture", "fixture-model"), snapshot.Dialogue.ModelLibrary.Active);
+
+        var serialized = codec.Serialize(snapshot);
+        using var document = JsonDocument.Parse(serialized);
+        Assert.True(document.RootElement.TryGetProperty("model_connection", out var legacyConn));
+        Assert.Equal("fixture-model", legacyConn.GetProperty("model_id").GetString());
+        Assert.True(document.RootElement.TryGetProperty("model_library", out _));
+    }
+
+    [Fact]
+    public void Multi_profile_model_library_round_trips_and_projects_active_connection()
+    {
+        var codec = new SettingsDocumentV2Codec();
+        var baseSnapshot = codec.Deserialize(File.ReadAllText(Fixture("settings-v2-complete.json")));
+        var deepseek = new ModelProfile(
+            "deepseek",
+            "deepseek",
+            "https://api.deepseek.com/v1",
+            [
+                new ModelEntry("deepseek-chat", "DeepSeek V3", enabled: true, ModelEntrySource.Manual, toolsSupported: true, contextWindowOverride: 65536, maxOutputTokens: 4096),
+                new ModelEntry("deepseek-reasoner", "DeepSeek R1", enabled: true, ModelEntrySource.Discovered, toolsSupported: false, contextWindowOverride: null, maxOutputTokens: 8192),
+            ],
+            displayName: "DeepSeek 官方",
+            presetId: "deepseek",
+            selectedModelId: "deepseek-reasoner");
+        var siliconflow = new ModelProfile(
+            "p-sf123456",
+            "custom-openai-compatible",
+            "https://api.siliconflow.cn/v1",
+            [
+                new ModelEntry("Qwen/Qwen3-32B", "Qwen3 32B", enabled: true, ModelEntrySource.Discovered, toolsSupported: true, contextWindowOverride: 131072, maxOutputTokens: 4096),
+            ],
+            displayName: "硅基流动",
+            presetId: "siliconflow",
+            selectedModelId: "Qwen/Qwen3-32B");
+        var library = new ModelLibrary([deepseek, siliconflow], new ActiveModelRef("p-sf123456", "Qwen/Qwen3-32B"));
+        var updated = baseSnapshot with
+        {
+            Dialogue = FgoPet.Dialogue.Settings.DialogueSettings.FromLibrary(library, showReasoning: true),
+        };
+
+        var json = codec.Serialize(updated);
+        var restored = codec.Deserialize(json);
+
+        Assert.Equal(2, restored.Dialogue.ModelLibrary.Profiles.Count);
+        Assert.Equal(library, restored.Dialogue.ModelLibrary);
+        Assert.NotNull(restored.Dialogue.ModelConnection);
+        Assert.Equal("custom-openai-compatible", restored.Dialogue.ModelConnection!.ProviderId);
+        Assert.Equal("p-sf123456", restored.Dialogue.ModelConnection.ProfileId);
+        Assert.Equal("siliconflow", restored.Dialogue.ModelConnection.PresetId);
+        Assert.Equal("https://api.siliconflow.cn/v1", restored.Dialogue.ModelConnection.BaseUrl);
+        Assert.Equal("Qwen/Qwen3-32B", restored.Dialogue.ModelConnection.ModelId);
+        Assert.Equal(131072, restored.Dialogue.ModelConnection.ContextWindowOverride);
+        Assert.Equal(4096, restored.Dialogue.ModelConnection.MaxOutputTokens);
+    }
+
+    [Fact]
+    public void Dangling_active_reference_in_model_library_falls_back_to_model_connection()
+    {
+        var codec = new SettingsDocumentV2Codec();
+        var json = File.ReadAllText(Fixture("settings-v2-complete.json"));
+        var root = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        root["model_library"] = System.Text.Json.Nodes.JsonNode.Parse("""
+            {
+              "profiles": [
+                {
+                  "profile_id": "other",
+                  "kind": "openai",
+                  "base_url": "https://api.openai.com/v1",
+                  "models": [ { "model_id": "gpt-4o-mini" } ]
+                }
+              ],
+              "active": { "profile_id": "missing-profile", "model_id": "missing-model" }
+            }
+            """);
+
+        var snapshot = codec.Deserialize(root.ToJsonString());
+
+        Assert.NotNull(snapshot.Dialogue.ModelConnection);
+        Assert.Equal("fixture", snapshot.Dialogue.ModelConnection!.ProviderId);
+        Assert.Equal("fixture-model", snapshot.Dialogue.ModelConnection.ModelId);
+        Assert.Equal(2, snapshot.Dialogue.ModelLibrary.Profiles.Count);
+        Assert.Equal(new ActiveModelRef("fixture", "fixture-model"), snapshot.Dialogue.ModelLibrary.Active);
+    }
+
     private static string Fixture(string name) =>
         Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
 

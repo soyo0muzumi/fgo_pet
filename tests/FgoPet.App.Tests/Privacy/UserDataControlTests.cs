@@ -139,6 +139,8 @@ public sealed class UserDataControlTests : IDisposable
 
         var dialogueAfter = dialogue.Load();
         Assert.Null(dialogueAfter.ModelConnection);
+        Assert.Empty(dialogueAfter.ModelLibrary.Profiles);
+        Assert.Null(dialogueAfter.ModelLibrary.Active);
         Assert.False(dialogueAfter.ShowReasoning);
         Assert.False(memory.Load().Enabled);
         Assert.Equal(AppTheme.ModernGray, theme.Load().Theme);
@@ -153,6 +155,42 @@ public sealed class UserDataControlTests : IDisposable
         Assert.Equal("project-1", Assert.Single(workAfter.ProjectAllowlist["codex"]).TargetId);
         Assert.Equal(["fgo-pet/provider/openai"], credentials.DeletedTargets);
         Assert.Equal(1L, CountPhase2Bonds(database));
+    }
+
+    [Fact]
+    public async Task All_data_deletion_removes_credentials_for_every_saved_profile_and_legacy_provider()
+    {
+        var database = CreateDatabase();
+        var conversations = new SqliteConversationRepository(database);
+        var memories = new SqliteMemoryRepository(database);
+        var settings = new ApplicationSettingsCoordinator(new MemoryDocumentStore());
+        var dialogue = (IDialogueSettingsStore)settings;
+        var library = new ModelLibrary(
+            [
+                new ModelProfile("deepseek", "deepseek", "https://api.deepseek.com/v1", [new ModelEntry("deepseek-chat")]),
+                new ModelProfile("p-silicon1", "custom-openai-compatible", "https://api.siliconflow.cn/v1", [new ModelEntry("Qwen/Qwen3-32B")]),
+                new ModelProfile("p-openrout", "custom-openai-compatible", "https://openrouter.ai/api/v1", [new ModelEntry("openai/gpt-4o-mini")]),
+            ],
+            new ActiveModelRef("p-silicon1", "Qwen/Qwen3-32B"));
+        dialogue.Save(DialogueSettings.FromLibrary(library));
+        var credentials = new FakeCredentialStore();
+        var deletion = new UserDataDeletionService(
+            database,
+            conversations,
+            memories,
+            credentials,
+            dialogue,
+            catalog: new FgoPet.Infrastructure.Providers.ProviderCatalog());
+
+        await deletion.DeleteAllAsync(CancellationToken.None);
+
+        Assert.Contains("fgo-pet/provider/openai", credentials.DeletedTargets);
+        Assert.Contains("fgo-pet/provider/deepseek", credentials.DeletedTargets);
+        Assert.Contains("fgo-pet/provider/custom-openai-compatible", credentials.DeletedTargets);
+        Assert.Contains("fgo-pet/provider/p-silicon1", credentials.DeletedTargets);
+        Assert.Contains("fgo-pet/provider/p-openrout", credentials.DeletedTargets);
+        Assert.Empty(dialogue.Load().ModelLibrary.Profiles);
+        Assert.Null(dialogue.Load().ModelConnection);
     }
 
     public void Dispose()

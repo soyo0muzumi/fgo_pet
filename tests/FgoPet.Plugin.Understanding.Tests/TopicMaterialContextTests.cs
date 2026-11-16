@@ -11,6 +11,64 @@ public sealed class TopicMaterialContextTests
     private static readonly ToolScope Scope = new("conversation", "mash", "project");
 
     [Fact]
+    public async Task Prepared_material_is_opt_in_offline_and_stays_out_of_understanding_and_other_channels()
+    {
+        const string query = "Live2D物理怎么设置？";
+        var path = Path.Combine(Path.GetTempPath(), $"fgopet-prepared-{Guid.NewGuid():N}.json");
+        var clock = new Clock { Now = DateTimeOffset.Parse("2026-11-12T00:00:00Z") };
+        var library = new PreparedMaterialLibrary(path, clock);
+        var store = new Store();
+        var reader = new Reader(clock) { Code = "UNDERSTANDING_DISABLED" };
+        var resolver = new Resolver { Text = query };
+        var desktop = true;
+        using var plugin = new TopicMaterialPlugin(store, store.MarkUsed, reader, _ => true, resolver, clock,
+            prepared: library, preparedScope: _ => desktop);
+        await plugin.StartAsync(default);
+        try
+        {
+            var initial = library.Read();
+            Assert.Equal(6, initial.Settings.Topics.Length);
+            Assert.Equal(24, initial.AvailableCount);
+            Assert.Equal(initial.Materials.Length, initial.Materials.Select(item => item.Url).Distinct().Count());
+            var verified = initial.Materials[0];
+            Assert.True(verified.IsAvailableOn(initial.VerifiedOn.AddYears(2)));
+            Assert.False((verified with { Withdrawn = true }).IsAvailableOn(initial.VerifiedOn));
+            var timeSensitive = verified with { ExpiresOn = initial.VerifiedOn.AddDays(1) };
+            Assert.True(timeSensitive.IsAvailableOn(initial.VerifiedOn));
+            Assert.False(timeSensitive.IsAvailableOn(initial.VerifiedOn.AddDays(1)));
+            Assert.Empty(plugin.BuildPrompt(Scope, query, false));
+            Assert.Empty(await plugin.BuildAsync(Request(), default));
+            Assert.Equal(0, resolver.Reads);
+
+            var enabled = library.Save(initial.Settings with { Enabled = true }, default);
+            var ordinary = Assert.Single(plugin.BuildPrompt(Scope, query, false));
+            var native = Assert.Single(await plugin.BuildAsync(Request(), default));
+            Assert.Equal(ordinary.Text, native.Content);
+            Assert.Contains("physics-operation", ordinary.Text);
+            Assert.Equal(AgentContextKind.Data, native.Kind);
+            Assert.Empty(plugin.BuildPrompt(Scope, "今天想早一点睡。", false));
+            Assert.Empty(plugin.BuildPrompt(Scope, "A trap is not an acronym.", false));
+            Assert.Contains("https://home.cern/", Assert.Single(plugin.BuildPrompt(Scope, "希格斯玻色子怎么发现的？", false)).Text);
+            plugin.Observe(Turn() with { UserText = query });
+            Assert.Equal(0, store.Reads);
+            Assert.Empty(store.Used);
+            Assert.Single(reader.Items);
+
+            desktop = false;
+            Assert.Empty(plugin.BuildPrompt(Scope, query, false));
+            Assert.Empty(await plugin.BuildAsync(Request(), default));
+            desktop = true;
+            Assert.Throws<InvalidOperationException>(() => library.Save(initial.Settings, default));
+            var removed = library.Save(enabled.Settings with { Removed = ["cubism-physics"] }, default);
+            Assert.Equal(23, new PreparedMaterialLibrary(path, clock).Read().AvailableCount);
+            Assert.Empty(plugin.BuildPrompt(Scope, query, false));
+            library.Save(removed.Settings with { Enabled = false }, default);
+            Assert.Empty(plugin.BuildPrompt(Scope, "希格斯玻色子怎么发现的？", false));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public async Task Ordinary_and_native_offer_one_identical_optional_provenance_bearing_material()
     {
         var clock = new Clock(); var store = new Store(); var reader = new Reader(clock);
@@ -206,8 +264,9 @@ public sealed class TopicMaterialContextTests
     {
         public int Reads;
         public Action? OnResolve;
+        public string Text = "question";
         public ValueTask<string?> ResolveAsync(ToolScope scope, ProtectedQueryReference reference, CancellationToken token)
-        { Reads++; OnResolve?.Invoke(); return ValueTask.FromResult<string?>("question"); }
+        { Reads++; OnResolve?.Invoke(); return ValueTask.FromResult<string?>(Text); }
     }
     private sealed class Store : ITopicMaterialStore
     {

@@ -13,6 +13,17 @@ export type ChatChoice = {
   selected: boolean;
   canSelect: boolean;
 };
+export type ChatToolCallStatus = "pending" | "running" | "complete" | "error";
+
+export type ChatToolCall = {
+  id: string;
+  name: string;
+  status: ChatToolCallStatus;
+  target?: string | null;
+  durationText?: string | null;
+  errorMessage?: string | null;
+};
+
 export type ChatTurn = {
   stickerId?: string;
   stickerPosition?: "before" | "after";
@@ -33,6 +44,8 @@ export type ChatTurn = {
   speechActionText: string;
   speechStatusText: string;
   speechNeedsConfiguration: boolean;
+  toolCalls?: ChatToolCall[] | null;
+  isStopped?: boolean;
 };
 export type PendingRequestIdentity = {
   runId: string;
@@ -96,6 +109,8 @@ export type HostPresentation = {
   workspaceLabel: string | null;
   imageLabel: string | null;
   imageDisclosure: string;
+  isModelsLoading?: boolean;
+  modelsStatus?: string;
   /** Absence means the host supports only legacy window sizes. */
   window?: HostWindowPresentation | null;
 };
@@ -119,6 +134,7 @@ export type ChatConversation = {
   project: { id: string; label: string };
   contextChips: Array<{ id: string; label: string }>;
   recalledSources: Array<{ id: string; title: string; detail: string }>;
+  activeToolCalls?: ChatToolCall[] | null;
   pendingInput: ChatUserInput | null;
   pendingApproval: ChatApproval | null;
   hasPendingRun: boolean;
@@ -167,8 +183,7 @@ export type HostSimpleAction =
   | "chooseWorkspace"
   | "clearWorkspace"
   | "chooseImage"
-  | "clearImage"
-  | "configureBrowserImages";
+  | "clearImage";
 export type ChatHostFields =
   | { action: HostTargetAction; targetId: string }
   | { action: HostSimpleAction }
