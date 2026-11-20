@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
+using FgoPet.App.CardDeck;
 using FgoPet.App.Dialogue;
 using FgoPet.App.Lifetime;
 using FgoPet.App.Main;
@@ -38,6 +40,8 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
     private readonly DialogueWindowPlacementCoordinator? _dialoguePlacement;
     private readonly PortraitActivation _activatePortrait;
     private readonly ICharacterSettingsStore? _characterSettings;
+    private readonly CardDeckCoordinator? _cardDeck;
+    private readonly Action? _openTodoWorkspace;
     private readonly ContextMenu _portraitMenu;
     private bool _initialized;
     private Task? _portraitRecovery;
@@ -60,7 +64,9 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
         DialogueWindow? dialogueWindow = null,
         DialogueWindowViewModel? dialogue = null,
         AttachedPanelViewModel? attachedPanel = null,
-        DialogueWindowPlacementCoordinator? dialoguePlacement = null)
+        DialogueWindowPlacementCoordinator? dialoguePlacement = null,
+        CardDeckCoordinator? cardDeck = null,
+        Action? openTodoWorkspace = null)
         : this(
             tray,
             libraryViewModel,
@@ -76,7 +82,9 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
             dialogueWindow,
             dialogue,
             attachedPanel,
-            dialoguePlacement)
+            dialoguePlacement,
+            cardDeck,
+            openTodoWorkspace)
     {
         _settingsWindow = settingsWindow;
     }
@@ -95,7 +103,9 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
         DialogueWindow? dialogueWindow = null,
         DialogueWindowViewModel? dialogue = null,
         AttachedPanelViewModel? attachedPanel = null,
-        DialogueWindowPlacementCoordinator? dialoguePlacement = null)
+        DialogueWindowPlacementCoordinator? dialoguePlacement = null,
+        CardDeckCoordinator? cardDeck = null,
+        Action? openTodoWorkspace = null)
     {
         _tray = tray;
         _libraryViewModel = libraryViewModel;
@@ -111,6 +121,15 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
         _dialogue = dialogue;
         _attachedPanel = attachedPanel;
         _dialoguePlacement = dialoguePlacement;
+        _cardDeck = cardDeck;
+        _openTodoWorkspace = openTodoWorkspace;
+        if (_cardDeck is not null)
+        {
+            portrait?.SuppressAttachedPanel();
+            if (coordinator is not null) coordinator.UsePurePortraitTap = true;
+            _cardDeck.HostNavigationRequested += OnCardDeckNavigationRequested;
+            if (portrait is not null) portrait.ContextMenuOpening += OnPortraitContextMenuOpening;
+        }
         if (_attachedPanel is not null)
         {
             _attachedPanel.SettingsRequested += OnAttachedPanelSettingsRequested;
@@ -206,6 +225,18 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
     public void ShowSettings(SettingsSection? section = null)
     {
         _settingsViewModel.Select(section ?? SettingsSection.Personalization);
+        ShowSettingsWindowCore();
+    }
+
+    public void ShowSettingsPage(string settingsPageId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(settingsPageId);
+        _settingsViewModel.Navigate(settingsPageId);
+        ShowSettingsWindowCore();
+    }
+
+    private void ShowSettingsWindowCore()
+    {
         _settingsWindow?.NavigateToSelectedPage();
 
         if (_settingsWindow is null)
@@ -254,10 +285,17 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
         _lifetime.AttachPetWindow(_portrait);
         _coordinator.InitializePlacement();
         _portrait.Show();
+        _cardDeck?.ShowIdlePeek();
     }
 
     public void Dispose()
     {
+        if (_cardDeck is not null)
+        {
+            _cardDeck.HostNavigationRequested -= OnCardDeckNavigationRequested;
+            if (_portrait is not null) _portrait.ContextMenuOpening -= OnPortraitContextMenuOpening;
+            _cardDeck.Dispose();
+        }
         if (_portrait is not null) _portrait.ChatRequested -= ShowDialogueWindow;
         _tray.ChatRequested -= OnTrayChatRequested;
         if (_portrait is not null) _portrait.ManagementHitTest = null;
@@ -296,6 +334,33 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
     private void OnAttachedPanelSettingsRequested(SettingsSection section) => ShowSettings(section);
 
     private void OnAttachedPanelExitRequested() => Exit();
+
+    private void OnPortraitContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (_cardDeck is null || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return;
+        e.Handled = true;
+        _cardDeck.ToggleStack();
+    }
+
+    private void OnCardDeckNavigationRequested(string target)
+    {
+        switch (target)
+        {
+            case CardDeckHostNavigationTargets.Dialogue:
+                ShowDialogueWindow();
+                break;
+            case CardDeckHostNavigationTargets.TodoWorkspace:
+                if (_openTodoWorkspace is not null) _openTodoWorkspace();
+                else _attachedPanel?.OpenTasks();
+                break;
+            case CardDeckHostNavigationTargets.SettingsAwareness:
+                ShowSettingsPage("Understanding");
+                break;
+            case CardDeckHostNavigationTargets.Settings:
+                ShowSettings();
+                break;
+        }
+    }
 
     private ContextMenu CreatePortraitMenu()
     {

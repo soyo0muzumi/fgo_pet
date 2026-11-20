@@ -10,6 +10,7 @@ using System.Net.Http;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using FgoPet.App.CardDeck;
 using FgoPet.App.Dialogue;
 using FgoPet.App.Lifetime;
 using FgoPet.App.Panels;
@@ -313,6 +314,7 @@ public static class ServiceRegistration
             () => provider.GetRequiredService<PortraitWindow>()))
         .AddSingleton<IWorkspaceLauncher>(provider => provider.GetRequiredService<WorkspaceWindowCoordinator>())
         .AddSingleton<TrayService>()
+        .AddCardDeckShell(paths.StorageRoot)
         .AddSingleton(provider => new DesktopAppUi(
             provider.GetRequiredService<TrayService>(),
             provider.GetRequiredService<ServantLibraryViewModel>(),
@@ -329,7 +331,9 @@ public static class ServiceRegistration
             provider.GetRequiredService<DialogueWindow>(),
             provider.GetRequiredService<DialogueWindowViewModel>(),
             provider.GetRequiredService<AttachedPanelViewModel>(),
-            provider.GetRequiredService<DialogueWindowPlacementCoordinator>()))
+            provider.GetRequiredService<DialogueWindowPlacementCoordinator>(),
+            provider.GetService<CardDeckCoordinator>(),
+            () => provider.GetRequiredService<WorkspaceWindowCoordinator>().Open("todo.workspace")))
         .AddSingleton<IDesktopAppUi>(provider => provider.GetRequiredService<DesktopAppUi>())
         .AddSingleton<IAppShell, DesktopAppShell>()
         .AddSingleton<Func<IAppShell>>(provider => provider.GetRequiredService<IAppShell>)

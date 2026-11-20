@@ -1,0 +1,408 @@
+:root {
+  --surface: #fbfaf8;
+  --paper: #ffffff;
+  --paper-sunk: #f3f2f6;
+  --text: #19181f;
+  --muted: #646170;
+  --line: rgba(25, 24, 31, 0.12);
+  --accent: #7d67f6;
+  --primary: #6c54ee;
+  --on-accent: #ffffff;
+  --ok: #25af8d;
+  --danger: #d95367;
+  --warning-tone: #e5a300;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: var(--text);
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.deck-stage-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+}
+
+.hit-active {
+  pointer-events: auto;
+}
+
+/* Figma / Aloa Card Shuffle Shell */
+.deck-card {
+  position: relative;
+  width: 176px;
+  height: 202px;
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--card-ink, #ffffff);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 14px 28px rgba(10, 12, 24, 0.26),
+    0 4px 10px rgba(10, 12, 24, 0.14);
+}
+
+.deck-card::before,
+.expand-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    115% 85% at 14% 8%,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.1) 38%,
+    rgba(255, 255, 255, 0) 70%
+  );
+  z-index: 0;
+}
+
+.deck-card > *,
+.expand-shell > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Vivid painterly gradients inspired by the Card Shuffle reference video */
+.grad-focus {
+  --card-ink: #ffffff;
+  --card-sub: rgba(255, 255, 255, 0.84);
+  --card-pill-bg: rgba(255, 255, 255, 0.86);
+  --card-pill-border: rgba(255, 255, 255, 0.94);
+  --card-pill-ink: #35297a;
+  background: linear-gradient(155deg, #baa2ff 0%, #8069f7 48%, #4732d6 100%);
+}
+
+.grad-todo {
+  --card-ink: #191610;
+  --card-sub: rgba(25, 22, 16, 0.72);
+  --card-pill-bg: rgba(255, 255, 255, 0.76);
+  --card-pill-border: rgba(255, 255, 255, 0.9);
+  --card-pill-ink: #2c240c;
+  background: linear-gradient(155deg, #fff18f 0%, #ffd546 48%, #e4a100 100%);
+}
+
+.grad-topic {
+  --card-ink: #0c261d;
+  --card-sub: rgba(12, 38, 29, 0.72);
+  --card-pill-bg: rgba(255, 255, 255, 0.78);
+  --card-pill-border: rgba(255, 255, 255, 0.92);
+  --card-pill-ink: #0c3528;
+  background: linear-gradient(155deg, #b5fae1 0%, #64e3b5 48%, #22ac88 100%);
+}
+
+.grad-screen {
+  --card-ink: #ffffff;
+  --card-sub: rgba(255, 255, 255, 0.84);
+  --card-pill-bg: rgba(255, 255, 255, 0.86);
+  --card-pill-border: rgba(255, 255, 255, 0.94);
+  --card-pill-ink: #47257d;
+  background: linear-gradient(155deg, #ecc9ff 0%, #bd8bf7 48%, #7d49d6 100%);
+}
+
+.grad-fed {
+  --card-ink: #1b1822;
+  --card-sub: rgba(27, 24, 34, 0.72);
+  --card-pill-bg: rgba(255, 255, 255, 0.82);
+  --card-pill-border: rgba(255, 255, 255, 0.94);
+  --card-pill-ink: #262033;
+  background: linear-gradient(155deg, #fbf3da 0%, #ddd2e3 54%, #a898bf 100%);
+}
+
+.frosted-pill {
+  background: var(--card-pill-bg, rgba(255, 255, 255, 0.8));
+  border: 1px solid var(--card-pill-border, rgba(255, 255, 255, 0.9));
+  color: var(--card-pill-ink, #19181f);
+  box-shadow: 0 2px 8px rgba(10, 12, 24, 0.12);
+}
+
+/* Video-style dark matte circular action medallion */
+.medallion-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 20, 26, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 10px 22px rgba(10, 12, 24, 0.28);
+  color: #ffffff;
+  cursor: pointer;
+  transition: transform 170ms cubic-bezier(0.34, 1.4, 0.64, 1), background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.medallion-btn:hover {
+  transform: scale(1.08);
+  background: rgba(20, 20, 26, 0.94);
+}
+
+.medallion-btn:active {
+  transform: scale(0.93);
+}
+
+.medallion-btn.is-active {
+  background: rgba(14, 14, 20, 0.94);
+  border-color: rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 0 0 4px rgba(255, 255, 255, 0.28),
+    0 12px 24px rgba(10, 12, 24, 0.34);
+}
+
+.corner-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 160ms ease, background-color 150ms ease;
+}
+
+.corner-btn:hover {
+  transform: scale(1.09);
+  background: rgba(255, 255, 255, 0.96);
+}
+
+/* Understanding A: Upper Windows Icon Shell + Lower Frosted Blur Text Pane */
+.icon-shell-card {
+  color: #19181f;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.shell-rose {
+  --card-pill-bg: rgba(255, 255, 255, 0.86);
+  --card-pill-border: rgba(255, 255, 255, 0.94);
+  --card-pill-ink: #8f2238;
+  --card-sub: rgba(25, 24, 31, 0.7);
+  background: linear-gradient(155deg, rgba(255, 196, 206, 0.82) 0%, rgba(246, 232, 238, 0.62) 100%);
+  border-color: rgba(255, 196, 206, 0.85);
+}
+
+.shell-cobalt {
+  --card-pill-bg: rgba(255, 255, 255, 0.86);
+  --card-pill-border: rgba(255, 255, 255, 0.94);
+  --card-pill-ink: #27378a;
+  --card-sub: rgba(25, 24, 31, 0.7);
+  background: linear-gradient(155deg, rgba(186, 208, 255, 0.84) 0%, rgba(232, 238, 252, 0.64) 100%);
+  border-color: rgba(196, 214, 255, 0.86);
+}
+
+.shell-amber {
+  --card-pill-bg: rgba(255, 255, 255, 0.84);
+  --card-pill-border: rgba(255, 255, 255, 0.94);
+  --card-pill-ink: #6e4500;
+  --card-sub: rgba(25, 24, 31, 0.7);
+  background: linear-gradient(155deg, rgba(255, 224, 148, 0.86) 0%, rgba(250, 240, 216, 0.64) 100%);
+  border-color: rgba(255, 224, 148, 0.88);
+}
+
+.shell-emerald {
+  --card-pill-bg: rgba(255, 255, 255, 0.86);
+  --card-pill-border: rgba(255, 255, 255, 0.94);
+  --card-pill-ink: #0c4d3b;
+  --card-sub: rgba(25, 24, 31, 0.7);
+  background: linear-gradient(155deg, rgba(168, 242, 214, 0.84) 0%, rgba(226, 248, 240, 0.64) 100%);
+  border-color: rgba(176, 242, 216, 0.86);
+}
+
+.shell-violet {
+  --card-pill-bg: rgba(255, 255, 255, 0.86);
+  --card-pill-border: rgba(255, 255, 255, 0.94);
+  --card-pill-ink: #47257d;
+  --card-sub: rgba(25, 24, 31, 0.7);
+  background: linear-gradient(155deg, rgba(220, 198, 255, 0.84) 0%, rgba(242, 234, 252, 0.64) 100%);
+  border-color: rgba(224, 204, 255, 0.86);
+}
+
+.shell-badge-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.icon-shell-hero-wrap {
+  position: absolute;
+  inset: 16px 0 auto 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.icon-shell-hero {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.icon-shell-card:hover .icon-shell-hero {
+  transform: scale(1.06) rotate(-2deg);
+}
+
+.icon-shell-thumb {
+  width: 96px;
+  height: 92px;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 10px 20px rgba(10, 12, 24, 0.24);
+}
+
+.icon-shell-frost {
+  position: relative;
+  z-index: 2;
+  height: 51%;
+  padding: 9px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  background: rgba(255, 255, 255, 0.74);
+  border-top: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  color: #19181f;
+}
+
+/* Bottom Compact Pagination Dock */
+.deck-dots-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(18, 18, 24, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 20px rgba(8, 10, 20, 0.26);
+}
+
+.dock-icon-btn {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.78);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 140ms ease, transform 140ms ease;
+}
+
+.dock-icon-btn:hover {
+  color: #ffffff;
+  transform: scale(1.1);
+}
+
+/* Expanded FLIP Shell */
+.expand-shell {
+  position: relative;
+  width: 356px;
+  height: 266px;
+  border-radius: 24px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: var(--card-ink, #ffffff);
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.62),
+    0 20px 42px rgba(10, 12, 24, 0.34),
+    0 6px 14px rgba(10, 12, 24, 0.18);
+}
+
+.expand-inner-pane {
+  flex: 1;
+  min-height: 0;
+  margin: 0 10px 8px;
+  border-radius: 16px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #19181f;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.deck-input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(25, 24, 31, 0.16);
+  background: rgba(255, 255, 255, 0.94);
+  color: #19181f;
+  font-size: 12px;
+  outline: none;
+}
+
+.deck-input:focus {
+  border-color: #6c54ee;
+}
+
+.action-chip {
+  padding: 6px 11px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(25, 24, 31, 0.14);
+  background: rgba(25, 24, 31, 0.05);
+  color: #19181f;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 130ms ease;
+}
+
+.action-chip:hover {
+  border-color: rgba(25, 24, 31, 0.34);
+  background: rgba(25, 24, 31, 0.09);
+}
+
+.action-chip:active {
+  transform: scale(0.97);
+}
+
+.action-chip.primary {
+  background: #1a1922;
+  border-color: #1a1922;
+  color: #ffffff;
+}
+
+.action-chip.primary:hover {
+  background: #2b2938;
+  border-color: #2b2938;
+}

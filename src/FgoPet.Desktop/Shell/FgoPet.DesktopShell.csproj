@@ -124,9 +124,19 @@
     </Compile>
     <Compile Include="Desktop\UserProfileWebFactory.cs" />
     <Compile Include="Desktop\SettingsWebRootFactory.cs" />
+    <Page Include="Desktop\CardDeckWindow.xaml">
+      <Link>CardDeck\CardDeckWindow.xaml</Link>
+    </Page>
+    <Compile Include="Desktop\CardDeckWindow.xaml.cs" />
+    <Compile Include="Desktop\CardDeckWebSurfaceFactory.cs" />
+    <Compile Include="Desktop\CardDeckCoordinator.cs" />
+    <Compile Include="Desktop\CardDeckIconStore.cs" />
+    <Compile Include="Desktop\WindowsShellIconExtractor.cs" />
+    <Compile Include="Desktop\WindowFeedWatcher.cs" />
     <Content Include="../../FgoPet.UiSdk/Resources/Web/*" Link="Desktop/ui/settings/root/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Desktop\ui\settings\root\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Desktop\ui\settings\user-profile\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Desktop\ui\card-deck\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="Infrastructure\DialogueWindowPlacementCoordinator.cs">
       <Link>host\DesktopShell\Infrastructure\DialogueWindowPlacementCoordinator.cs</Link>
     </Compile>

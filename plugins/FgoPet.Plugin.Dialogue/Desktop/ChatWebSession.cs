@@ -42,6 +42,7 @@ internal sealed class ChatWebSession : IChatWebSession
         _stickerCatalog = stickerCatalog;
         _dispatcher = Dispatcher.CurrentDispatcher;
         _latestDraft = conversation.InputText;
+        if (_latestDraft.Length > 0) _draftRevision = 1;
         _conversation.PropertyChanged += OnConversationPropertyChanged;
         _conversation.SessionChanged += OnConversationSessionChanged;
         _conversation.RequestCancelled += CancelImageImport;
@@ -571,6 +572,7 @@ internal sealed class ChatWebSession : IChatWebSession
         _lastSnapshotServant = _conversation.ActiveServantId;
         _lastSnapshotConversation = _conversation.CurrentConversationId;
         _latestDraft = _conversation.InputText;
+        if (_latestDraft.Length > 0 && _draftRevision <= 0) _draftRevision = 1;
     }
 
     private string? _lastSnapshotServant;
@@ -629,6 +631,12 @@ internal sealed class ChatWebSession : IChatWebSession
 
     private void OnConversationPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(ConversationViewModel.InputText)
+            && !string.Equals(_latestDraft, _conversation.InputText, StringComparison.Ordinal))
+        {
+            _latestDraft = _conversation.InputText;
+            if (_latestDraft.Length > 0) _draftRevision++;
+        }
         if (args.PropertyName is nameof(ConversationViewModel.ModelStatusText) or nameof(ConversationViewModel.ProviderStatusText)
             || (args.PropertyName == nameof(ConversationViewModel.IsStreaming) && _conversation.IsStreaming)) CancelImageImport();
         ScheduleRefresh();

@@ -2,7 +2,9 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
+using FgoPet.App.CardDeck;
 using FgoPet.App.Panels;
 using FgoPet.App.Windowing;
 using FgoPet.Core.Geometry;
@@ -28,11 +30,29 @@ public partial class PortraitWindow : Window
     private bool _panelOnLeft;
     private DeviceRect? _panelRelativeBounds;
     private bool _marginEntriesOnly;
+    private bool _suppressAttachedPanel;
+    private bool _fileDropActive;
+    private double _windowCatchProgress;
+    private string? _windowCatchApp;
+
+    private static readonly SolidColorBrush FileHaloStroke = CreateFrozenBrush(0xCC, 0x8D, 0x7B, 0xFF);
+    private static readonly SolidColorBrush FileHaloFill = CreateFrozenBrush(0x28, 0x8D, 0x7B, 0xFF);
+    private static readonly SolidColorBrush CatchHaloStroke = CreateFrozenBrush(0x99, 0x6C, 0x54, 0xEE);
+    private static readonly SolidColorBrush CatchHaloFill = CreateFrozenBrush(0x22, 0x6C, 0x54, 0xEE);
+    private static readonly SolidColorBrush CatchArcStroke = CreateFrozenBrush(0xFF, 0x9C, 0x8A, 0xFF);
+    private static readonly SolidColorBrush LockedHaloStroke = CreateFrozenBrush(0xFF, 0x45, 0xD1, 0xA4);
+    private static readonly SolidColorBrush LockedHaloFill = CreateFrozenBrush(0x2B, 0x45, 0xD1, 0xA4);
 
     internal void UseMarginEntries()
     {
         _marginEntriesOnly = true;
         _panelView.UseMarginEntries();
+        ApplyPanelState();
+    }
+
+    internal void SuppressAttachedPanel()
+    {
+        _suppressAttachedPanel = true;
         ApplyPanelState();
     }
 
@@ -72,6 +92,10 @@ public partial class PortraitWindow : Window
                 e.Handled = true;
             }
         };
+        PreviewDragEnter += OnWindowPreviewDragOver;
+        PreviewDragOver += OnWindowPreviewDragOver;
+        PreviewDragLeave += OnWindowPreviewDragLeave;
+        PreviewDrop += OnWindowPreviewDrop;
         ApplyPanelState();
     }
 
@@ -100,7 +124,21 @@ public partial class PortraitWindow : Window
     internal LogicalPoint PortraitHostOffset => new(_portraitOffsetX, _portraitOffsetY);
 
     public event Action? ChatRequested;
+    public event Action<IReadOnlyList<string>>? FilesDropped;
     internal Func<Point, bool>? ManagementHitTest { get; set; }
+
+    internal void SetFileDropHighlight(bool active)
+    {
+        _fileDropActive = active;
+        UpdateDropChargeOverlay();
+    }
+
+    internal void SetWindowCatchProgress(double progress, string? appName)
+    {
+        _windowCatchProgress = double.IsFinite(progress) ? Math.Clamp(progress, 0.0, 1.0) : 0.0;
+        _windowCatchApp = string.IsNullOrWhiteSpace(appName) ? null : appName.Trim();
+        UpdateDropChargeOverlay();
+    }
 
     internal void HandlePortraitClick()
     {
@@ -160,6 +198,9 @@ public partial class PortraitWindow : Window
         if (!ReferenceEquals(Portrait.Content, content)) Portrait.Content = content;
         Portrait.Width = geometry.LogicalSize.Width;
         Portrait.Height = geometry.LogicalSize.Height;
+        DropChargeOverlay.Width = geometry.LogicalSize.Width;
+        DropChargeOverlay.Height = geometry.LogicalSize.Height;
+        SyncDropOverlayLayout();
         if (_panel.State == AttachedPanelState.Collapsed)
         {
             CollapsePanelLayout();
@@ -289,6 +330,7 @@ public partial class PortraitWindow : Window
         Canvas.SetTop(Portrait, _portraitOffsetY);
         Canvas.SetLeft(PanelHost, (panelBounds.Left - hostLeft) / dpi.X);
         Canvas.SetTop(PanelHost, (panelBounds.Top - hostTop) / dpi.Y);
+        SyncDropOverlayLayout();
         Left = hostLeft / dpi.X;
         Top = hostTop / dpi.Y;
         Width = HostCanvas.Width = (hostRight - hostLeft) / dpi.X;
@@ -309,11 +351,12 @@ public partial class PortraitWindow : Window
 
     private void ApplyPanelState()
     {
-        PanelHost.Visibility = !_panel.IsCompactSurfaceActive && (_panel.State == AttachedPanelState.Collapsed
-            || (_marginEntriesOnly && _panel.State != AttachedPanelState.ExpandedFocus))
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        if (_panel.State == AttachedPanelState.Collapsed && _geometry is not null && !_stablePanelLayoutPrepared)
+        PanelHost.Visibility = !_suppressAttachedPanel
+            && (_panel.IsCompactSurfaceActive || (!_marginEntriesOnly && _panel.State != AttachedPanelState.Collapsed)
+                || (_marginEntriesOnly && _panel.State == AttachedPanelState.ExpandedFocus))
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if ((_suppressAttachedPanel || _panel.State == AttachedPanelState.Collapsed) && _geometry is not null && !_stablePanelLayoutPrepared)
         {
             CollapsePanelLayout();
         }
@@ -328,9 +371,113 @@ public partial class PortraitWindow : Window
         _portraitOffsetY = 0;
         Canvas.SetLeft(Portrait, 0);
         Canvas.SetTop(Portrait, 0);
+        SyncDropOverlayLayout();
         Left = portraitLeft;
         Top = portraitTop;
         Width = HostCanvas.Width = geometry.LogicalSize.Width;
         Height = HostCanvas.Height = geometry.LogicalSize.Height;
+    }
+
+    private void OnWindowPreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+        SetFileDropHighlight(true);
+    }
+
+    private void OnWindowPreviewDragLeave(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        SetFileDropHighlight(false);
+    }
+
+    private void OnWindowPreviewDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Handled = true;
+        SetFileDropHighlight(false);
+        var paths = WindowsShellIconExtractor.TryExtractDroppedLocalPaths(e.Data);
+        if (paths.Count > 0)
+        {
+            FilesDropped?.Invoke(paths);
+        }
+    }
+
+    private void SyncDropOverlayLayout()
+    {
+        Canvas.SetLeft(DropChargeOverlay, _portraitOffsetX);
+        Canvas.SetTop(DropChargeOverlay, _portraitOffsetY);
+        if (DropChargeOverlay.Visibility == Visibility.Visible)
+        {
+            UpdateDropChargeOverlay();
+        }
+    }
+
+    private void UpdateDropChargeOverlay()
+    {
+        if (!_fileDropActive && _windowCatchProgress <= 0.0)
+        {
+            DropChargeOverlay.Visibility = Visibility.Collapsed;
+            ChargeArcPath.Visibility = Visibility.Collapsed;
+            ChargeArcPath.Data = null;
+            return;
+        }
+
+        var width = _geometry?.LogicalSize.Width ?? (DropChargeOverlay.Width > 0 ? DropChargeOverlay.Width : 200.0);
+        var height = _geometry?.LogicalSize.Height ?? (DropChargeOverlay.Height > 0 ? DropChargeOverlay.Height : 240.0);
+        DropChargeOverlay.Width = width;
+        DropChargeOverlay.Height = height;
+
+        var radius = Math.Max(36.0, Math.Min(width, height) * 0.32);
+        DropHalo.Width = radius * 2.0;
+        DropHalo.Height = radius * 2.0;
+
+        if (_fileDropActive)
+        {
+            DropHalo.Stroke = FileHaloStroke;
+            DropHalo.Fill = FileHaloFill;
+            DropChargeLabel.Text = "松手喂给玛修";
+            ChargeArcPath.Visibility = Visibility.Collapsed;
+            ChargeArcPath.Data = null;
+        }
+        else
+        {
+            var locked = _windowCatchProgress >= 0.999;
+            DropHalo.Stroke = locked ? LockedHaloStroke : CatchHaloStroke;
+            DropHalo.Fill = locked ? LockedHaloFill : CatchHaloFill;
+            var appText = string.IsNullOrWhiteSpace(_windowCatchApp) ? "窗口" : _windowCatchApp;
+            DropChargeLabel.Text = locked ? $"已接住 · {appText}" : $"接住 · {appText}";
+            ChargeArcPath.Stroke = locked ? LockedHaloStroke : CatchArcStroke;
+
+            var cx = width / 2.0;
+            var cy = height / 2.0;
+            if (locked)
+            {
+                ChargeArcPath.Data = new EllipseGeometry(new Point(cx, cy), radius, radius);
+            }
+            else
+            {
+                const double startAngle = -Math.PI / 2.0;
+                var endAngle = startAngle + (_windowCatchProgress * Math.PI * 2.0);
+                var startPt = new Point(cx + radius * Math.Cos(startAngle), cy + radius * Math.Sin(startAngle));
+                var endPt = new Point(cx + radius * Math.Cos(endAngle), cy + radius * Math.Sin(endAngle));
+                var figure = new PathFigure(
+                    startPt,
+                    [new ArcSegment(endPt, new Size(radius, radius), 0, _windowCatchProgress > 0.5, SweepDirection.Clockwise, true)],
+                    false);
+                ChargeArcPath.Data = new PathGeometry([figure]);
+            }
+            ChargeArcPath.Visibility = Visibility.Visible;
+        }
+
+        DropChargeOverlay.Visibility = Visibility.Visible;
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
     }
 }

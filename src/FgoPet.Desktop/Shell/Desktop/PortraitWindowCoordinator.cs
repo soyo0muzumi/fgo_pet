@@ -54,6 +54,8 @@ public sealed class PortraitWindowCoordinator : IDisposable
     private bool _disposed;
     private FrameworkElement? _view;
 
+    public bool UsePurePortraitTap { get; set; }
+
     public PortraitWindowCoordinator(
         PortraitWindow window,
         IPortraitSurface controller,
@@ -216,7 +218,7 @@ public sealed class PortraitWindowCoordinator : IDisposable
         }
     }
 
-    private bool OnPointerDown(Point windowPoint)
+    internal bool OnPointerDown(Point windowPoint)
     {
         var portraitHit = IsPortraitHit(windowPoint);
         var panelHit = _window.IsAttachedPanelHit(windowPoint);
@@ -256,12 +258,12 @@ public sealed class PortraitWindowCoordinator : IDisposable
         return false;
     }
 
-    private bool OnPointerUp(Point windowPoint)
+    internal bool OnPointerUp(Point windowPoint)
     {
         var gesture = _gesture.Release(windowPoint);
         if (gesture == GestureEvent.Click && _pressWasOnPortrait)
         {
-            _window.HandlePortraitClick();
+            if (!UsePurePortraitTap) _window.HandlePortraitClick();
             if (_controller is IPortraitTapSurface tapSurface) tapSurface.OnPortraitTap();
         }
         _pressWasOnPortrait = false;

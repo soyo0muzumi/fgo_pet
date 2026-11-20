@@ -28,7 +28,8 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     private int _imageLoads;
     private readonly WebSurfacePolicy? _externalLinkPolicy;
     private readonly string _externalLinkToken = Guid.NewGuid().ToString("N");
-    private readonly WebView2 _webView = new();
+    private readonly WebView2? _hwndWebView;
+    private readonly WebView2CompositionControl? _compositionWebView;
     private readonly TextBlock _fallback = new() { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _initialization;
@@ -42,7 +43,8 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         Func<WebSurfaceMessage, CancellationToken, ValueTask<WebSurfaceCommandResult>> commandHandler,
         Action<string>? diagnostics = null, Action<Uri>? openExternalLink = null,
         Func<Uri, CancellationToken, Task<string?>>? loadImagePreview = null,
-        Func<string, CancellationToken, Task<string?>>? loadLocalImage = null)
+        Func<string, CancellationToken, Task<string?>>? loadLocalImage = null,
+        bool useTransparentComposition = false)
     {
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         _assetsDirectory = Path.GetFullPath(assetsDirectory ?? throw new ArgumentNullException(nameof(assetsDirectory)));
@@ -54,10 +56,32 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         _loadLocalImage = loadLocalImage;
         if (openExternalLink is not null || loadImagePreview is not null || loadLocalImage is not null)
             _externalLinkPolicy = new(policy.DocumentUrl, ["web.externalLink", "web.imagePreview", "web.localImage"]);
-        Children.Add(_webView);
+        if (useTransparentComposition)
+            _compositionWebView = new WebView2CompositionControl
+            {
+                DefaultBackgroundColor = System.Drawing.Color.Transparent,
+                AllowExternalDrop = false,
+            };
+        else
+            _hwndWebView = new WebView2();
+        Children.Add(WebElement);
         Children.Add(_fallback);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    public bool UsesTransparentComposition => _compositionWebView is not null;
+    private UIElement WebElement => (UIElement?)_hwndWebView ?? _compositionWebView!;
+    private CoreWebView2? CoreWebView => _hwndWebView?.CoreWebView2 ?? _compositionWebView?.CoreWebView2;
+
+    private Task EnsureCoreAsync(CoreWebView2Environment environment) => _hwndWebView is not null
+        ? _hwndWebView.EnsureCoreWebView2Async(environment)
+        : _compositionWebView!.EnsureCoreWebView2Async(environment);
+
+    private void DisposeWebView()
+    {
+        if (_hwndWebView is not null) _hwndWebView.Dispose();
+        else _compositionWebView?.Dispose();
     }
 
     public WebSurfaceState State { get; private set; } = WebSurfaceState.Initializing;
@@ -86,9 +110,11 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
             Directory.CreateDirectory(_profileDirectory);
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: _profileDirectory);
             if (_disposed) return;
-            await _webView.EnsureCoreWebView2Async(environment);
+            await EnsureCoreAsync(environment);
             if (_disposed) return;
-            var core = _webView.CoreWebView2;
+            if (_compositionWebView is not null)
+                _compositionWebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+            var core = CoreWebView!;
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsWebMessageEnabled = true;
             core.Settings.AreDevToolsEnabled = false;
@@ -151,7 +177,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
             return;
         }
         if (_disposed || State != WebSurfaceState.Ready) return;
-        _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message, MessageJson));
+        CoreWebView?.PostWebMessageAsJson(JsonSerializer.Serialize(message, MessageJson));
     }
 
     public void Dispose()
@@ -174,7 +200,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         try
         {
             using (OperationTiming.StartActivity("web_surface.dispose_webview"))
-                _webView.Dispose();
+                DisposeWebView();
         }
         catch (Exception)
         {
@@ -192,7 +218,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     {
         try
         {
-            if (_webView.CoreWebView2 is not { } core) return;
+            if (CoreWebView is not { } core) return;
             core.NavigationStarting -= OnNavigationStarting;
             core.FrameNavigationStarting -= OnFrameNavigationStarting;
             core.NewWindowRequested -= OnNewWindowRequested;
@@ -227,7 +253,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     private void OpenExternalLink(string url, bool isUserInitiated)
     {
         if (_disposed || State != WebSurfaceState.Ready || _openExternalLink is null
-            || _webView.CoreWebView2?.Source != _policy.DocumentUrl
+            || CoreWebView?.Source != _policy.DocumentUrl
             || !_policy.TryGetExternalLink(url, isUserInitiated, out var external)) return;
         try { _openExternalLink(external!); }
         catch (Exception)
@@ -254,7 +280,8 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (_disposed || State is WebSurfaceState.Failed or WebSurfaceState.Closed) return;
-        var link = _externalLinkPolicy?.ValidateMessage(e.Source, _webView.CoreWebView2?.Source, e.WebMessageAsJson);
+        var currentSource = CoreWebView?.Source;
+        var link = _externalLinkPolicy?.ValidateMessage(e.Source, currentSource, e.WebMessageAsJson);
         if (link?.Type == "web.localImage")
         {
             if (State == WebSurfaceState.Ready && _loadLocalImage is not null
@@ -287,7 +314,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
                 OpenExternalLink(url.GetString()!, true);
             return;
         }
-        var message = _policy.ValidateMessage(e.Source, _webView.CoreWebView2?.Source, e.WebMessageAsJson);
+        var message = _policy.ValidateMessage(e.Source, currentSource, e.WebMessageAsJson);
         if (message is null)
         {
             _diagnostics?.Invoke("WEB_MESSAGE_REJECTED");
@@ -322,7 +349,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         {
             var result = await _commandHandler(message, _lifetime.Token);
             if (_disposed || _lifetime.IsCancellationRequested) return;
-            _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            CoreWebView?.PostWebMessageAsJson(JsonSerializer.Serialize(new
             {
                 type = "command.result", requestId = message.RequestId, success = result.Success,
                 payload = result.Payload, errorCode = result.ErrorCode,
@@ -333,7 +360,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         {
             if (_disposed) return;
             _diagnostics?.Invoke("WEB_COMMAND_FAILED");
-            _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            CoreWebView?.PostWebMessageAsJson(JsonSerializer.Serialize(new
             {
                 type = "command.result", requestId = message.RequestId, success = false, errorCode = "WEB_COMMAND_FAILED",
             }, MessageJson));
@@ -352,7 +379,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         {
             var dataUrl = ExternalImagePreview.IsAllowedUrl(url)
                 ? await _loadImagePreview!(url, _lifetime.Token) : null;
-            if (_disposed || _webView.CoreWebView2?.Source != _policy.DocumentUrl) return;
+            if (_disposed || CoreWebView?.Source != _policy.DocumentUrl) return;
             if (dataUrl is not { Length: <= 5_592_432 } || !dataUrl.StartsWith("data:image/png;base64,", StringComparison.Ordinal)) dataUrl = null;
             PostEvent(new { type = "web.imagePreview.result", imageId, dataUrl,
                 errorCode = dataUrl is null ? "IMAGE_PREVIEW_UNAVAILABLE" : null });
@@ -382,7 +409,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         try
         {
             var dataUrl = await _loadLocalImage!(assetId, _lifetime.Token);
-            if (_disposed || _webView.CoreWebView2?.Source != _policy.DocumentUrl) return;
+            if (_disposed || CoreWebView?.Source != _policy.DocumentUrl) return;
             if (dataUrl is not { Length: <= 5_592_432 } || !dataUrl.StartsWith("data:image/png;base64,", StringComparison.Ordinal)) dataUrl = null;
             PostEvent(new { type = "web.localImage.result", imageId, dataUrl,
                 errorCode = dataUrl is null ? "LOCAL_IMAGE_UNAVAILABLE" : null });
@@ -401,7 +428,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     private void SendTheme()
     {
         if (_disposed || State != WebSurfaceState.Ready) return;
-        _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        CoreWebView?.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             type = "theme.changed", version = _themeVersion, variables = _themeVariables,
         }, MessageJson));
@@ -421,7 +448,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         ThemeAckTimedOut = true;
         _diagnostics?.Invoke("WEB_THEME_ACK_TIMEOUT");
         // One replay is bounded; a silent page never freezes the WPF shell.
-        _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        CoreWebView?.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             type = "theme.changed", version = _themeVersion, variables = _themeVariables,
         }, MessageJson));
@@ -431,7 +458,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     {
         State = WebSurfaceState.Failed;
         ErrorCode = code;
-        _webView.Visibility = Visibility.Collapsed;
+        WebElement.Visibility = Visibility.Collapsed;
         _fallback.Text = "页面暂时无法打开。请稍后重试。";
         _fallback.Visibility = Visibility.Visible;
         _diagnostics?.Invoke(code);
