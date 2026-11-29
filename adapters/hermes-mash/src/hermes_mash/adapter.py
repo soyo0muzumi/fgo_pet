@@ -1,0 +1,455 @@
+"""Stage conversation, durable receipts, and companion lifecycle."""
+
+import asyncio
+from contextlib import aclosing, suppress
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import re
+
+import aiohttp
+
+from .hermes import gateway_input, prompt_for, semantic_ids
+from .patrol import collect_topics, cron_now
+from .proactive import Policy
+from .speech import Speech, VoiceSessionAdapter
+from .stage import StageClient, Wire, audit, discover, parse_frame
+from .state import Fault, identifier, new_id
+
+REQUESTS = {"letter.tear", "letter.history.list", "letter.history.get", "letter.history.continue",
+            "letter.history.delete", "journal.memo.corrected", "journal.memo.deleted"}
+INTERNAL = {"memory", "session_search", "skill_view", "skill_manage", "clarify", "todo",
+            "read_file", "list_files", "search_files", "session_context"}
+
+
+def tool_receipt(kind, event):
+    if kind not in {"tool.started", "tool.completed", "tool.failed"}:
+        return None
+    name = event.get("tool_name") or event.get("name") or event.get("tool")
+    if not isinstance(name, str):
+        return None
+    for prefix in ("mcp_mash_desk_kit_", "mcp_mash-desk-kit_"):
+        name = name.removeprefix(prefix)
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", name) or name in INTERNAL or name.startswith(("memory_", "session_")):
+        return None
+    status = "running" if kind == "tool.started" else (
+        "failed" if kind == "tool.failed" or event.get("is_error") or event.get("error") else "succeeded")
+    labels = {"focus_control": "专注计时", "todo_board": "待办夹", "journal_write": "写入手记",
+              "journal_list": "查看手记", "journal_remove": "移除手记", "stage_express": "角色演出",
+              "web_search": "查找公开资料", "web_extract": "查阅公开资料"}
+    label = labels.get(name)
+    call = event.get("tool_call_id") or event.get("call_id")
+    try:
+        call = identifier(call)
+    except Fault:
+        call = new_id("tool")
+    return {"toolCallId": call, "name": name if label else "hermes_tool",
+            "visibility": "companion_receipt" if label else "collapsed_summary",
+            "status": status,
+            "summary": (label or "Hermes 工具") + {"running": "进行中", "failed": "失败", "succeeded": "已完成"}[status]}
+
+
+class Adapter:
+    def __init__(self, http, root, state, gateway, config, synthesize, memory=None):
+        self.http, self.root, self.state, self.gateway = http, root, state, gateway
+        self.config = config
+        self.memory = memory
+        self.memory_lock = asyncio.Lock()
+        self.policy = Policy(state, config.get("proactive", {}))
+        self.speech = Speech(root, synthesize)
+        self.voice = VoiceSessionAdapter()
+        self.client = None
+        self.role = None
+        self.persona = {}
+        self.profile = {}
+        self.runs = {}
+        self.pending = {}
+        self.tasks = set()
+
+    def hello(self):
+        return {
+            "adapterId": "hermes-mash", "adapterName": "Hermes Companion", "adapterVersion": "0.1.0",
+            "harnessKind": "hermes", "supportedProtocolVersions": ["1.0"], "adapterTier": "L3",
+            "settingsUrl": self.config.get("settings_url"), "workbenchUrl": self.config.get("workbench_url"),
+            "capabilities": {
+                "stageControl": True, "streamingChat": True, "attachments": True, "tearCompaction": True,
+                "letterHistory": {"search": True, "continue": True}, "relationshipProfileSync": True,
+                "memoCorrection": True, "proactiveSchedule": True, "approvalBridge": True,
+                "voice": {"tts": self.config.get("tts_mode", "off") != "off",
+                          "stt": False, "realtimeDuplex": False, "bargeIn": False},
+            },
+        }
+
+    async def run(self):
+        delay = 0.25
+        while True:
+            try:
+                await self.connect()
+                delay = 0.25
+            except (Fault, aiohttp.ClientError, OSError, ValueError, KeyError, TypeError, TimeoutError) as error:
+                audit("stage.connection", "retry", code=error.error["code"] if isinstance(error, Fault)
+                      else "STAGE_RECONNECT")
+            await asyncio.sleep(delay)
+            delay = min(8, delay * 2)
+
+    async def connect(self):
+        self.client = StageClient(self.root, self.http, discover(self.root))
+        hello = await self.client.request("POST", "/v1/adapter/hello", self.hello())
+        if hello["selectedProtocolVersion"] != "1.0" or hello["grantedTier"] != "L3":
+            raise Fault("STAGE_NEGOTIATION_FAILED")
+        snapshot = hello["activeSnapshot"]
+        self.persona = snapshot["persona"]
+        self.profile = snapshot.get("relationshipProfile") or {}
+        self.role = identifier(self.persona["roleId"])
+        self.state.bootstrap(self.role, snapshot["mainChannelId"], snapshot["activeLetterId"])
+        self.state.save_persona(self.role, self.persona)
+        audit("stage.handshake", "accepted")
+        async with self.client.events() as socket:
+            wire = Wire(socket)
+            self.spawn(self.sync_journal(self.role))
+            self.spawn(self.schedule())
+            try:
+                async for message in socket:
+                    if message.type == aiohttp.WSMsgType.TEXT:
+                        await self.receive(wire, message.data)
+                    elif message.type == aiohttp.WSMsgType.ERROR:
+                        raise Fault("STAGE_SOCKET_FAILED", retryable=True)
+            finally:
+                tasks = list(self.tasks)
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                self.runs.clear()
+                self.pending.clear()
+                self.speech.interrupt(self.role)
+                audit("stage.connection", "closed")
+
+    def spawn(self, work):
+        def finished(task):
+            self.tasks.discard(task)
+            if not task.cancelled() and (error := task.exception()):
+                audit("stage.dispatch", "failed", code=error.error["code"] if isinstance(error, Fault)
+                      else "ADAPTER_OPERATION_FAILED")
+        task = asyncio.create_task(work)
+        self.tasks.add(task)
+        task.add_done_callback(finished)
+        return task
+
+    async def receive(self, wire, raw):
+        try:
+            frame = parse_frame(raw)
+        except (Fault, ValueError, AttributeError, KeyError, TypeError):
+            audit("stage.event", "rejected", code="INVALID_REQUEST")
+            return
+        action, payload = frame["type"], frame["payload"]
+        audit("stage.event", "received", request_id=frame["id"])
+        try:
+            data = await self.dispatch(action, payload, frame["id"])
+        except Fault as error:
+            if action in REQUESTS or action.startswith("voice."):
+                await wire.reply(frame, error=error.error)
+            audit("stage.event", "rejected", code=error.error["code"], request_id=frame["id"])
+        except (KeyError, TypeError, ValueError, OSError):
+            if action in REQUESTS:
+                await wire.reply(frame, error=Fault("ADAPTER_OPERATION_FAILED", retryable=True).error)
+            audit("stage.event", "failed", code="ADAPTER_OPERATION_FAILED", request_id=frame["id"])
+        else:
+            if action in REQUESTS:
+                await wire.reply(frame, data=data)
+                audit("stage.receipt", "sent", request_id=frame["id"])
+
+    async def dispatch(self, action, payload, request_id):
+        role = payload.get("roleId", self.role)
+        if action == "persona.sync":
+            identifier(role)
+            previous = self.role
+            self.state.save_persona(role, payload)
+            self.role, self.persona = role, payload
+            if previous != role:
+                # Stage's role activation publishes persona before the first history refresh.
+                self.state.bootstrap(role, f"main:{role}", f"ltr_initial:{role}")
+                if previous in self.runs:
+                    self.runs[previous]["task"].cancel()
+                self.speech.interrupt(previous)
+                self.profile = {}
+                self.spawn(self.activate_role(role))
+            return
+        if role != self.role:
+            raise Fault("ROLE_SWITCH_BLOCKED")
+        if action == "profile.sync":
+            if payload.get("schemaVersion") != "1.0":
+                raise Fault("INVALID_REQUEST")
+            if payload.get("revision", 0) >= self.profile.get("revision", 0):
+                self.profile = payload
+        elif action == "letter.send":
+            self.start_turn(payload)
+        elif action == "letter.stop":
+            run = self.runs.get(role)
+            if run and payload.get("runId") in {None, run["id"]} and payload.get("letterId") == run["letter"]:
+                run["task"].cancel()
+            self.speech.interrupt(role)
+        elif action.startswith("letter.") and action in REQUESTS:
+            if role in self.runs and action not in {"letter.history.get", "letter.history.list"}:
+                raise Fault("ROLE_SWITCH_BLOCKED", "Stop the active turn before changing letters.")
+            result = self.state.letter(action, payload, request_id)
+            if action in {"letter.tear", "letter.history.continue"} or "newActiveLetter" in result:
+                self.speech.interrupt(role)
+            return result
+        elif action.startswith("journal.memo.") and action in REQUESTS:
+            result = self.state.correct(action, payload)
+            if self.memory:
+                self.spawn(self.sync_native_correction(payload, action))
+            self.spawn(self.sync_journal(role))
+            return result
+        elif action in {"interaction.answer_ask", "interaction.decide_approval"}:
+            self.answer(action, payload)
+        elif action == "speech.interrupted":
+            self.speech.interrupt(role, identifier(payload.get("speechId")))
+        elif action == "ambient.pulse":
+            self.spawn(self.pulse(role, payload))
+        elif action == "ambient.proactive_ack":
+            outcome = payload.get("outcome")
+            if outcome in {"spoken", "queued_cue", "ignored", "expired"}:
+                self.policy.ack(role, identifier(payload["proactiveId"]), outcome, datetime.now().astimezone())
+        elif action.startswith("voice."):
+            return await self.voice.handle(action, payload)
+
+    async def activate_role(self, role):
+        await self.sync_journal(role)
+        await self.schedule()
+
+    async def sync_native_correction(self, payload, action):
+        async with self.memory_lock:
+            recent = [item for item in self.state.corrections(payload["roleId"])
+                      if item["entryId"] == payload["entryId"]]
+            latest = max(recent, key=lambda item: datetime.fromisoformat(item["updatedAtUtc"]), default=None)
+            if latest and latest["correctionId"] == payload["correctionId"]:
+                await self.memory(payload, action)
+
+    async def sync_journal(self, role):
+        await self.client.request("POST", "/v1/journal/sync-snapshot",
+                                  {"roleId": role, "entries": self.state.entries(role)})
+
+    def start_turn(self, payload):
+        role = identifier(payload["roleId"])
+        letter = identifier(payload["letterId"])
+        channel = identifier(payload["mainChannelId"])
+        message = identifier(payload["clientMessageId"])
+        if role in self.runs:
+            return
+        self.state.bootstrap(role, channel, letter)
+        active = self.state.active(role, channel, letter)
+        if any(turn["turnId"] == message for turn in active["turns"]):
+            return
+        text = payload.get("text")
+        if not isinstance(text, str) or len(text) > 24000 or payload.get("modality", "text") != "text":
+            raise Fault("INVALID_REQUEST")
+        run = {"id": new_id("run"), "letter": letter, "role": role}
+        self.speech.interrupt(role)
+        self.runs[role] = run
+        run["task"] = self.spawn(self.turn(run, payload, active))
+        run["task"].add_done_callback(lambda _: self.clear_run(role, run))
+
+    def clear_run(self, role, run):
+        if self.runs.get(role) is run:
+            self.runs.pop(role, None)
+
+    async def turn(self, run, payload, letter):
+        role, letter_id = run["role"], run["letter"]
+        fields = {"roleId": role, "letterId": letter_id, "runId": run["id"], "messageId": new_id("msg")}
+        message = payload["clientMessageId"]
+        text = payload["text"]
+        display = {}
+        streamed = []
+        topic = next((entry for entry in self.state.entries(role)
+                      if entry["id"] == payload.get("topicRefId") and entry["chapter"] == "topics"), None)
+        try:
+            await self.client.command("turn.started", {**fields, "mainChannelId": payload["mainChannelId"]})
+            context = letter.get("context")
+            body = {
+                "input": gateway_input(text, payload.get("attachments") or [], self.root),
+                "instructions": prompt_for(self.persona, self.profile, self.state.corrections(role), context, topic),
+            }
+            if context and context["recent"]:
+                body["conversation_history"] = context["recent"]
+            channel_key = sha256(payload["mainChannelId"].encode()).hexdigest()
+            turn_key = sha256(f"{channel_key}/{letter_id}/{message}".encode()).hexdigest()
+            # An explicit fresh session overrides the stable Honcho affinity key on branch/tear.
+            body["session_id"] = letter.get("sessionId") or "mash_" + sha256(
+                f"{channel_key}/{letter_id}/{letter['updatedAtUtc']}".encode()).hexdigest()[:32]
+            async with aclosing(self.gateway.run(body=body, request_id=turn_key, session_key="mash-" + channel_key,
+                                                attached=lambda key: run.update(native=key))) as events:
+                async for kind, event in events:
+                    if kind == "message.delta" and isinstance(event.get("delta"), str) and event["delta"]:
+                        streamed.append(event["delta"])
+                        await self.client.command("turn.delta", {**fields, "channel": "text", "delta": event["delta"]})
+                    receipt = tool_receipt(kind, event)
+                    if receipt:
+                        display[receipt["toolCallId"]] = receipt
+                        await self.client.command("turn.tool", {**fields, **receipt})
+                    elif kind in {"approval.request", "clarify.request"}:
+                        await self.control(kind, fields, run, event)
+                    elif kind == "run.completed":
+                        final = event.get("output") or "".join(streamed)
+                        if not isinstance(final, str) or not final.strip():
+                            raise Fault("HERMES_EMPTY_REPLY")
+                        if not streamed:
+                            await self.client.command("turn.delta", {**fields, "channel": "text", "delta": final})
+                        await self.complete(payload, fields, final, list(display.values()), event.get("session_id") or body["session_id"])
+                        return
+                    elif kind in {"run.cancelled", "run.failed", "run.interrupted"}:
+                        raise Fault("HERMES_RUN_FAILED", retryable=True)
+            raise Fault("HERMES_STREAM_ENDED", retryable=True)
+        except asyncio.CancelledError:
+            with suppress(Fault):
+                await self.fail(fields, "TURN_CANCELLED", False)
+            raise
+        except (Fault, OSError, ValueError, KeyError, TypeError) as error:
+            code = error.error["code"] if isinstance(error, Fault) else "HERMES_RUN_FAILED"
+            audit("turn", "failed", code=code, request_id=message)
+            with suppress(Fault):
+                await self.fail(fields, code, code != "INVALID_ATTACHMENT")
+        finally:
+            self.clear_run(role, run)
+
+    async def fail(self, fields, code, retryable):
+        await self.client.command("turn.failed", {**fields, "errorCode": code,
+                                  "userMessage": "已停笔。" if code == "TURN_CANCELLED" else "这轮暂时无法完成。",
+                                  "retryable": retryable})
+
+    async def complete(self, request, fields, final, tools, session):
+        self.state.record_turn(request, request["clientMessageId"], request["text"], final, tools, session)
+        result = {**fields, "finalText": final, "modality": "text"}
+        await self.client.command("turn.completed", result)
+        if self.config.get("tts_mode") == "all_replies":
+            self.spawn(self.play_reply(fields["roleId"], final))
+        audit("turn", "completed", request_id=request["clientMessageId"])
+
+    async def play_reply(self, role, text):
+        speech = await self.speech.prepare(role, text)
+        if not speech:
+            return
+        try:
+            # The current Stage routes WAV playback through stage.perform.
+            played = await self.client.request("POST", "/v1/stage/perform", {
+                "roleId": role, "correlationId": new_id("perf"), "emotion": "neutral", "speech": speech,
+            })
+            if isinstance(played, dict) and played.get("accepted") is False:
+                self.speech.discard(speech["speechId"])
+        except (Fault, asyncio.CancelledError):
+            self.speech.discard(speech["speechId"])
+            raise
+
+    async def control(self, kind, fields, run, event):
+        approval = kind == "approval.request"
+        prompt_id = identifier(event.get("prompt_id") or event.get("request_id"))
+        revision = event.get("execution_generation") or 1
+        if type(revision) is not int:
+            raise Fault("INVALID_CONTROL")
+        timeout = max(1, min(120, event.get("timeout_s") or 120))
+        choices = event.get("choices") or []
+        action = "approval" if approval else "clarify"
+        message = {**fields, "requestId": prompt_id, "revision": revision,
+                   "expiresAtUtc": (datetime.now(timezone.utc) + timedelta(seconds=timeout)).isoformat(),
+                   "title": "需要确认" if approval else "想向你确认"}
+        if approval:
+            frozen = event.get("command") or event.get("frozenCommandOrArgs") or event.get("description")
+            if not frozen:
+                await self.gateway.respond(run["native"], action, prompt_id, event.get("execution_generation"), "deny")
+                return
+            message.update(description=event.get("description") or "", frozenCommandOrArgs=frozen)
+        else:
+            message["questions"] = [{"questionId": prompt_id, "prompt": event.get("question") or "",
+                                     "options": choices, "multiSelect": bool(event.get("multi_select")),
+                                     "allowFreeText": True}]
+        future = asyncio.get_running_loop().create_future()
+        key = (run["id"], prompt_id)
+        self.pending[key] = (future, revision, fields["roleId"], fields["letterId"], kind, choices)
+        value = "deny" if approval else ""
+        try:
+            await self.client.command("turn.approval" if approval else "turn.ask", message)
+            with suppress(TimeoutError):
+                value = await asyncio.wait_for(future, timeout)
+        finally:
+            self.pending.pop(key, None)
+            with suppress(Fault):
+                await self.gateway.respond(run["native"], action, prompt_id, event.get("execution_generation"), value)
+
+    def answer(self, action, payload):
+        key = (payload.get("runId"), payload.get("requestId"))
+        pending = self.pending.get(key)
+        if not pending:
+            raise Fault("APPROVAL_EXPIRED")
+        future, revision, role, letter, kind, choices = pending
+        if (future.done() or revision != payload.get("revision") or
+                payload.get("roleId", role) != role or payload.get("letterId", letter) != letter):
+            raise Fault("APPROVAL_EXPIRED")
+        if action == "interaction.decide_approval" and kind == "approval.request":
+            decision = payload.get("decision")
+            if decision not in {"allow_once", "cancel", "deny"}:
+                raise Fault("INVALID_REQUEST")
+            future.set_result("once" if decision == "allow_once" and "once" in choices else "deny")
+        elif action == "interaction.answer_ask" and kind == "clarify.request":
+            answers = payload.get("answers") or []
+            if len(answers) != 1 or answers[0].get("questionId") != key[1]:
+                raise Fault("INVALID_REQUEST")
+            answer = answers[0]
+            selected = answer.get("selectedOptionIndices") or []
+            if any(type(index) is not int or not 0 <= index < len(choices) for index in selected):
+                raise Fault("INVALID_REQUEST")
+            value = ", ".join(choices[index] for index in selected)
+            if answer.get("text"):
+                value = "\n".join(part for part in (value, answer["text"][:4000]) if part)
+            future.set_result(value)
+
+    async def pulse(self, role, payload):
+        trigger = payload.get("trigger")
+        if trigger not in {"focus_done", "idle_resumed", "cue_clicked"}:
+            return
+        prefs = self.profile.get("proactivePreferences") or {}
+        if prefs.get("mode") == "off" or self.policy.config.get("mode") == "off" or role != self.role:
+            return
+        topics = [entry for entry in self.state.entries(role) if entry["chapter"] == "topics"]
+        now = datetime.now().astimezone()
+        proposal = new_id("pro")
+        for topic in reversed(topics):
+            if self.policy.reserve(role, proposal, topic["id"], now):
+                break
+        else:
+            if (not topics and trigger == "focus_done" and not (payload.get("dnd") or {}).get("active")
+                    and "nod" in semantic_ids(self.persona, "actions")):
+                if self.policy.reserve(role, proposal, "focus_done", now):
+                    await self.client.request("POST", "/v1/stage/perform",
+                                              {"correlationId": proposal, "roleId": role, "actionId": "nod"})
+            return
+        speech = None
+        try:
+            if self.config.get("tts_mode") in {"proactive_only", "all_replies"}:
+                speech = await self.speech.prepare(role, topic["bodyMarkdown"])
+            body = {"proactiveId": proposal, "roleId": role, "urgency": "normal", "ttlSeconds": 1800,
+                    "topicRefId": topic["id"], "text": topic["bodyMarkdown"][:4000], "actionId": "greet_proactive"}
+            if speech:
+                body["speech"] = speech
+            result = await self.client.request("POST", "/v1/stage/propose-proactive", body)
+            if isinstance(result, dict) and result.get("outcome") in {"spoken", "queued_cue", "ignored", "expired"}:
+                self.policy.ack(role, proposal, result["outcome"], now)
+        except BaseException:
+            if speech:
+                self.speech.discard(speech["speechId"])
+            raise
+
+    async def schedule(self):
+        settings = self.config.get("patrol", {})
+        if not settings.get("enabled", True) or not settings.get("topics"):
+            return
+        # Native Hermes Cron runs configured slots. The same persisted claim gates startup catch-up.
+        if settings.get("catch_up_on_startup", True):
+            await self.patrol_once(cron_now())
+
+    async def patrol_once(self, now, search=None):
+        role = self.role
+        wrote = await collect_topics(self.state, role, self.config.get("patrol", {}), now, search=search)
+        if wrote and role == self.role:
+            await self.sync_journal(role)
+            if "write_journal" in semantic_ids(self.persona, "actions"):
+                await self.client.request("POST", "/v1/stage/perform",
+                                          {"correlationId": new_id("perf"), "roleId": role, "actionId": "write_journal"})

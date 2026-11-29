@@ -1,0 +1,1903 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local Stage RPC 1.0",
+  "description": "v1.1 contract. A WebSocket receipt reuses the request id and type.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/envelope"
+    },
+    {
+      "$ref": "#/$defs/hello"
+    },
+    {
+      "$ref": "#/$defs/receipt"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9_.:-]+$"
+    },
+    "hello": {
+      "type": "object",
+      "properties": {
+        "adapterId": {
+          "$ref": "#/$defs/id"
+        },
+        "adapterName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "adapterVersion": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "harnessKind": {
+          "$ref": "#/$defs/id"
+        },
+        "supportedProtocolVersions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 24
+          },
+          "maxItems": 16
+        },
+        "adapterTier": {
+          "enum": [
+            "L1",
+            "L2",
+            "L3"
+          ]
+        },
+        "settingsUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "workbenchUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "stageControl": {
+              "const": true
+            },
+            "streamingChat": {
+              "type": "boolean"
+            },
+            "attachments": {
+              "type": "boolean"
+            },
+            "tearCompaction": {
+              "type": "boolean"
+            },
+            "letterHistory": {
+              "type": "object",
+              "properties": {
+                "search": {
+                  "type": "boolean"
+                },
+                "continue": {
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "relationshipProfileSync": {
+              "type": "boolean"
+            },
+            "memoCorrection": {
+              "type": "boolean"
+            },
+            "proactiveSchedule": {
+              "type": "boolean"
+            },
+            "approvalBridge": {
+              "type": "boolean"
+            },
+            "voice": {
+              "type": "object",
+              "properties": {
+                "tts": {
+                  "type": "boolean"
+                },
+                "stt": {
+                  "type": "boolean"
+                },
+                "realtimeDuplex": {
+                  "type": "boolean"
+                },
+                "bargeIn": {
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "stageControl"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "adapterId",
+        "adapterName",
+        "adapterVersion",
+        "harnessKind",
+        "supportedProtocolVersions",
+        "adapterTier",
+        "capabilities"
+      ],
+      "additionalProperties": false
+    },
+    "receipt": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "data": {},
+        "error": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "$ref": "#/$defs/id"
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "retryable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "code",
+                "message",
+                "retryable"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data",
+        "error"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "error": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "audio": {
+      "type": "object",
+      "properties": {
+        "speechId": {
+          "$ref": "#/$defs/id"
+        },
+        "format": {
+          "enum": [
+            "wav",
+            "pcm_s16le_24k"
+          ]
+        },
+        "filePath": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "audioBase64": {
+          "type": "string",
+          "maxLength": 5592408
+        },
+        "transcript": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "interruptible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "speechId",
+        "format"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "filePath"
+          ],
+          "not": {
+            "required": [
+              "audioBase64"
+            ]
+          }
+        },
+        {
+          "required": [
+            "audioBase64"
+          ],
+          "not": {
+            "required": [
+              "filePath"
+            ]
+          }
+        }
+      ]
+    },
+    "relationshipProfile": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0"
+        },
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "updatedAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "identityOverlay": {
+          "type": "object",
+          "properties": {
+            "userNickname": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "speechStyleNotes": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "relationshipState": {
+          "type": "object",
+          "properties": {
+            "bondedSinceUtc": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "companionDays": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sharedFocusMinutes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "milestones": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "maxItems": 500
+            }
+          },
+          "required": [
+            "companionDays",
+            "sharedFocusMinutes",
+            "milestones"
+          ],
+          "additionalProperties": false
+        },
+        "confirmedPreferences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "updatedAtUtc": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "updatedAtUtc"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500
+        },
+        "memoryCorrections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "correctionId": {
+                "$ref": "#/$defs/id"
+              },
+              "action": {
+                "enum": [
+                  "correct",
+                  "delete"
+                ]
+              },
+              "wrongClaim": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "correctedFact": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "updatedAtUtc": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "syncState": {
+                "enum": [
+                  "pending_sync",
+                  "synced"
+                ]
+              }
+            },
+            "required": [
+              "correctionId",
+              "action",
+              "wrongClaim",
+              "updatedAtUtc",
+              "syncState"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 4000
+        },
+        "proactivePreferences": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "off",
+                "gentle",
+                "active"
+              ]
+            },
+            "quietHoursLocal": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}$"
+              },
+              "maxItems": 24
+            }
+          },
+          "required": [
+            "mode",
+            "quietHoursLocal"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "roleId",
+        "revision",
+        "updatedAtUtc",
+        "identityOverlay",
+        "relationshipState",
+        "confirmedPreferences",
+        "memoryCorrections",
+        "proactivePreferences"
+      ],
+      "additionalProperties": false
+    },
+    "letter.send": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "mainChannelId": {
+          "$ref": "#/$defs/id"
+        },
+        "clientMessageId": {
+          "$ref": "#/$defs/id"
+        },
+        "modality": {
+          "enum": [
+            "text",
+            "voice_note"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "topicRefId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "image",
+                  "file",
+                  "window"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "mime": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "localPath": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "textExcerpt": {
+                "type": "string",
+                "maxLength": 6000
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "mime"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 10
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "mainChannelId",
+        "clientMessageId",
+        "modality",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "letter.stop": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "runId": {
+          "$ref": "#/$defs/id"
+        },
+        "mainChannelId": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "runId",
+        "mainChannelId"
+      ],
+      "additionalProperties": false
+    },
+    "letter.tear": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "mainChannelId": {
+          "$ref": "#/$defs/id"
+        },
+        "reason": {
+          "enum": [
+            "user_tear"
+          ]
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "mainChannelId",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "letter.history.list": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "cursor": {
+          "$ref": "#/$defs/id"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "roleId"
+      ],
+      "additionalProperties": false
+    },
+    "letter.history.get": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId"
+      ],
+      "additionalProperties": false
+    },
+    "letter.history.continue": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "mainChannelId": {
+          "$ref": "#/$defs/id"
+        },
+        "mode": {
+          "enum": [
+            "branch_new",
+            "reopen"
+          ],
+          "default": "branch_new"
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "mainChannelId"
+      ],
+      "additionalProperties": false
+    },
+    "letter.history.delete": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId"
+      ],
+      "additionalProperties": false
+    },
+    "turn.started": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "runId": {
+          "$ref": "#/$defs/id"
+        },
+        "mainChannelId": {
+          "$ref": "#/$defs/id"
+        },
+        "messageId": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "runId",
+        "mainChannelId",
+        "messageId"
+      ],
+      "additionalProperties": false
+    },
+    "turn.delta": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "runId": {
+          "$ref": "#/$defs/id"
+        },
+        "messageId": {
+          "$ref": "#/$defs/id"
+        },
+        "channel": {
+          "enum": [
+            "text",
+            "reasoning"
+          ]
+        },
+        "delta": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "runId",
+        "messageId",
+        "channel",
+        "delta"
+      ],
+      "additionalProperties": false
+    },
+    "turn.tool": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "runId": {
+          "$ref": "#/$defs/id"
+        },
+        "toolCallId": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "visibility": {
+          "enum": [
+            "companion_receipt",
+            "collapsed_summary"
+          ]
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "runId",
+        "toolCallId",
+        "name",
+        "visibility",
+        "status",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "turn.ask": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "runId": {
+          "$ref": "#/$defs/id"
+        },
+        "requestId": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expiresAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "runId",
+        "requestId",
+        "revision",
+        "expiresAtUtc",
+        "title",
+        "questions"
+      ],
+      "additionalProperties": false
+    },
+    "turn.approval": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "runId": {
+          "$ref": "#/$defs/id"
+        },
+        "requestId": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expiresAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "frozenCommandOrArgs": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 500000
+            },
+            {
+              "type": "object"
+            },
+            {
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "runId",
+        "requestId",
+        "revision",
+        "expiresAtUtc",
+        "title",
+        "description",
+        "frozenCommandOrArgs"
+      ],
+      "additionalProperties": false
+    },
+    "turn.completed": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "runId": {
+          "$ref": "#/$defs/id"
+        },
+        "messageId": {
+          "$ref": "#/$defs/id"
+        },
+        "modality": {
+          "enum": [
+            "text",
+            "voice_note"
+          ]
+        },
+        "finalText": {
+          "type": "string",
+          "maxLength": 160000
+        },
+        "transcript": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "emotion": {
+          "$ref": "#/$defs/id"
+        },
+        "actionId": {
+          "$ref": "#/$defs/id"
+        },
+        "stickerId": {
+          "$ref": "#/$defs/id"
+        },
+        "speech": {
+          "$ref": "#/$defs/audio"
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "runId",
+        "messageId",
+        "finalText"
+      ],
+      "additionalProperties": false
+    },
+    "turn.failed": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "runId": {
+          "$ref": "#/$defs/id"
+        },
+        "errorCode": {
+          "$ref": "#/$defs/id"
+        },
+        "userMessage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "roleId",
+        "letterId",
+        "runId",
+        "errorCode",
+        "userMessage",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "journalEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "chapter": {
+          "enum": [
+            "diary",
+            "memo",
+            "topics"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "bodyMarkdown": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "mood": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stickerId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "imageAssetOrUrl": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "anyOf": [
+            {
+              "enum": [
+                "auto_noted",
+                "user_corrected",
+                "pending_sync"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "originalClaim": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 4000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "$ref": "#/$defs/id"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                "capturedAtUtc": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "platform",
+                "title",
+                "url",
+                "capturedAtUtc"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "roleId",
+        "chapter",
+        "title",
+        "bodyMarkdown",
+        "createdAtUtc",
+        "updatedAtUtc"
+      ],
+      "additionalProperties": false
+    },
+    "journal.sync-snapshot": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/journalEntry"
+          },
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "roleId",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "journal.memo.corrected": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "entryId": {
+          "$ref": "#/$defs/id"
+        },
+        "correctionId": {
+          "$ref": "#/$defs/id"
+        },
+        "wrongClaim": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "correctedFact": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roleId",
+        "entryId",
+        "correctionId",
+        "wrongClaim",
+        "correctedFact",
+        "updatedAtUtc"
+      ],
+      "additionalProperties": false
+    },
+    "journal.memo.deleted": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "entryId": {
+          "$ref": "#/$defs/id"
+        },
+        "correctionId": {
+          "$ref": "#/$defs/id"
+        },
+        "targetClaim": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "deletedAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roleId",
+        "entryId",
+        "correctionId",
+        "targetClaim",
+        "deletedAtUtc"
+      ],
+      "additionalProperties": false
+    },
+    "envelope": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "protocolVersion": {
+          "const": "1.0"
+        },
+        "type": {
+          "$ref": "#/$defs/id"
+        },
+        "timestampUtc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "payload": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "protocolVersion",
+        "type",
+        "timestampUtc",
+        "seq",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "letter.send"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/letter.send"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "letter.stop"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/letter.stop"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "letter.tear"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/letter.tear"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "letter.history.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/letter.history.list"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "letter.history.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/letter.history.get"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "letter.history.continue"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/letter.history.continue"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "letter.history.delete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/letter.history.delete"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "turn.started"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/turn.started"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "turn.delta"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/turn.delta"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "turn.tool"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/turn.tool"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "turn.ask"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/turn.ask"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "turn.approval"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/turn.approval"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "turn.completed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/turn.completed"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "turn.failed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/turn.failed"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "journal.memo.corrected"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/journal.memo.corrected"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "journal.memo.deleted"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/journal.memo.deleted"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "profile.sync"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/relationshipProfile"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "journal.sync-snapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/journal.sync-snapshot"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "voice.session.state"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/voice.session.state"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "voice.transcript.delta"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/voice.transcript.delta"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "voice.transcript.committed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/voice.transcript.committed"
+                  },
+                  {
+                    "$ref": "#/$defs/receipt"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "journal.upsert": {
+      "$ref": "#/$defs/journalEntry"
+    },
+    "journal.list": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "chapter": {
+          "enum": [
+            "diary",
+            "memo",
+            "topics"
+          ]
+        }
+      },
+      "required": [
+        "roleId"
+      ],
+      "additionalProperties": false
+    },
+    "journal.remove": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "entryId": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "roleId",
+        "entryId"
+      ],
+      "additionalProperties": false
+    },
+    "voice.session.state": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "state": {
+          "enum": [
+            "idle",
+            "listening",
+            "thinking",
+            "speaking",
+            "interrupted"
+          ]
+        }
+      },
+      "required": [
+        "roleId",
+        "sessionId",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "voice.transcript.delta": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "mainChannelId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "speaker": {
+          "enum": [
+            "user",
+            "assistant"
+          ]
+        },
+        "modality": {
+          "enum": [
+            "voice_call_turn",
+            "voice_note"
+          ]
+        },
+        "delta": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "roleId",
+        "sessionId",
+        "mainChannelId",
+        "letterId",
+        "speaker",
+        "modality",
+        "delta"
+      ],
+      "additionalProperties": false
+    },
+    "voice.transcript.committed": {
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "$ref": "#/$defs/id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "mainChannelId": {
+          "$ref": "#/$defs/id"
+        },
+        "letterId": {
+          "$ref": "#/$defs/id"
+        },
+        "speaker": {
+          "enum": [
+            "user",
+            "assistant"
+          ]
+        },
+        "modality": {
+          "enum": [
+            "voice_call_turn",
+            "voice_note"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "roleId",
+        "sessionId",
+        "mainChannelId",
+        "letterId",
+        "speaker",
+        "modality",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

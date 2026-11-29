@@ -1,0 +1,70 @@
+# Hermes Mash adapter
+
+`hermes-mash` connects Hermes Agent to the Windows Mash.Stage host as a Local Stage RPC L3 adapter. The `mash-desk-kit` MCP server exposes semantic performance, journal entries, Focus and Todo through stdio. Both use the active Hermes profile for configuration and adapter data. Run them against the same Hermes home that owns the Desktop Gateway settings, including when the installation and profile live in different directories.
+
+## Runtime
+
+The target is Hermes Agent v0.23.4 with its native Python environment and MCP SDK 2.x. Use the same profile and Python environment for the adapter, MCP server and Cron scripts. The Gateway API server must be listening on IPv4 loopback with its native API Server Key available to that profile. The adapter reads the key from the native YAML configuration, environment or Hermes profile secret loader. Models, TTS and web search providers are configured by Hermes.
+
+From an environment where the package is available, use:
+
+```powershell
+python -m hermes_mash doctor
+python -m hermes_mash install
+python -m hermes_mash run
+```
+
+`doctor` probes the authenticated Gateway model catalog and checks discovery, MCP configuration and declared TTS settings. `install` registers the stdio MCP server and the two silent Hermes Cron scripts in the active profile. Run it again to apply Cron expression changes. It checks for conflicting server or script entries before replacing anything it owns. `run` opens the Stage adapter connection and reconnects when the Stage restarts.
+
+For local source development, add this package's `src` directory to `PYTHONPATH` before running the commands. For durable MCP and Cron registration, the same Python must be able to import `hermes_mash` without relying on the invoking shell's `PYTHONPATH`.
+
+## Hermes configuration
+
+Set adapter options under `plugins.entries.hermes-mash.config` in the active profile's `config.yaml`. [The configuration schema](config.schema.json) lists the available fields.
+
+```yaml
+plugins:
+  entries:
+    hermes-mash:
+      config:
+        role_id: official.mash
+        tts_mode: off
+        proactive:
+          mode: gentle
+          min_cooldown_minutes: 30
+          daily_budget: 8
+        patrol:
+          enabled: true
+          cron: "0 9 * * *"
+          catch_up_on_startup: true
+          topics: []
+          search_tool: web_search
+        diary:
+          enabled: true
+          daily_summary_cron: "30 22 * * *"
+```
+
+Cron follows the Hermes profile clock, which defaults to local system time. Patrol has no configured topic by default. With topics configured, it uses Hermes `web_search` and its configured provider. Results are deduplicated by source URL or headline and saved to `topics`. Startup catch-up and Cron share a durable admission record, so the default daily patrol can run at most once per local day. The diary records daily letter and available Focus counts. Each job delivers locally and uses Stage RPC to refresh the journal when connected.
+
+Enable `proactive_only` or `all_replies` to use the configured Hermes TTS provider. The adapter assembles a PCM WAV in the Stage cache and uses FFmpeg when a segment needs conversion. Microphone capture and realtime voice capabilities remain disabled.
+
+## State and protocol
+
+- Stage discovery uses `runtime/stage-endpoint.json` below `FGO_PET_STAGE_ROOT` or the standard Windows Stage root. Audio goes under the same root at `runtime/tts-cache/`.
+- Adapter data lives in `HERMES_HOME/mash-data/<roleId>/`. Each role's history and revision are stored together in an atomically replaced `letters.json`. The journal and its correction records are committed together in `journal.json`.
+- Main Channel identity stays stable across letters. Tear and branch create a new Hermes API session with a bounded source preview and recent turns. Hermes keeps its own context window and memory retention. Deleting a letter removes the adapter archive and returns a versioned Stage receipt.
+- A memo receipt acknowledges the durable adapter journal and correction overlay. Every turn includes the overlay and current Stage profile. Exact matches in native curated memory are also updated or removed when possible.
+- Stage publishes `focus_done` after the Focus owner commits a work phase, `idle_resumed` from the desktop activity sensor, and `cue_clicked` from the Stage cue. Stage decides whether to present immediately or queue a cue. The adapter records the acknowledgment to update cooldown and budget.
+- The MCP tools are `stage_express`, `journal_write`, `journal_list`, `journal_remove`, `focus_control` and `todo_board`. Todo changes use the Stage ETag, and completing a task with open steps requires explicit confirmation.
+
+## Verification
+
+Run the Python integration suite and the Stage runner from the repository worktree with an interpreter that has the project's dependencies and pytest.
+
+```powershell
+$env:PYTHONPATH = Join-Path (Get-Location) adapters/hermes-mash/src
+python -m pytest -q adapters/hermes-mash/tests
+dotnet run --project tests/FgoPet.StageRpc.Conformance -c Release -- check --tier L3 -- python adapters/hermes-mash/tests/conformance_adapter.py
+```
+
+The L3 launcher runs the shipping adapter entry point against a temporary Hermes home and a synthetic loopback Gateway. Native probes exercise the installed Hermes parser and Cron scheduler without model calls.

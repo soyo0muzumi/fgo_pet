@@ -1,0 +1,228 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timezone
+import wave
+
+import aiohttp
+import pytest
+
+from fixtures import CHANNEL, LETTER, ROLE, HermesMock, StageMock, host
+from hermes_mash.adapter import Adapter
+from hermes_mash.hermes import Gateway
+from hermes_mash.mcp_server import DeskKit, make_server
+from hermes_mash.patrol import collect_topics
+from hermes_mash.speech import Speech
+from hermes_mash.stage import StageClient
+from hermes_mash.state import Fault, State
+
+
+async def synthesize(text, path):
+    with wave.open(str(path), "wb") as stream:
+        stream.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+        stream.writeframes(b"\0" * 20)
+
+
+@asynccontextmanager
+async def connected(tmp_path, config=None):
+    mock = StageMock(tmp_path)
+    native = HermesMock()
+    async with host(mock.app) as base, host(native.app) as api, aiohttp.ClientSession(trust_env=False) as http:
+        mock.endpoint(base)
+        state = State(tmp_path / "state")
+        adapter = Adapter(http, tmp_path, state, Gateway(http, api, "synthetic-key"), config or {}, synthesize)
+        task = asyncio.create_task(adapter.run())
+        try:
+            socket = await asyncio.wait_for(mock.connections.get(), 5)
+            yield mock, native, adapter, socket
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
+def send(letter=LETTER, key="user-1"):
+    return {"mainChannelId": CHANNEL, "letterId": letter, "clientMessageId": key, "modality": "text",
+            "text": "synthetic query", "attachments": []}
+
+
+def test_wire_branch_receipts_retry_and_tool_projection(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, native, adapter, ws):
+            assert stage.hellos[0]["capabilities"]["voice"]["stt"] is False
+            assert stage.hellos[0]["adapterTier"] == "L3"
+            await stage.send(ws, "letter.send", send())
+            await stage.wait_for("commands/turn.completed")
+            active = await stage.request(ws, "letter.history.get", {"letterId": LETTER})
+            receipts = active["data"]["turns"][-1]["toolReceipts"]
+            assert [row["visibility"] for row in receipts] == ["companion_receipt", "collapsed_summary"]
+            assert "PRIVATE_TEST_SENTINEL" not in str(receipts)
+            assert "new fixture" in native.calls[0]["instructions"]
+            torn = await stage.request(ws, "letter.tear", {"mainChannelId": CHANNEL, "letterId": LETTER})
+            assert torn["ok"] and torn["data"]["sealedLetter"]["turns"] == active["data"]["turns"]
+            branched = await stage.request(ws, "letter.history.continue", {"mainChannelId": CHANNEL, "letterId": LETTER})
+            branch = branched["data"]["activeLetter"]["letterId"]
+            await stage.send(ws, "letter.send", send(branch, "user-2"))
+            await stage.wait_for("commands/turn.completed")
+            assert native.calls[0]["session_id"] != native.calls[1]["session_id"]
+            assert native.calls[1]["conversation_history"][-1]["content"] == "Synthetic reply."
+            deleted = await stage.request(ws, "letter.history.delete", {"letterId": LETTER})
+            assert deleted["ok"] and deleted["data"]["deletedLetterId"] == LETTER
+            assert not (await stage.request(ws, "letter.history.get", {"letterId": LETTER}))["ok"]
+    asyncio.run(case())
+
+
+def test_reconnect_resends_correction_snapshot(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, _, adapter, ws):
+            await stage.wait_for("journal/sync-snapshot")
+            payload = {"entryId": "memo", "correctionId": "corr", "wrongClaim": "stale", "correctedFact": "fresh",
+                       "updatedAtUtc": "2026-11-28T02:00:00Z"}
+            receipt = await stage.request(ws, "journal.memo.corrected", payload)
+            assert receipt["data"] == {"correctionId": "corr", "persisted": True}
+            await stage.wait_for("journal/sync-snapshot")
+            await ws.close()
+            second = await asyncio.wait_for(stage.connections.get(), 5)
+            snapshot = await stage.wait_for("journal/sync-snapshot")
+            assert snapshot["entries"][0]["bodyMarkdown"] == "fresh"
+            assert (await stage.request(second, "journal.memo.corrected", payload))["ok"]
+            removed = await stage.request(second, "journal.memo.deleted", {
+                "correctionId": "deleted", "entryId": "memo", "targetClaim": "fresh",
+                "deletedAtUtc": "2026-11-28T03:00:00Z"})
+            assert removed["ok"]
+            assert State(tmp_path / "state").entries(ROLE) == []
+    asyncio.run(case())
+
+
+def test_approval_binds_to_exact_revision_and_stops_on_disconnect(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, native, _, ws):
+            native.control = {"kind": "approval.request", "prompt_id": "approval-one", "execution_generation": 7,
+                              "command": "synthetic command", "choices": ["once", "deny"]}
+            await stage.send(ws, "letter.send", send())
+            approval = await stage.wait_for("commands/turn.approval")
+            assert approval["frozenCommandOrArgs"] == "synthetic command"
+            await stage.send(ws, "interaction.decide_approval", {"runId": approval["runId"],
+                             "requestId": approval["requestId"], "revision": 6, "decision": "allow_once"})
+            await ws.close()
+            await asyncio.wait_for(native.resolved.wait(), 5)
+            assert native.controls == [{"request_id": "approval-one", "execution_generation": 7, "choice": "deny"}]
+            await asyncio.wait_for(stage.connections.get(), 5)
+            assert native.stops == ["native-1"]
+    asyncio.run(case())
+
+
+def test_clarification_and_user_stop(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, native, _, ws):
+            native.control = {"kind": "clarify.request", "prompt_id": "ask-one", "execution_generation": 3,
+                              "question": "Which option?", "choices": ["A", "B"]}
+            await stage.send(ws, "letter.send", send())
+            ask = await stage.wait_for("commands/turn.ask")
+            await stage.send(ws, "interaction.answer_ask", {"runId": ask["runId"], "requestId": "ask-one",
+                             "revision": 3, "answers": [{"questionId": "ask-one", "selectedOptionIndices": [1]}]})
+            await stage.wait_for("commands/turn.completed")
+            assert native.controls == [{"request_id": "ask-one", "execution_generation": 3, "answer": "B"}]
+            native.resolved.clear()
+            await stage.send(ws, "letter.send", send(key="user-2"))
+            ask = await stage.wait_for("commands/turn.ask")
+            await stage.send(ws, "letter.stop", {"runId": ask["runId"], "letterId": LETTER})
+            assert (await stage.wait_for("commands/turn.failed"))["errorCode"] == "TURN_CANCELLED"
+            assert native.stops == ["native-2"]
+    asyncio.run(case())
+
+
+def test_todo_preserves_conflict_and_confirmation_and_mcp_lists_tools(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, _, adapter, _):
+            desk = DeskKit(StageClient(tmp_path, adapter.http), adapter.state, ROLE)
+            with pytest.raises(Fault, match="TODO_CONFLICT") as conflict:
+                await desk.todo("update", "task-one", "all", "stale", None, False, {"title": "Fixture"})
+            assert conflict.value.data == {"etag": "current"}
+            with pytest.raises(Fault, match="TODO_CONFIRM_INCOMPLETE_STEPS"):
+                await desk.todo("completion", "task-one", "all", "current", True, False, {})
+            body = await stage.wait_for("todo/items/task-one/completion")
+            assert body == {"expectedEtag": "current", "completed": True, "confirmIncompleteSteps": False}
+            server = make_server(tmp_path, adapter.state, ROLE)
+            assert {tool.name for tool in await server.list_tools()} == {
+                "stage_express", "journal_write", "journal_list", "journal_remove", "focus_control", "todo_board"}
+    asyncio.run(case())
+
+
+def test_patrol_dedupes_and_is_silent_until_pulse(tmp_path):
+    async def case():
+        seen = []
+        async def search(topic, tool):
+            seen.append((topic, tool))
+            return [{"title": "Fixture", "url": "https://example.com/release", "body": "Public release."}] * 2
+
+        async with connected(tmp_path) as (stage, _, adapter, ws):
+            now = datetime(2026, 11, 28, 16, tzinfo=timezone.utc)
+            config = {"topics": ["fixture topic"]}
+            await stage.wait_for("journal/sync-snapshot")
+            assert await collect_topics(adapter.state, ROLE, config, now, search=search)
+            assert not await collect_topics(State(tmp_path / "state"), ROLE, config, now, search=search, scheduled=True)
+            assert seen == [("fixture topic", "web_search")]
+            assert len(adapter.state.entries(ROLE)) == 1
+            assert stage.events.empty()
+            await stage.send(ws, "ambient.pulse", {"trigger": "focus_done", "context": {}, "dnd": {"active": False}})
+            proposal = await stage.wait_for("stage/propose-proactive")
+            await stage.send(ws, "ambient.proactive_ack", {"proactiveId": proposal["proactiveId"], "outcome": "ignored"})
+            assert proposal["topicRefId"] == adapter.state.entries(ROLE)[0]["id"]
+    asyncio.run(case())
+
+
+def test_tts_interruption_cancels_pending_and_clears_published(tmp_path):
+    async def case():
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+        async def slow(text, path):
+            await synthesize(text, path)
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+        async with connected(tmp_path) as (stage, _, adapter, ws):
+            adapter.speech.synthesize = slow
+            waiting = asyncio.create_task(adapter.speech.prepare(ROLE, "Hello"))
+            await asyncio.wait_for(started.wait(), 5)
+            key = next(iter(adapter.speech.pending))
+            await stage.send(ws, "speech.interrupted", {"speechId": key, "reason": "user_stop"})
+            assert await asyncio.wait_for(waiting, 5) is None and cancelled.is_set()
+            assert list(adapter.speech.cache.glob("*.wav")) == []
+            speech = Speech(tmp_path, synthesize)
+            audio = await speech.prepare(ROLE, "Hello")
+            assert list(speech.cache.glob("*.wav"))
+            speech.interrupt(ROLE, audio["speechId"])
+            assert list(speech.cache.glob("*.wav")) == []
+    asyncio.run(case())
+
+
+
+
+def test_mcp_stdio_roundtrip(tmp_path):
+    import os
+    import sys
+    from mcp.client.session import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+
+    async def case():
+        async with connected(tmp_path) as (_, _, _, _):
+            home = tmp_path / "mcp-hermes"
+            home.mkdir()
+            environment = {"HERMES_HOME": str(home), "FGO_PET_STAGE_ROOT": str(tmp_path),
+                           "PYTHONDONTWRITEBYTECODE": "1"}
+            if os.environ.get("PYTHONPATH"):
+                environment["PYTHONPATH"] = os.environ["PYTHONPATH"]
+            params = StdioServerParameters(command=sys.executable, args=["-m", "hermes_mash.mcp_server"],
+                                           env=environment)
+            async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as client:
+                await client.initialize()
+                tools = await client.list_tools()
+                assert len(tools.tools) == 6
+                written = await client.call_tool("journal_write",
+                    {"chapter": "memo", "title": "Fixture memo", "body_markdown": "Synthetic fact."})
+                assert not written.is_error and written.structured_content["ok"]
+                listed = await client.call_tool("journal_list", {"chapter": "memo"})
+                assert listed.structured_content["data"][0]["title"] == "Fixture memo"
+    asyncio.run(case())

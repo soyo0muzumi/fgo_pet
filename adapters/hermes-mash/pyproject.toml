@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hermes-mash"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.11,<4", "croniter>=3,<7", "mcp>=2.3,<3", "pydantic>=2,<3", "ruamel.yaml>=0.18,<1"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+hermes-mash = "hermes_mash.__main__:main"
+mash-desk-kit = "hermes_mash.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

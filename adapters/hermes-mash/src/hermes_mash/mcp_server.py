@@ -1,0 +1,193 @@
+"""Mash Desk Kit tools, exposed over standard MCP stdio."""
+
+import asyncio
+from typing import Any
+from urllib.parse import urlsplit
+
+import aiohttp
+from mcp.server.mcpserver import MCPServer
+from pydantic import BaseModel
+
+from .hermes import MICRO_ACTIONS, semantic_ids
+from .stage import StageClient, stage_root
+from .state import Fault, State, identifier, new_id, utcnow
+
+
+class ToolResult(BaseModel):
+    ok: bool
+    data: Any = None
+    error: dict | None = None
+
+
+class DeskKit:
+    def __init__(self, client, state, role, persona=None):
+        self.client, self.state, self.role, self.persona = client, state, role, persona or {}
+
+    async def express(self, action_id, emotion, look_at, posture):
+        if not any((action_id, emotion, look_at, posture)):
+            raise Fault("INVALID_REQUEST", "Supply a semantic intent.")
+        for value in (action_id, emotion, look_at, posture):
+            if value is not None:
+                identifier(value)
+        if not self.persona:
+            raise Fault("STAGE_OFFLINE", "The semantic catalog has not been synchronized.", True)
+        if action_id in MICRO_ACTIONS or (action_id and self.persona
+                                        and action_id not in semantic_ids(self.persona, "actions")):
+            raise Fault("INVALID_REQUEST", "Choose a published semantic action.")
+        if emotion and self.persona and emotion not in semantic_ids(self.persona, "emotions"):
+            raise Fault("INVALID_REQUEST", "Choose a published emotion.")
+        if look_at not in {None, "user", "journal", "todo", "focus", "letter", "drawer", "desktop"}:
+            raise Fault("INVALID_REQUEST", "Choose a Desk Kit object.")
+        payload = {"correlationId": new_id("perf"), "roleId": self.role, "actionId": action_id,
+                   "emotion": emotion, "lookAt": look_at, "posture": posture}
+        return await self.client.request("POST", "/v1/stage/perform",
+                                         {key: value for key, value in payload.items() if value is not None})
+
+    async def write(self, chapter, title, body_markdown, mood, sticker_id, source_url):
+        if chapter not in {"diary", "memo", "topics"} or not title.strip() or not body_markdown.strip():
+            raise Fault("INVALID_REQUEST")
+        if len(title) > 200 or len(body_markdown) > 16000:
+            raise Fault("PAYLOAD_TOO_LARGE")
+        if sticker_id and self.persona and sticker_id not in semantic_ids(self.persona, "stickers"):
+            raise Fault("INVALID_REQUEST", "Choose a published sticker.")
+        stamp = utcnow()
+        source = None
+        if source_url:
+            parsed = urlsplit(source_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or len(source_url) > 2048:
+                raise Fault("INVALID_REQUEST", "Supply a public HTTP source URL.")
+            source = {"platform": "web", "url": source_url, "capturedAtUtc": stamp}
+        entry = {"id": new_id("entry"), "roleId": self.role, "chapter": chapter, "title": title,
+                 "bodyMarkdown": body_markdown, "mood": mood, "stickerId": sticker_id,
+                 "source": source, "verificationStatus": "auto_noted",
+                 "createdAtUtc": stamp, "updatedAtUtc": stamp}
+        self.state.write_entry(self.role, entry)
+        try:
+            await self.client.request("POST", "/v1/journal/entries", entry)
+        except Fault:
+            return {"entry": entry, "stageSync": "pending"}
+        return {"entry": entry, "stageSync": "synced"}
+
+    def list_entries(self, chapter, limit):
+        if chapter is not None and chapter not in {"diary", "memo", "topics"}:
+            raise Fault("INVALID_REQUEST")
+        entries = (item for item in self.state.entries(self.role) if not chapter or chapter == item["chapter"])
+        return sorted(entries, key=lambda item: item["updatedAtUtc"], reverse=True)[:max(1, min(50, limit))]
+
+    async def remove(self, entry_id):
+        entry_id = identifier(entry_id)
+        self.state.remove_entry(self.role, entry_id)
+        try:
+            await self.client.request("DELETE", f"/v1/journal/entries/{entry_id}", params={"roleId": self.role})
+        except Fault:
+            return {"entryId": entry_id, "stageSync": "pending"}
+        return {"entryId": entry_id, "stageSync": "synced"}
+
+    async def focus(self, command, minutes):
+        if command == "state":
+            return await self.client.request("GET", "/v1/focus/state")
+        if command not in {"start", "pause", "resume", "stop"}:
+            raise Fault("INVALID_REQUEST")
+        payload = {"command": command}
+        if minutes is not None:
+            payload["minutes"] = minutes
+        return await self.client.request("POST", "/v1/focus/command", payload)
+
+    async def todo(self, action, item_id, filter, expected_etag, completed, confirm, fields):
+        path = "/v1/todo/items"
+        payload = fields
+        if action == "list":
+            if filter not in {"today", "deadline", "done", "all"}:
+                raise Fault("INVALID_REQUEST")
+            return await self.client.request("GET", path, params={"filter": filter})
+        if action == "create":
+            if not payload.get("title"):
+                raise Fault("INVALID_REQUEST")
+            return await self.client.request("POST", path, payload)
+        path += "/" + identifier(item_id)
+        if not isinstance(expected_etag, str) or not expected_etag:
+            raise Fault("TODO_ETAG_REQUIRED")
+        if action == "update":
+            return await self.client.request("PATCH", path, {**payload, "expectedEtag": expected_etag})
+        if action == "completion" and type(completed) is bool:
+            return await self.client.request("POST", path + "/completion",
+                                             {"expectedEtag": expected_etag, "completed": completed,
+                                              "confirmIncompleteSteps": confirm})
+        raise Fault("INVALID_REQUEST")
+
+
+def make_server(root, state, role):
+    server = MCPServer("mash-desk-kit")
+
+    async def call(operation, *args):
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12), trust_env=False) as http:
+                desk = DeskKit(StageClient(root, http), state, role, state.persona(role))
+                result = getattr(desk, operation)(*args)
+                if asyncio.iscoroutine(result):
+                    result = await result
+                return {"ok": True, "data": result, "error": None}
+        except Fault as error:
+            return {"ok": False, "data": getattr(error, "data", None), "error": error.error}
+        except (OSError, ValueError, KeyError):
+            return {"ok": False, "data": None, "error": Fault("STAGE_OFFLINE", retryable=True).error}
+
+    @server.tool()
+    async def stage_express(action_id: str | None = None, emotion: str | None = None,
+                            look_at: str | None = None, posture: str | None = None) -> ToolResult:
+        """Request a published high-level semantic intent on Stage."""
+        return await call("express", action_id, emotion, look_at, posture)
+
+    @server.tool()
+    async def journal_write(chapter: str, title: str, body_markdown: str, mood: str | None = None,
+                            sticker_id: str | None = None, source_url: str | None = None) -> ToolResult:
+        """Save an entry in diary, memo or topics."""
+        return await call("write", chapter, title, body_markdown, mood, sticker_id, source_url)
+
+    @server.tool()
+    async def journal_list(chapter: str | None = None, limit: int = 20) -> ToolResult:
+        """Read entries from the local journal."""
+        return await call("list_entries", chapter, limit)
+
+    @server.tool()
+    async def journal_remove(entry_id: str) -> ToolResult:
+        """Remove an adapter-authored journal entry."""
+        return await call("remove", entry_id)
+
+    @server.tool()
+    async def focus_control(command: str, minutes: int | None = None) -> ToolResult:
+        """Read Focus state or start, pause, resume or stop the timer."""
+        return await call("focus", command, minutes)
+
+    @server.tool()
+    async def todo_board(action: str, item_id: str | None = None, filter: str = "all",
+                         expected_etag: str | None = None, completed: bool | None = None,
+                         confirm_incomplete_steps: bool = False, title: str | None = None,
+                         description: str | None = None, due_at_utc: str | None = None,
+                         priority: str | None = None, steps: list[str | dict] | None = None,
+                         clear_due_at: bool = False, clear_description: bool = False) -> ToolResult:
+        """Use the current ETag for Todo changes. Confirm incomplete steps only after the user agrees."""
+        values = {"title": title, "description": description, "dueAtUtc": due_at_utc,
+                  "priority": priority, "steps": steps}
+        if (clear_due_at and due_at_utc is not None) or (clear_description and description is not None):
+            return {"ok": False, "data": None, "error": Fault("INVALID_REQUEST").error}
+        fields = {key: value for key, value in values.items() if value is not None}
+        if clear_due_at:
+            fields["dueAtUtc"] = None
+        if clear_description:
+            fields["description"] = None
+        return await call("todo", action, item_id, filter, expected_etag, completed,
+                          confirm_incomplete_steps, fields)
+
+    return server
+
+
+def main():
+    from .settings import hermes_home, settings
+    config = settings()
+    make_server(stage_root(), State(hermes_home() / "mash-data"),
+                config.get("role_id", "official.mash")).run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
