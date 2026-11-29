@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <DeskPropSource>$(MSBuildThisFileDirectory)../desk-drawer-v</DeskPropSource>
+    <DeskPropArt>$(MSBuildThisFileDirectory)../../../artifacts/mash-desk-kit-desk-drawer-v-design</DeskPropArt>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)DeskPropHost.cs;$(DeskPropSource)/Drawer.cs;$(DeskPropSource)/ExpandableProp.cs;$(DeskPropSource)/DrawerAssets.cs" />
+    <Content Include="$(IntermediateOutputPath)live-props/chat.html" Link="DeskProps/pages/chat/index.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(IntermediateOutputPath)live-props/todo.html" Link="DeskProps/pages/todo/workspace/index.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(IntermediateOutputPath)live-props/settings.html" Link="DeskProps/pages/settings/index.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(IntermediateOutputPath)live-props/journal.html" Link="DeskProps/pages/journal/index.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(DeskPropArt)/deskDrawerVAssets.json" Link="DeskProps/deskDrawerVAssets.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(DeskPropArt)/layers/*.png" Link="DeskProps/layers/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="PrepareLiveDeskProps" BeforeTargets="PrepareForBuild">
+    <Exec Command="python &quot;$(DeskPropSource)/build_prop_pages.py&quot; &quot;$(IntermediateOutputPath)live-props&quot; --live" />
+  </Target>
+</Project>

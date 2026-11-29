@@ -18,11 +18,17 @@ public sealed class TodoWorkspaceWebFactory(TodoWebAdapter adapter, TodoChangeFe
         ["queryTasks", "getTask", "createTask", "updateTask", "deleteTask", "setCompletion", "undoCompletion"]);
     private static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
 
-    public TodoWebWorkspaceSurface CreateView()
+    public TodoWebWorkspaceSurface CreateView() => CreateView(false);
+
+    public TodoWebWorkspaceSurface CreateView(bool useTransparentComposition) => CreateView(useTransparentComposition, false);
+    public TodoWebWorkspaceSurface CreatePropView() => CreateView(true, true);
+
+    private TodoWebWorkspaceSurface CreateView(bool useTransparentComposition, bool usePropArt)
     {
         var host = new WebView2SurfaceHost(Policy,
-            Path.Combine(AppContext.BaseDirectory, "ui", "todo"),
-            Path.Combine(storageRoot, "WebView2", "todo"), HandleCommandAsync);
+            usePropArt ? Path.Combine(AppContext.BaseDirectory, "DeskProps", "pages", "todo")
+                : Path.Combine(AppContext.BaseDirectory, "ui", "todo"),
+            Path.Combine(storageRoot, "WebView2", "todo"), HandleCommandAsync, useTransparentComposition: useTransparentComposition);
         var subscription = changes.Subscribe(change => host.PostEvent(new
         {
             type = "todo.changed", revision = change.Revision,

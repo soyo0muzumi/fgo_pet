@@ -1,0 +1,30 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>@MASTER_CSS@</style>
+<style>
+html,body{height:100%;width:100%;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden;background:transparent!important}
+#surface{position:absolute;inset:0 0 33px;margin:0;background:transparent;isolation:isolate;user-select:none}
+#surface svg.stage{position:absolute;inset:0;width:100%;height:100%;max-height:none;background:transparent;display:block;touch-action:manipulation;overflow:visible}
+[data-physical-grip]{cursor:grab!important}
+[data-physical-grip]:active{cursor:grabbing!important}
+#dock{position:absolute;bottom:1px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:3px;padding:2px 5px;border:1px solid #a59280;border-radius:9px;background:#faf5eaff;white-space:nowrap;color:#4e3943;font:12px/1.25 "Microsoft YaHei UI",sans-serif}
+#dock button{width:auto;min-height:24px;padding:2px 7px;margin:0;border:0;border-radius:5px;color:inherit;background:transparent;font:inherit;cursor:pointer}
+#dock button:hover,#dock button:focus-visible{background:#eedfcf;outline:1px solid #866a5e}
+#move{cursor:move!important}#surface [role=button]{cursor:pointer}#surface [role=button]:focus-visible{outline:2px solid #8f6352}
+.letter-text{font:19px/1.6 "Microsoft YaHei UI",sans-serif;color:#513444;overflow:auto;height:100%;box-sizing:border-box;user-select:text;scrollbar-width:thin}
+.letter-text strong{display:block;font-size:20px;color:#603447}.letter-text p{margin:.3em 0}
+#quick{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);width:min(260px,78%);background:#fff9e8;border:1px solid #907e67;border-radius:6px;padding:12px;color:#463c32;font:14px "Microsoft YaHei UI",sans-serif;box-shadow:0 4px 16px #61483b3b}
+#quick[hidden]{display:none}#quick input{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:6px;color:inherit}
+#dock small{font:11px "Microsoft YaHei UI",sans-serif;color:#705d62;padding:0 4px;border-right:1px solid #cabcae}
+#detail{width:min(300px,80%);box-sizing:border-box;border:1px solid #967e69;border-radius:9px;background:#fff8ea;padding:16px;color:#4e3842;font:14px/1.55 "Microsoft YaHei UI",sans-serif;box-shadow:0 5px 20px #61483b40}
+#detail::backdrop{background:transparent}#detail h2{font:600 16px/1.4 "Microsoft YaHei UI",sans-serif;margin:0 0 7px}
+#detail input,#detail button{font:inherit;color:inherit}#detail input{width:100%;box-sizing:border-box;padding:5px}
+#matches{display:grid;gap:4px;margin:7px 0}#detail button{cursor:pointer;border:1px solid #b7a28c;background:#f7ecd8;border-radius:5px;padding:3px 8px}
+</style><body data-prop="@PROP@">
+@DRAWING@<main id="surface"></main>
+<form id="quick" hidden><label>速记便签<input maxlength="32" autocomplete="off" placeholder="写下这一页的示例待办"></label><button type="submit">写入夹本</button> <button type="button" id="dismiss">取消</button></form>
+<dialog id="detail" aria-labelledby="detail-title"><h2 id="detail-title"></h2><p id="detail-copy"></p><input id="search" aria-label="搜索本样机的设置页" placeholder="搜索设置页" hidden><div id="matches"></div><button id="detail-close">返回内页</button></dialog>
+<nav id="dock" aria-label="道具操作"><small>本地样例</small><button id="move" title="按住移动道具窗">移动</button><button id="back" hidden>放回纸袋</button><button id="fold">合上</button><button id="return">收回抽屉</button></nav>
+<script>@POSE_ENGINE@
+@INTERACTIONS@</script></body></html>

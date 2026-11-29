@@ -1,0 +1,38 @@
+.live-ink{visibility:hidden}
+/* The central 52 DIP handle has a matching native mouse-capture target on the window. */
+#dock{display:grid;grid-template-columns:72px 52px 72px;gap:0;padding:0;height:29px;box-sizing:border-box}
+#dock button{grid-row:1}
+#fold{grid-column:1}
+#move{grid-column:2}
+#return{grid-column:3}
+body.open .live-ink{visibility:visible}
+.paper-ink,.paper-ink *{box-sizing:border-box}
+.paper-ink{height:100%;overflow:auto;scrollbar-width:thin;color:#4e3041;font:500 20px/1.42 "Microsoft YaHei UI",sans-serif;text-align:left;user-select:text;overflow-wrap:anywhere}
+.paper-ink p{margin:0 0 .38em;white-space:pre-wrap}.paper-ink strong{display:block;font-size:.94em}
+.paper-ink button,.paper-ink textarea,.paper-ink input{font:inherit;color:inherit}
+.paper-ink button{border:0;border-bottom:1.5px solid #ae7990;background:transparent;padding:1px 5px;cursor:pointer;border-radius:0}
+.paper-ink button:disabled{opacity:.55;cursor:default}
+.paper-ink :focus-visible{outline:2px solid #995370;outline-offset:-2px}
+.paper-ink textarea,.paper-ink input{display:block;border:0;background:transparent;padding:2px 3px;resize:none;width:100%;min-height:0}
+#letter-draft{height:96px;border-bottom:1.5px solid #c6a5ac}
+.pen-actions{display:flex;justify-content:space-between;align-items:center;padding:4px 3px}
+#letter-send{font-weight:700;color:#8a304c}
+#letter-turns button,.journal-entries button{display:block;width:100%;text-align:left}
+#letter-turns p{margin:0 0 .55em}
+.pocket-tools{display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;gap:10px;color:#fff9dd;font-weight:700;text-shadow:0 1px 2px #354338}
+.pocket-tools button{color:#fff9dd;border-color:#e2d3a5;text-shadow:inherit}
+.task-name{height:100%;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:23px!important;border:none!important}
+#todo-editor{background:#fff9e9;padding:6px 10px}
+#todo-editor label{font-weight:700}#task-title,#todo-editor textarea{border-bottom:1px solid #ba9e91;margin:4px 0}
+#todo-editor textarea{height:86px}
+#journal-index{display:flex;flex-direction:column;font-size:19px}
+.journal-entries{overflow:auto;margin-top:7px}
+.journal-entries button{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.journal-entries button[aria-pressed=true]{color:#723550;font-weight:700}
+#journal-excerpt{font-size:18px;display:flex;flex-direction:column;align-items:flex-start}
+#journal-excerpt p{min-height:0;overflow:auto;flex:1}
+#journal-excerpt button{flex:none}
+.reading-leaf{background:#fff9ed;border:1px solid #cfb98e;padding:18px 22px;font-size:21px}
+.reading-leaf button{display:block;margin-left:auto;margin-bottom:12px;font-size:16px}
+#paper-status{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);background:#fff9e9;color:#6d3146;font:13px/1.5 "Microsoft YaHei UI",sans-serif;border-radius:6px;padding:2px 7px}
+#paper-status:empty, .paper-ink [hidden]{display:none!important}

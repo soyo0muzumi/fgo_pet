@@ -17,7 +17,12 @@ namespace FgoPet.App.Dialogue;
 internal sealed class ChatWebHostActions : IChatWebHostActions, IDisposable
 {
     private readonly DialogueWindowViewModel _vm;
-    private readonly DialogueWindow _window;
+    private readonly Window _window;
+    private readonly FrameworkElement _visibleSurface;
+    private readonly Func<ChatWebWindowPresentation> _presentation;
+    private readonly Action<string,bool,double?> _setPresentation;
+    private readonly Action<bool> _setExpanded;
+    private readonly Action _hide;
     private readonly IAttachedPanelLauncher? _panel;
     private readonly IClipboardWriter _clipboard;
     private readonly Func<string, WorkspaceNavigation, bool>? _workspace;
@@ -33,7 +38,7 @@ internal sealed class ChatWebHostActions : IChatWebHostActions, IDisposable
     public event EventHandler? Changed;
     public async ValueTask<WebSurfaceCommandResult> ImportImageAsync(byte[] bytes, string mimeType, CancellationToken token)
     {
-        if (_disposed || !_window.IsVisible || _selectedImage?.CanChoose != true)
+        if (_disposed || !_visibleSurface.IsVisible || _selectedImage?.CanChoose != true)
             return new(false, ErrorCode: "CHAT_NOT_AVAILABLE");
         return await _selectedImage.ImportAsync(bytes, mimeType, token)
             ? new(true) : new(false, ErrorCode: "CHAT_IMAGE_INVALID");
@@ -42,7 +47,16 @@ internal sealed class ChatWebHostActions : IChatWebHostActions, IDisposable
         IAttachedPanelLauncher? panel, IWorkspaceCatalog? catalog, Func<string, WorkspaceNavigation, bool>? workspace,
         IChatWorkspaceSelection? localWorkspace = null, Func<string?>? chooseDirectory = null,
         IChatImageSelection? selectedImage = null, Func<string?>? chooseImage = null, IBrowserVisualAccess? browserImages = null)
+        : this(vm, window, window, () => window.WindowPresentation, window.SetPresentation, window.SetExpanded, window.Hide,
+            clipboard, panel, catalog, workspace, localWorkspace, chooseDirectory, selectedImage, chooseImage, browserImages) { }
+
+    internal ChatWebHostActions(DialogueWindowViewModel vm, Window window, FrameworkElement visibleSurface,
+        Func<ChatWebWindowPresentation> presentation, Action<string,bool,double?> setPresentation, Action<bool> setExpanded, Action hide,
+        IClipboardWriter clipboard, IAttachedPanelLauncher? panel, IWorkspaceCatalog? catalog, Func<string, WorkspaceNavigation, bool>? workspace,
+        IChatWorkspaceSelection? localWorkspace, Func<string?>? chooseDirectory,
+        IChatImageSelection? selectedImage, Func<string?>? chooseImage, IBrowserVisualAccess? browserImages)
     {
+        _visibleSurface=visibleSurface; _presentation=presentation; _setPresentation=setPresentation; _setExpanded=setExpanded; _hide=hide;
         _vm = vm; _window = window; _clipboard = clipboard; _panel = panel; _workspace = workspace;
         _defaultWorkspace = catalog?.Workspaces.FirstOrDefault()?.Id;
         _localWorkspace = localWorkspace;
@@ -94,18 +108,18 @@ internal sealed class ChatWebHostActions : IChatWebHostActions, IDisposable
                 _selectedImage?.Label is not null && !streaming && !_vm.Conversation.HasPendingRun,
                 _browserImages?.IsAvailable == true && (_browserImages.Enabled || (!streaming && !_vm.Conversation.HasPendingRun))),
             _localWorkspace?.Label, _selectedImage?.Label, _selectedImage?.Disclosure ?? "",
-            _vm.ModelSelection.IsRefreshing, _vm.ModelSelection.Status, _window.WindowPresentation);
+            _vm.ModelSelection.IsRefreshing, _vm.ModelSelection.Status, _presentation());
     }
     public ValueTask<ChatApprovalDecision> ReviewApprovalAsync(ChatWebApproval approval, CancellationToken cancellationToken)
     {
-        if (_disposed || cancellationToken.IsCancellationRequested || !_window.IsVisible
+        if (_disposed || cancellationToken.IsCancellationRequested || !_visibleSurface.IsVisible
             || _window.Dispatcher.HasShutdownStarted || !_window.Dispatcher.CheckAccess())
             return ValueTask.FromResult(ChatApprovalDecision.Cancel);
         var dialog = new NativeApprovalDialog(approval) { Owner = _window };
         _approvalDialog = dialog;
-        void CloseInvalidReview(object? sender, EventArgs args) { if (!_window.IsVisible || _disposed) dialog.Close(); }
+        void CloseInvalidReview(object? sender, EventArgs args) { if (!_visibleSurface.IsVisible || _disposed) dialog.Close(); }
         void OwnerClosed(object? sender, EventArgs args) => dialog.Close();
-        _window.IsVisibleChanged += VisibilityChanged;
+        _visibleSurface.IsVisibleChanged += VisibilityChanged;
         _window.Closed += OwnerClosed;
         void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs args) => CloseInvalidReview(sender, EventArgs.Empty);
         using var registration = cancellationToken.Register(() =>
@@ -116,13 +130,13 @@ internal sealed class ChatWebHostActions : IChatWebHostActions, IDisposable
         try
         {
             dialog.ShowDialog();
-            return ValueTask.FromResult(!_disposed && _window.IsVisible && !cancellationToken.IsCancellationRequested
+            return ValueTask.FromResult(!_disposed && _visibleSurface.IsVisible && !cancellationToken.IsCancellationRequested
                 ? dialog.Decision : ChatApprovalDecision.Cancel);
         }
         finally
         {
             if (ReferenceEquals(_approvalDialog, dialog)) _approvalDialog = null;
-            _window.IsVisibleChanged -= VisibilityChanged;
+            _visibleSurface.IsVisibleChanged -= VisibilityChanged;
             _window.Closed -= OwnerClosed;
         }
     }
@@ -136,39 +150,39 @@ internal sealed class ChatWebHostActions : IChatWebHostActions, IDisposable
         var turn = matches.Length == 1 ? matches[0] : null;
         switch (request.Action)
         {
-            case ChatWebHostAction.ChooseImage when _window.IsVisible && _selectedImage?.CanChoose == true:
+            case ChatWebHostAction.ChooseImage when _visibleSurface.IsVisible && _selectedImage?.CanChoose == true:
                 if (!await _selectedImage.ChooseAsync(() =>
                 {
                     var image = _chooseImage();
-                    return cancellationToken.IsCancellationRequested || !_window.IsVisible ? null : image;
+                    return cancellationToken.IsCancellationRequested || !_visibleSurface.IsVisible ? null : image;
                 }, cancellationToken)) return new(false, ErrorCode: "CHAT_HOST_ACTION_FAILED");
                 break;
-            case ChatWebHostAction.ClearImage when _window.IsVisible && !_vm.Conversation.IsStreaming
+            case ChatWebHostAction.ClearImage when _visibleSurface.IsVisible && !_vm.Conversation.IsStreaming
                 && !_vm.Conversation.HasPendingRun && _selectedImage?.Label is not null:
                 _selectedImage.Clear(); break;
-            case ChatWebHostAction.ChooseWorkspace when _window.IsVisible && _localWorkspace?.CanChoose == true:
+            case ChatWebHostAction.ChooseWorkspace when _visibleSurface.IsVisible && _localWorkspace?.CanChoose == true:
                 if (!_localWorkspace.Choose(() =>
                 {
                     var directory = _chooseDirectory();
-                    return cancellationToken.IsCancellationRequested || !_window.IsVisible ? null : directory;
+                    return cancellationToken.IsCancellationRequested || !_visibleSurface.IsVisible ? null : directory;
                 })) return new(false, ErrorCode: "CHAT_HOST_ACTION_FAILED");
                 break;
-            case ChatWebHostAction.ClearWorkspace when _window.IsVisible && !_vm.Conversation.IsStreaming
+            case ChatWebHostAction.ClearWorkspace when _visibleSurface.IsVisible && !_vm.Conversation.IsStreaming
                 && !_vm.Conversation.HasPendingRun && _localWorkspace is not null
                 && (_localWorkspace.Label is not null || !string.IsNullOrWhiteSpace(_vm.Conversation.SessionContext.ProjectId)):
                 _localWorkspace.Clear(); break;
-            case ChatWebHostAction.Hide: _window.Hide(); break;
-            case ChatWebHostAction.SetExpanded when request.Expanded is { } expanded: _window.SetExpanded(expanded); break;
+            case ChatWebHostAction.Hide: _hide(); break;
+            case ChatWebHostAction.SetExpanded when request.Expanded is { } expanded: _setExpanded(expanded); break;
             case ChatWebHostAction.SetPresentation when request.View is "composer" or "conversation"
                 && request.Wide is { } wide:
-                _window.SetPresentation(request.View, wide, request.ComposerHeight);
+                _setPresentation(request.View, wide, request.ComposerHeight);
                 Changed?.Invoke(this, EventArgs.Empty);
                 break;
-            case ChatWebHostAction.CopyTurn when turn?.Actions.CanCopy == true && _window.IsVisible:
+            case ChatWebHostAction.CopyTurn when turn?.Actions.CanCopy == true && _visibleSurface.IsVisible:
                 try { _clipboard.SetText(turn.Text); }
                 catch (ExternalException) { return new(false, ErrorCode: "CHAT_CLIPBOARD_UNAVAILABLE"); }
                 break;
-            case ChatWebHostAction.ReadTurn when turn?.CanReadAloud == true && _window.IsVisible:
+            case ChatWebHostAction.ReadTurn when turn?.CanReadAloud == true && _visibleSurface.IsVisible:
                 if (turn.SpeechNeedsConfiguration) _vm.NavigateToSettings(SettingsSection.Speech);
                 else _ = ReadAsync(turn);
                 break;
@@ -181,7 +195,7 @@ internal sealed class ChatWebHostActions : IChatWebHostActions, IDisposable
             case ChatWebHostAction.OpenFocus when _panel is not null:
                 if (_panel.State == FgoPet.Core.Panels.AttachedPanelState.Collapsed) _panel.PortraitClick();
                 if (_panel.State != FgoPet.Core.Panels.AttachedPanelState.ExpandedFocus) _panel.FocusClick();
-                _window.Hide(); break;
+                _hide(); break;
             case ChatWebHostAction.OpenPersonalizationSettings: _vm.NavigateToSettings(SettingsSection.Personalization); break;
             case ChatWebHostAction.OpenSpeechSettings: _vm.NavigateToSettings(SettingsSection.Speech); break;
             case ChatWebHostAction.OpenModelSettings when _vm.Conversation.CanOpenModelSettings:

@@ -93,23 +93,31 @@ public sealed class SettingsWebRootFactory
 
     public WebView2SurfaceHost CreateView(string? initialPageId = null) => CreateView(initialPageId, null);
 
-    internal WebView2SurfaceHost CreateView(string? initialPageId, Action<string>? onNavigated)
+    public WebView2SurfaceHost CreatePropView(bool journal) =>
+        CreateView(journal ? "ConversationMemory" : null, null, true, journal);
+
+    internal WebView2SurfaceHost CreateView(string? initialPageId, Action<string>? onNavigated,
+        bool composition = false, bool journal = false)
     {
         SettingsWebRootSession session;
         using (OperationTiming.StartActivity("settings.web.create_session"))
-            session = CreateSession(initialPageId);
+            session = CreateSession(initialPageId, journal);
         try
         {
             WebSurfacePolicy policy;
             using (OperationTiming.StartActivity("settings.web.build_policy"))
             {
-                var commands = new[] { GetCatalogCommand, NavigateCommand }.Concat(_commandOwners.Keys);
-                policy = new WebSurfacePolicy(DocumentUrl, commands);
+                IEnumerable<string> commands = composition
+                    ? journal ? [NavigateCommand, "memory.refresh", "understanding.get"]
+                              : [NavigateCommand, "theme.get", "theme.select", "personalization.get", "personalization.set"]
+                    : new[] { GetCatalogCommand, NavigateCommand }.Concat(session.OwnerCommands);
+                policy = new WebSurfacePolicy(journal ? "https://journal.fgopet.invalid/index.html" : DocumentUrl, commands);
             }
             WebView2SurfaceHost host;
             using (OperationTiming.StartActivity("settings.web.construct_surface"))
                 host = new WebView2SurfaceHost(policy,
-                Path.Combine(AppContext.BaseDirectory, "Desktop", "ui", "settings", "root"),
+                composition ? Path.Combine(AppContext.BaseDirectory, "DeskProps", "pages", journal ? "journal" : "settings")
+                    : Path.Combine(AppContext.BaseDirectory, "Desktop", "ui", "settings", "root"),
                 Path.Combine(_storageRoot, "WebView2", "settings", "root"), async (message, token) =>
                 {
                     var result = await session.HandleCommandAsync(message, token);
@@ -117,7 +125,7 @@ public sealed class SettingsWebRootFactory
                         && message.Payload.TryGetProperty("pageId", out var pageId))
                         onNavigated?.Invoke(pageId.GetString()!);
                     return result;
-                }, openExternalLink: OpenQqPlatform);
+                }, openExternalLink: composition ? null : OpenQqPlatform, useTransparentComposition: composition);
             using (OperationTiming.StartActivity("settings.web.bind_theme"))
             {
                 host.Disposed += (_, _) => session.Dispose();
@@ -148,12 +156,13 @@ public sealed class SettingsWebRootFactory
             new System.Diagnostics.ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true });
     }
 
-    internal SettingsWebRootSession CreateSession(string? initialPageId = null)
+    internal SettingsWebRootSession CreateSession(string? initialPageId = null, bool journal = false)
     {
         var sessionPages = ImmutableDictionary.CreateBuilder<string, OwnerRegistration>(StringComparer.Ordinal);
         var sessionCommands = ImmutableDictionary.CreateBuilder<string, OwnerRegistration>(StringComparer.Ordinal);
         foreach (var registration in _pages.Values)
         {
+            if (journal && registration.PageId is not ("ConversationMemory" or "Understanding")) continue;
             using var ownerTiming = OperationTiming.HasListeners()
                 ? OperationTiming.StartActivity("settings.session.owner." + registration.Owner.GetType().FullName) : null;
             var handler = registration.Owner.CreateSession();
@@ -167,7 +176,8 @@ public sealed class SettingsWebRootFactory
 
         using (OperationTiming.StartActivity("settings.session.build_snapshot"))
             return new SettingsWebRootSession(_catalog, sessionPages.ToImmutable(), sessionCommands.ToImmutable(),
-                SelectInitialPage(initialPageId));
+                journal ? (sessionPages.ContainsKey("ConversationMemory") ? "ConversationMemory" : sessionPages.Keys.FirstOrDefault())
+                    : SelectInitialPage(initialPageId), journal);
     }
 
     private string? SelectInitialPage(string? initialPageId)
@@ -195,12 +205,15 @@ public sealed class SettingsWebRootFactory
         private long _nextEpoch;
         private bool _navigating;
         private bool _disposed;
+        private readonly bool _journal;
+        internal IEnumerable<string> OwnerCommands => _commandOwners.Keys;
 
         internal SettingsWebRootSession(SettingsPageCatalog catalog,
             ImmutableDictionary<string, OwnerRegistration> pages,
-            ImmutableDictionary<string, OwnerRegistration> commandOwners, string? selectedPageId)
+            ImmutableDictionary<string, OwnerRegistration> commandOwners, string? selectedPageId, bool journal = false)
         {
             _catalog = catalog;
+            _journal = journal;
             _pages = pages;
             _commandOwners = commandOwners;
             _selectedPageId = selectedPageId;
@@ -356,6 +369,7 @@ public sealed class SettingsWebRootFactory
         private ValueTask<WebSurfaceCommandResult> GetCatalog()
         {
             var pages = _catalog.Pages
+                .Where(page => !_journal || _pages.ContainsKey(page.Id))
                 .OrderBy(page => page.Order)
                 .ThenBy(page => page.Title, StringComparer.CurrentCulture)
                 .Select(page => new

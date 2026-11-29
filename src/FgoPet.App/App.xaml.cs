@@ -95,6 +95,7 @@ public partial class App : Application
             var singleInstance = _singleInstance ?? throw new InvalidOperationException("主实例协调器未初始化。");
             singleInstance.ListenForActivation(payload => _ = HandleActivationAsync(startup, payload), _processLifetime!.StoppingToken);
             await _operations!.RunAsync("APPLICATION_STARTUP", token => startup.StartAsync(e.Args, token));
+            ShowDeskProps(_provider, e.Args);
         }
         catch (OperationCanceledException) when (_processLifetime?.IsStopping == true) { }
         catch (Exception error)
@@ -102,6 +103,8 @@ public partial class App : Application
             await ShowStartupErrorAsync(error);
         }
     }
+
+    partial void ShowDeskProps(IServiceProvider services, string[] args);
 
     protected override void OnExit(ExitEventArgs e)
     {

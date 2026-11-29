@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DesignRoot>$(MSBuildThisFileDirectory)../../../artifacts/mash-desk-kit-desk-drawer-v-design</DesignRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
+    <PropName Include="chat;todo;settings;journal" />
+    <EmbeddedResource Include="@(PropName->'$(IntermediateOutputPath)props/%(Identity).html')">
+      <LogicalName>prop.%(Filename).html</LogicalName>
+    </EmbeddedResource>
+    <Content Include="$(DesignRoot)/deskDrawerVAssets.json" Link="deskDrawerVAssets.json" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="$(DesignRoot)/layers/*.png" Link="layers/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+  <Target Name="PreparePropPages" BeforeTargets="PrepareForBuild">
+    <Exec Command="python &quot;$(MSBuildProjectDirectory)/build_prop_pages.py&quot; &quot;$(IntermediateOutputPath)props&quot;" />
+  </Target>
+</Project>

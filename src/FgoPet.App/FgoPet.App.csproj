@@ -124,4 +124,5 @@
     </Content>
   </ItemGroup>
   <Import Project="Live2D.targets" />
+  <Import Project="../../tools/spikes/desk-prop-host/DeskProps.targets" Condition="'$(DeskPropTrial)' == 'true'" />
 </Project>
