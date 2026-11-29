@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(RuntimeBin)/FgoPet.Plugin.WebSearch.dll" />
+    <Reference Include="$(RuntimeBin)/FgoPet.Extensibility.dll" />
+    <Reference Include="$(RuntimeBin)/FgoPet.Platform.Contracts.dll" />
+    <Reference Include="$(RuntimeBin)/FgoPet.Platform.Windows.dll" />
+  </ItemGroup>
+  <Target Name="RequireRuntime" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(RuntimeBin)/FgoPet.Plugin.WebSearch.dll')" Text="Supply the verified candidate RuntimeBin." />
+  </Target>
+</Project>

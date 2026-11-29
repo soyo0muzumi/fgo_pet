@@ -1,0 +1,196 @@
+{
+  "schema": "chibi-clips-catalog/1",
+  "clips": [
+    {
+      "clip": "sit",
+      "kind": "existing",
+      "blend_rel": "Mash-L3-sit-motion.blend",
+      "source_fps": 12,
+      "source_start": 1,
+      "source_end": 79,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P4",
+      "face_overlay": {
+        "enabled": true,
+        "mode": "sandwich_mask",
+        "eligible_segments": ["loop"]
+      },
+      "segments": {
+        "entry": { "start_frame": 1, "end_frame": 16, "playback": "once" },
+        "loop": { "start_frame": 17, "end_frame": 62, "playback": "loop" },
+        "exit": { "start_frame": 63, "end_frame": 79, "playback": "once" }
+      },
+      "notes": "Entry F1-16 sits down; loop F17-62 holds seated pose; exit F63-79 stands back up."
+    },
+    {
+      "clip": "write",
+      "kind": "existing",
+      "blend_rel": "daily-clips-v4/Mash-L3-write.blend",
+      "source_fps": 12,
+      "source_start": 1,
+      "source_end": 49,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P4",
+      "face_overlay": {
+        "enabled": false,
+        "mode": "baked",
+        "eligible_segments": []
+      },
+      "segments": {
+        "entry": { "start_frame": 1, "end_frame": 8, "playback": "once" },
+        "loop": { "start_frame": 9, "end_frame": 40, "playback": "loop" },
+        "exit": { "start_frame": 41, "end_frame": 49, "playback": "once" }
+      }
+    },
+    {
+      "clip": "sleep",
+      "kind": "existing",
+      "blend_rel": "daily-clips-v2/Mash-L3-sleep.blend",
+      "source_fps": 12,
+      "source_start": 1,
+      "source_end": 49,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P4",
+      "face_overlay": {
+        "enabled": false,
+        "mode": "baked",
+        "eligible_segments": []
+      },
+      "segments": {
+        "entry": { "start_frame": 1, "end_frame": 6, "playback": "once" },
+        "loop": { "start_frame": 7, "end_frame": 44, "playback": "loop" },
+        "exit": { "start_frame": 45, "end_frame": 49, "playback": "once" }
+      }
+    },
+    {
+      "clip": "greeting",
+      "kind": "existing",
+      "blend_rel": "motion-audit/corrected/L3-greeting-motion.blend",
+      "source_fps": 24,
+      "source_start": 1,
+      "source_end": 88,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P3",
+      "face_overlay": {
+        "enabled": true,
+        "mode": "sandwich_mask",
+        "eligible_segments": ["entry", "loop"]
+      },
+      "segments": {
+        "entry": { "start_frame": 1, "end_frame": 10, "playback": "once" },
+        "loop": { "start_frame": 11, "end_frame": 34, "playback": "loop" },
+        "exit": { "start_frame": 35, "end_frame": 44, "playback": "once" }
+      }
+    },
+    {
+      "clip": "run",
+      "kind": "existing",
+      "blend_rel": "motion-audit/corrected/L3-run-motion.blend",
+      "source_fps": 24,
+      "source_start": 1,
+      "source_end": 73,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P1",
+      "face_overlay": {
+        "enabled": false,
+        "mode": "baked",
+        "eligible_segments": []
+      },
+      "segments": {
+        "loop": { "start_frame": 1, "end_frame": 37, "playback": "loop" }
+      }
+    },
+    {
+      "clip": "walk-drawer",
+      "kind": "existing",
+      "blend_rel": "motion-audit/corrected/L3-walk-drawer-motion.blend",
+      "source_fps": 24,
+      "source_start": 1,
+      "source_end": 173,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P1",
+      "face_overlay": {
+        "enabled": false,
+        "mode": "baked",
+        "eligible_segments": []
+      },
+      "segments": {
+        "walk_loop": { "start_frame": 1, "end_frame": 44, "playback": "loop" },
+        "reach_pull": { "start_frame": 45, "end_frame": 87, "playback": "once" }
+      },
+      "dynamic_segment_rule": "walk_drawer_root_stop"
+    },
+    {
+      "clip": "drag-land",
+      "kind": "existing",
+      "blend_rel": "motion-audit/corrected/L3-drag-land-motion-review-camera.blend",
+      "source_fps": 24,
+      "source_start": 1,
+      "source_end": 61,
+      "tracking_mode": "root_xyz",
+      "priority_tier": "P0",
+      "face_overlay": {
+        "enabled": false,
+        "mode": "baked",
+        "eligible_segments": []
+      },
+      "segments": {
+        "lift": { "start_frame": 1, "end_frame": 9, "playback": "once" },
+        "hold": { "start_frame": 10, "end_frame": 15, "playback": "held" },
+        "land": { "start_frame": 16, "end_frame": 31, "playback": "once" }
+      },
+      "dynamic_segment_rule": "drag_land_root_z"
+    },
+    {
+      "clip": "holding_letter",
+      "kind": "planned",
+      "frame_count": 44,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P2",
+      "face_overlay": {
+        "enabled": true,
+        "mode": "sandwich_mask",
+        "eligible_segments": ["loop"]
+      },
+      "segments": {
+        "entry": { "start_frame": 1, "end_frame": 10, "playback": "once" },
+        "loop": { "start_frame": 11, "end_frame": 34, "playback": "loop" },
+        "exit": { "start_frame": 35, "end_frame": 44, "playback": "once" }
+      }
+    },
+    {
+      "clip": "catch",
+      "kind": "planned",
+      "frame_count": 38,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P1",
+      "face_overlay": {
+        "enabled": false,
+        "mode": "baked",
+        "eligible_segments": []
+      },
+      "segments": {
+        "hover_in": { "start_frame": 1, "end_frame": 6, "playback": "once" },
+        "hover_loop": { "start_frame": 7, "end_frame": 18, "playback": "loop" },
+        "drop_catch": { "start_frame": 19, "end_frame": 38, "playback": "once" }
+      }
+    },
+    {
+      "clip": "pending_cue",
+      "kind": "planned",
+      "frame_count": 40,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P4",
+      "face_overlay": {
+        "enabled": true,
+        "mode": "sandwich_mask",
+        "eligible_segments": ["loop"]
+      },
+      "segments": {
+        "entry": { "start_frame": 1, "end_frame": 8, "playback": "once" },
+        "loop": { "start_frame": 9, "end_frame": 32, "playback": "loop" },
+        "exit": { "start_frame": 33, "end_frame": 40, "playback": "once" }
+      }
+    }
+  ]
+}

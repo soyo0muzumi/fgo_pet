@@ -1,0 +1,113 @@
+{
+  "schema": "chibi-face-presets-d10/1",
+  "pose_profile": "sit_loop",
+  "source_blend_rel": "Mash-L3-sit-motion.blend",
+  "ref_source_frame": 40,
+  "patch_size": [160, 160],
+  "variants": {
+    "ordinary_closed": {
+      "emotion": "ordinary",
+      "blink": "open",
+      "viseme": "closed",
+      "controls": { "face_plate": 0, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.0, "mouth_round": 0.0, "blush": 0.0 }
+    },
+    "ordinary_blink_half": {
+      "emotion": "ordinary",
+      "blink": "half",
+      "viseme": "closed",
+      "controls": { "face_plate": 0, "blink.L": 0.55, "blink.R": 0.55, "mouth_open": 0.0, "mouth_round": 0.0, "blush": 0.0 }
+    },
+    "ordinary_blink_closed": {
+      "emotion": "ordinary",
+      "blink": "closed",
+      "viseme": "closed",
+      "controls": { "face_plate": 0, "blink.L": 1.0, "blink.R": 1.0, "mouth_open": 0.0, "mouth_round": 0.0, "blush": 0.0 }
+    },
+    "ordinary_mouth_slight": {
+      "emotion": "ordinary",
+      "blink": "open",
+      "viseme": "slight",
+      "controls": { "face_plate": 0, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.35, "mouth_round": 0.0, "blush": 0.0 }
+    },
+    "ordinary_mouth_open": {
+      "emotion": "ordinary",
+      "blink": "open",
+      "viseme": "open",
+      "controls": { "face_plate": 0, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.85, "mouth_round": 0.0, "blush": 0.0 }
+    },
+    "ordinary_mouth_round": {
+      "emotion": "ordinary",
+      "blink": "open",
+      "viseme": "round",
+      "controls": { "face_plate": 0, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.80, "mouth_round": 0.90, "blush": 0.0 }
+    },
+    "happy_closed": {
+      "emotion": "happy",
+      "blink": "crescent",
+      "viseme": "closed",
+      "controls": { "face_plate": 1, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.0, "mouth_round": 0.0, "blush": 0.25 }
+    },
+    "happy_mouth_slight": {
+      "emotion": "happy",
+      "blink": "crescent",
+      "viseme": "slight",
+      "controls": { "face_plate": 1, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.40, "mouth_round": 0.0, "blush": 0.25 }
+    },
+    "happy_mouth_open": {
+      "emotion": "happy",
+      "blink": "crescent",
+      "viseme": "open",
+      "controls": { "face_plate": 1, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.85, "mouth_round": 0.0, "blush": 0.25 }
+    },
+    "happy_mouth_round": {
+      "emotion": "happy",
+      "blink": "crescent",
+      "viseme": "round",
+      "controls": { "face_plate": 1, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.80, "mouth_round": 0.85, "blush": 0.25 }
+    },
+    "troubled_closed": {
+      "emotion": "troubled",
+      "blink": "open",
+      "viseme": "closed",
+      "controls": { "face_plate": 2, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.0, "mouth_round": 0.0, "blush": 0.0 }
+    },
+    "troubled_mouth_open": {
+      "emotion": "troubled",
+      "blink": "open",
+      "viseme": "open",
+      "controls": { "face_plate": 2, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.65, "mouth_round": 0.15, "blush": 0.0 }
+    },
+    "shy_closed": {
+      "emotion": "shy",
+      "blink": "open",
+      "viseme": "closed",
+      "controls": { "face_plate": 3, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.0, "mouth_round": 0.0, "blush": 0.85 }
+    },
+    "shy_mouth_slight": {
+      "emotion": "shy",
+      "blink": "open",
+      "viseme": "slight",
+      "controls": { "face_plate": 3, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.35, "mouth_round": 0.0, "blush": 0.85 }
+    },
+    "surprised_closed": {
+      "emotion": "surprised",
+      "blink": "open",
+      "viseme": "closed",
+      "controls": { "face_plate": 4, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.55, "mouth_round": 0.85, "blush": 0.0 }
+    },
+    "surprised_mouth_open": {
+      "emotion": "surprised",
+      "blink": "open",
+      "viseme": "open",
+      "controls": { "face_plate": 4, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.90, "mouth_round": 0.90, "blush": 0.0 }
+    }
+  },
+  "viseme_sequence_12fps": [
+    "slight", "open", "round", "open", "slight", "closed",
+    "open", "slight", "round", "open", "slight", "closed"
+  ],
+  "ground_truth_variants": [
+    "happy_mouth_open",
+    "surprised_mouth_open"
+  ]
+}

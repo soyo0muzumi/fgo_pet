@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chibi-clip/2",
+  "title": "ChibiRig D10 Clip Contract v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "clip",
+    "status",
+    "direction",
+    "camera_profile",
+    "tracking_mode",
+    "priority_tier",
+    "source",
+    "output",
+    "foot_baseline_px",
+    "segments",
+    "face_overlay",
+    "frames"
+  ],
+  "properties": {
+    "schema": {
+      "const": "chibi-clip/2"
+    },
+    "clip": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": ["rendered", "pilot", "metadata_only", "planned"]
+    },
+    "direction": {
+      "type": "string",
+      "enum": ["right", "left"]
+    },
+    "camera_profile": {
+      "type": "string",
+      "const": "d10-ortho-132-v1"
+    },
+    "tracking_mode": {
+      "type": "string",
+      "enum": ["root_xy", "root_xyz"]
+    },
+    "priority_tier": {
+      "type": "string",
+      "enum": ["P0", "P1", "P2", "P3", "P4"]
+    },
+    "source": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["blend_rel", "source_fps", "source_start", "source_end"],
+      "properties": {
+        "blend_rel": { "type": "string" },
+        "source_fps": { "type": "integer", "minimum": 1 },
+        "source_start": { "type": "integer", "minimum": 1 },
+        "source_end": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fps", "resolution", "alpha", "frame_count"],
+      "properties": {
+        "fps": { "type": "integer", "const": 12 },
+        "resolution": {
+          "type": "array",
+          "items": { "type": "integer", "const": 512 },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "alpha": { "type": "string", "const": "straight_rgba" },
+        "frame_count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "foot_baseline_px": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "segments": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["start_frame", "end_frame", "playback"],
+        "properties": {
+          "start_frame": { "type": "integer", "minimum": 1 },
+          "end_frame": { "type": "integer", "minimum": 1 },
+          "playback": { "type": "string", "enum": ["once", "loop", "held"] }
+        }
+      }
+    },
+    "face_overlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "mode", "eligible_segments"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mode": { "type": "string", "enum": ["sandwich_mask", "fixed_blit", "baked"] },
+        "eligible_segments": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "source_frame",
+          "file",
+          "sha256",
+          "bbox",
+          "root_world_m",
+          "root_delta_m",
+          "head_anchor",
+          "prop_sockets",
+          "events"
+        ],
+        "properties": {
+          "index": { "type": "integer", "minimum": 1 },
+          "source_frame": { "type": "integer", "minimum": 1 },
+          "file": { "type": "string" },
+          "sha256": { "type": ["string", "null"] },
+          "bbox": {
+            "type": ["array", "null"],
+            "items": { "type": "integer" },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "root_world_m": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "root_delta_m": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "head_anchor": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["center_px", "roll_deg", "eye_span_px"],
+            "properties": {
+              "center_px": {
+                "type": "array",
+                "items": { "type": "number" },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "roll_deg": { "type": "number" },
+              "eye_span_px": { "type": "number", "minimum": 0 }
+            }
+          },
+          "prop_sockets": {
+            "type": ["object", "null"],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["px", "depth_m"],
+              "properties": {
+                "px": {
+                  "type": "array",
+                  "items": { "type": "number" },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "depth_m": { "type": "number" }
+              }
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "inspection": {
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chibi-face-atlas/1",
+  "title": "ChibiRig D10 Three-Layer Sandwich Face Atlas",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "pose_profile",
+    "camera_profile",
+    "direction",
+    "source_blend_rel",
+    "ref_source_frame",
+    "patch_size",
+    "crop_origin_px",
+    "ref_head_anchor",
+    "fg_mask",
+    "variants",
+    "viseme_sequence_12fps"
+  ],
+  "properties": {
+    "schema": { "const": "chibi-face-atlas/1" },
+    "pose_profile": { "type": "string", "minLength": 1 },
+    "camera_profile": { "const": "d10-ortho-132-v1" },
+    "direction": { "type": "string", "enum": ["right", "left"] },
+    "source_blend_rel": { "type": "string" },
+    "ref_source_frame": { "type": "integer", "minimum": 1 },
+    "patch_size": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 1 },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "crop_origin_px": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 0 },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "ref_head_anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["center_px", "roll_deg", "eye_span_px"],
+      "properties": {
+        "center_px": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "roll_deg": { "type": "number" },
+        "eye_span_px": { "type": "number", "minimum": 0 }
+      }
+    },
+    "fg_mask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256"],
+      "properties": {
+        "file": { "type": "string" },
+        "sha256": { "type": ["string", "null"] }
+      }
+    },
+    "variants": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["emotion", "blink", "viseme", "controls", "file", "sha256"],
+        "properties": {
+          "emotion": { "type": "string" },
+          "blink": { "type": "string" },
+          "viseme": { "type": "string" },
+          "controls": {
+            "type": "object",
+            "additionalProperties": { "type": "number" }
+          },
+          "file": { "type": "string" },
+          "sha256": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "viseme_sequence_12fps": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

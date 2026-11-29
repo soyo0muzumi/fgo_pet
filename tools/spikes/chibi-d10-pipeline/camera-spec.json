@@ -1,0 +1,60 @@
+{
+  "schema": "chibi-camera/1",
+  "profile": "d10-ortho-132-v1",
+  "status": "experimental-spike",
+  "projection": "ORTHO",
+  "ortho_scale": 1.32,
+  "render_resolution": [1024, 1024],
+  "output_resolution": [512, 512],
+  "output_fps": 12,
+  "alpha": "straight_rgba",
+  "scale_px_per_m": 387.8787878787879,
+  "target_z_m": 0.45,
+  "root_rest_z_m": 0.003,
+  "directions": {
+    "right": {
+      "camera_offset_m": [1.424, -2.629, 0.31],
+      "description": "Canonical 3/4 view matching D10 (character faces screen-right/front-right)"
+    },
+    "left": {
+      "camera_offset_m": [-1.424, -2.629, 0.31],
+      "description": "Anatomical reverse 3/4 view (non-mirrored camera at -X)"
+    }
+  },
+  "tracking_modes": {
+    "root_xy": {
+      "description": "Anchor follows (Root.x, Root.y, 0.0) per frame; keeps grounded clips at identical scale and baseline while converting root-motion into treadmill sprites."
+    },
+    "root_xyz": {
+      "description": "Anchor follows (Root.x, Root.y, Root.z - root_rest_z_m) per frame; prevents top-edge clipping on airborne lift clips while matching root_xy when grounded."
+    }
+  },
+  "hide_render_prefixes": [
+    "SIT ",
+    "DAILY proxy",
+    "QA",
+    "AUDIT proxy",
+    "STAGE06 |"
+  ],
+  "rig_contract": {
+    "up": "+Z",
+    "forward": "-Y",
+    "origin": "ground_between_boots",
+    "required_bones": [
+      "Root",
+      "Hips",
+      "Head",
+      "Head pivot",
+      "Eye socket.L",
+      "Eye socket.R",
+      "Sole.L",
+      "Sole.R",
+      "Hand socket.L",
+      "Hand socket.R",
+      "Palm support.L",
+      "Palm support.R",
+      "Drawer grip.L",
+      "Drawer grip.R"
+    ]
+  }
+}

@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:">
+<style>html,body,canvas{display:block;width:100%;height:100%;margin:0;background:transparent;overflow:hidden}</style>
+<canvas width="512" height="512"></canvas>
+<script>
+const canvas = document.querySelector('canvas');
+const gl = canvas.getContext('webgl2', { alpha:true, premultipliedAlpha:false, antialias:false,
+  preserveDrawingBuffer:true, failIfMajorPerformanceCaveat:true });
+function base64(bytes) {
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += 8192)
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+  return btoa(parts.join(''));
+}
+const clips = new Map();
+const send = data => window.chrome.webview.postMessage(data);
+const source = gl && gl.createFramebuffer();
+let playing, start, previous, announced, animation;
+async function loadTexture(png) {
+    if (!gl) throw Error('WEBGL2_UNAVAILABLE');
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))],
+      {type:'image/png'}), {colorSpaceConversion:'none', premultiplyAlpha:'none'});
+    if (image.width !== 512 || image.height !== 512) throw Error('SOURCE_SIZE');
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    image.close();
+    return texture;
+}
+function draw(texture) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('FRAMEBUFFER');
+    const n = canvas.width;
+    gl.blitFramebuffer(0,0,n,n, 0,n,n,0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    if (gl.getError() !== gl.NO_ERROR) throw Error('WEBGL_DRAW');
+}
+function play(clip) {
+  if (!clips.has(clip)) throw Error('UNKNOWN_CLIP');
+  cancelAnimationFrame(animation);
+  playing = clip;
+  start = performance.now();
+  previous = null;
+  announced = false;
+  render(start);
+}
+function render(now) {
+  try {
+    const {frames, period, contact} = clips.get(playing);
+    const elapsed = Math.max(0, Math.floor((now-start)*24/1000));
+    const tick = playing === 'idle' ? elapsed % period : Math.min(elapsed, period-1);
+    const frame = frames.findLast(f => f.tick <= tick);
+    if (previous !== frame) {
+      draw(frame.texture);
+      previous = frame;
+    }
+    if (!announced && ((playing === 'idle' && elapsed >= period) ||
+        (playing === 'dragged' && tick === period-1) || (playing === 'land' && tick >= contact))) {
+      const phase = {idle:'idle-cycle', dragged:'held', land:'contact'}[playing];
+      send({phase, frame:frame.frame, tick});
+      announced = true;
+    }
+    if (playing === 'land' && elapsed >= period) {
+      send({phase:'land-ended', frame:frame.frame, tick});
+      play('idle');
+      return;
+    }
+    animation = requestAnimationFrame(render);
+  } catch (error) { send({error:error.message}); }
+}
+window.chrome.webview.addEventListener('message', async ({data}) => {
+  try {
+    if (data.kind === 'load') {
+      const frames = [];
+      for (const f of data.frames)
+        frames.push({tick:f.tick, frame:f.frame, texture:await loadTexture(f.png)});
+      clips.set(data.clip, {period:data.period, contact:data.contact, frames});
+      send({loaded:data.clip, count:frames.length});
+      return;
+    }
+    if (data.kind === 'play') { play(data.clip); return; }
+    const texture = await loadTexture(data.png);
+    draw(texture);
+    const n = canvas.width, raw = new Uint8Array(n*n*4);
+    gl.readPixels(0,0,n,n,gl.RGBA,gl.UNSIGNED_BYTE,raw);
+    const error = gl.getError();
+    gl.deleteTexture(texture);
+    if (error !== gl.NO_ERROR) throw Error('WEBGL_ERROR_' + error);
+    const pixels = new Uint8Array(raw.length);
+    for (let y = 0; y < n; y++)
+      pixels.set(raw.subarray((n-1-y)*n*4, (n-y)*n*4), y*n*4);
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    window.chrome.webview.postMessage({id:data.id, renderer, pixels:base64(pixels)});
+  } catch (error) {
+    window.chrome.webview.postMessage({id:data.id, error:error.message});
+  }
+});
+</script>
