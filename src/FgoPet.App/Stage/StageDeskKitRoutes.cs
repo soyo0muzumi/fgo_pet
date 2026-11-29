@@ -1,0 +1,162 @@
+using System.Text.Json;
+using System.Windows.Threading;
+using FgoPet.App.Focus;
+using FgoPet.App.Services;
+using FgoPet.Core.Focus;
+using FgoPet.Core.Todo;
+using FgoPet.Infrastructure.Focus;
+using FgoPet.StageRpc;
+
+namespace FgoPet.App.Stage;
+
+/// <summary>Projects Stage RPC operations through the existing Focus and Todo state owners.</summary>
+internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionService focus, SqliteFocusRepository focusHistory,
+    Func<string?> activeRole, Dispatcher focusDispatcher, TimeProvider clock)
+{
+    private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
+
+    internal async ValueTask<StageRpcResult> ExecuteAsync(StageRpcRequest request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            if (request.Action is "focus.state" or "focus.command")
+                return await focusDispatcher.InvokeAsync(() => Focus(request), DispatcherPriority.Normal, cancellationToken);
+            return Todo(request, cancellationToken);
+        }
+        catch (JsonException) { return Invalid(); }
+        catch (ArgumentException) { return Invalid(); }
+        catch (KeyNotFoundException) { return StageRpcResult.Failure(404, "TODO_NOT_FOUND", "The Todo item was not found."); }
+        catch (InvalidOperationException error) when (request.Action.StartsWith("todo.", StringComparison.Ordinal))
+        {
+            if (error.Message.StartsWith("Completing this Todo requires confirmation", StringComparison.Ordinal))
+                return StageRpcResult.Failure(409, "TODO_CONFIRM_INCOMPLETE_STEPS", "Incomplete steps require confirmation.");
+            return request.ResourceId is { } id && todo.GetTask(id) is { } current
+                ? StageRpcResult.Failure(409, "TODO_CONFLICT", "The Todo has changed. Refresh it and retry.", data: Project(current))
+                : StageRpcResult.Failure(409, "TODO_CONFLICT", "The Todo could not be changed.");
+        }
+    }
+
+    internal void DeleteLocalTodo(string id, string etag, CancellationToken token) => todo.DeleteTask(id, etag, token);
+
+    private StageRpcResult Focus(StageRpcRequest request)
+    {
+        var roleId = activeRole() ?? "official.mash";
+        var session = focus.Current;
+        var status = session.Status switch
+        {
+            FocusStatus.Focusing or FocusStatus.Breaking => "running",
+            FocusStatus.PausedFocus or FocusStatus.PausedBreak => "paused",
+            _ => "idle",
+        };
+        if (request.Action == "focus.command")
+        {
+            switch (String(request.Payload, "command"))
+            {
+                case "start" when status == "idle" && roleId is not null:
+                    int minutes = 25;
+                    if (request.Payload.TryGetProperty("minutes", out var supplied) &&
+                        (supplied.ValueKind != JsonValueKind.Number || !supplied.TryGetInt32(out minutes)))
+                        return Invalid();
+                    focus.Start(FocusPreset.Create(minutes, 5, 1), roleId);
+                    break;
+                case "pause" when status == "running": focus.Pause(); break;
+                case "resume" when status == "paused": focus.Resume(); break;
+                case "stop" when status is "running" or "paused": focus.Stop(); break;
+                case "start" or "pause" or "resume" or "stop":
+                    return StageRpcResult.Failure(409, "FOCUS_INVALID_STATE", "Focus cannot change from its current state.");
+                default: return Invalid();
+            }
+            return Focus(request with { Action = "focus.state" });
+        }
+
+        var today = clock.GetLocalNow().Date;
+        var start = TimeZoneInfo.ConvertTimeToUtc(today, clock.LocalTimeZone);
+        var end = TimeZoneInfo.ConvertTimeToUtc(today.AddDays(1), clock.LocalTimeZone);
+        return StageRpcResult.Success(new
+        {
+            status, presetMinutes = session.FocusSeconds == 0 ? 25 : session.FocusSeconds / 60,
+            remainingSeconds = session.RemainingSeconds,
+            todayMinutes = roleId is null ? 0 : focusHistory.ReadCompletedSeconds(roleId, start, end) / 60,
+        });
+    }
+
+    private StageRpcResult Todo(StageRpcRequest request, CancellationToken token)
+    {
+        var data = request.Payload;
+        switch (request.Action)
+        {
+            case "todo.list":
+                var snapshot = todo.QueryTasks(token);
+                var items = request.Query?.GetValueOrDefault("filter") switch
+                {
+                    "today" => snapshot.Today,
+                    "deadline" => snapshot.All.Where(item => item.DueAt is not null),
+                    "done" => snapshot.Completed,
+                    null or "all" => snapshot.All.Concat(snapshot.Completed),
+                    _ => null,
+                };
+                return items is null ? Invalid() : StageRpcResult.Success(items.Select(Project).ToArray());
+            case "todo.create":
+                if (String(data, "title") is not { } title) return Invalid();
+                var stepTitles = ReadSteps(data)?.Select(step => step.Title).ToArray();
+                return StageRpcResult.Success(Project(todo.CreateTask(title, String(data, "description"),
+                    Priority(data) ?? TodoPriority.Normal, DueAt(data), stepTitles, token)));
+            case "todo.update" when request.ResourceId is { } id && String(data, "expectedEtag") is { Length: 64 } etag:
+                var current = todo.GetTask(id, token) ?? throw new KeyNotFoundException();
+                return StageRpcResult.Success(Project(todo.UpdateTask(id, etag, String(data, "title") ?? current.Title,
+                    data.TryGetProperty("description", out _) ? String(data, "description") : current.Description,
+                    ReadSteps(data), token, Priority(data), DueAt(data), data.TryGetProperty("dueAtUtc", out _))));
+            case "todo.completion" when request.ResourceId is { } key && String(data, "expectedEtag") is { Length: 64 } version:
+                if (!data.TryGetProperty("completed", out var completed) ||
+                    completed.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return Invalid();
+                bool confirmed = data.TryGetProperty("confirmIncompleteSteps", out var flag) && flag.ValueKind == JsonValueKind.True;
+                todo.SetCompletion(key, completed.GetBoolean(), confirmed, token, version);
+                return StageRpcResult.Success(Project(todo.GetTask(key, token) ?? throw new KeyNotFoundException()));
+            default: return StageRpcResult.Failure(403, "CAPABILITY_NOT_SUPPORTED", "The stage capability is unavailable.");
+        }
+    }
+
+    private static IReadOnlyList<TodoStep>? ReadSteps(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("steps", out var value)) return null;
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > 20) throw new JsonException();
+        return value.EnumerateArray().Select((step, position) => step.ValueKind switch
+        {
+            JsonValueKind.String => new TodoStep($"step-{Guid.NewGuid():N}", step.GetString()!, position),
+            JsonValueKind.Object => step.Deserialize<TodoStep>(WireJson) ?? throw new JsonException(),
+            _ => throw new JsonException(),
+        }).ToArray();
+    }
+
+    private static TodoPriority? Priority(JsonElement payload) => String(payload, "priority") switch
+    {
+        "low" => TodoPriority.Low,
+        "normal" => TodoPriority.Normal,
+        "high" => TodoPriority.High,
+        null when !payload.TryGetProperty("priority", out _) => null,
+        _ => throw new JsonException(),
+    };
+
+    private static DateTimeOffset? DueAt(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("dueAtUtc", out var value) || value.ValueKind == JsonValueKind.Null) return null;
+        return value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out var instant)
+            ? instant.ToUniversalTime() : throw new JsonException();
+    }
+
+    private static string? String(JsonElement payload, string name)
+    {
+        if (!payload.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) return null;
+        return value.ValueKind == JsonValueKind.String ? value.GetString() : throw new JsonException();
+    }
+
+    private static object Project(TodoTaskDetail task) => new
+    {
+        task.Id, task.Etag, task.Title, task.Description, dueAtUtc = task.DueAt?.ToUniversalTime(),
+        priority = task.Priority.ToString().ToLowerInvariant(), status = task.Status.ToString().ToLowerInvariant(),
+        task.Steps, task.CreatedAt, task.CompletedAt,
+    };
+
+    private static StageRpcResult Invalid() => StageRpcResult.Failure(400, "INVALID_REQUEST", "The command payload is invalid.");
+}

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="644 420 127 69" width="127" height="69" preserveAspectRatio="none">
+  <title>Chat Envelope V · card-workspace</title>
+  <defs />
+  <style>:root:has(.night:target) [fill='#4E2640']{fill:#281F25}
+:root:has(.night:target) [fill='#FCE8A8']{fill:#F4D9A1}
+:root:has(.night:target) [stroke='#4E2640']{stroke:#281F25}
+:root:has(.night:target) [stroke='#FCE8A8']{stroke:#F4D9A1}
+:root:has(.night:target) [stop-color='#4E2640']{stop-color:#281F25}
+:root:has(.night:target) [stop-color='#FCE8A8']{stop-color:#F4D9A1}</style>
+  <g class="night" id="night" />
+  <g id="layer-06c-carrier-code" class="interactive-hit carrier-card" data-carrier="code">
+    <rect x="646" y="422" width="122" height="64" rx="7" fill="#373958" stroke="#4E2640" stroke-width="2.1" />
+    <circle cx="660" cy="433" r="2.1" fill="#FBF6F1" />
+    <circle cx="660" cy="446" r="2.1" fill="#FBF6F1" />
+    <circle cx="660" cy="459" r="2.1" fill="#FBF6F1" />
+    <circle cx="660" cy="472" r="2.1" fill="#FBF6F1" />
+    <text x="673" y="441" font-size="9.5" font-weight="700" fill="#FCE8A8" font-family="Consolas, monospace">&lt;/&gt; ctx.ts</text>
+    <rect x="673" y="449" width="72" height="4" rx="2" fill="#9BC8A6" />
+    <rect x="681" y="459" width="58" height="4" rx="2" fill="#DC8FA1" />
+  </g>
+</svg>

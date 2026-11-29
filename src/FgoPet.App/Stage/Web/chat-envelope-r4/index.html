@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>私人信笺</title>
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="envelope.css">
+<link rel="stylesheet" href="../shared-r4/transparent.css">
+</head>
+<body>
+<main id="desk" aria-label="私人通信桌">
+<section id="envelope" data-state="folded" aria-label="私人信封">
+  <div id="closedFootprint" class="at" style="--x:206;--y:268;--w:448;--h:304" data-gesture="move" aria-hidden="true"></div>
+  <div id="shadow" class="at art" style="--x:184;--y:550;--w:492;--h:317" aria-hidden="true"></div>
+  <div id="back" class="at art" style="--x:196;--y:258;--w:468;--h:324" aria-hidden="true"></div>
+  <div id="leather" class="at art" style="--x:196;--y:282;--w:468;--h:300" aria-hidden="true"></div>
+  <div id="closedFlap" class="at" style="--x:196;--y:258;--w:468;--h:296" data-gesture="lift">
+    <div class="art" aria-hidden="true"></div>
+    <button id="wax" class="physical at" style="--x:194;--y:169;--w:81;--h:82" data-gesture="lift" aria-label="掀开火漆封皮" title="掀开火漆封皮"></button>
+  </div>
+  <button id="backClasp" class="physical at" style="--x:618;--y:526;--w:37;--h:46" data-gesture="move" aria-label="请玛修收回信封" title="请玛修收回信封"></button>
+  <button id="flap" class="physical art at" style="--x:179;--y:74;--w:496;--h:210" data-gesture="press" aria-label="盖回封皮，信封留在桌面" title="盖回封皮，信封留在桌面"></button>
+  <button id="paperEdge" class="physical at" style="--x:310;--y:285;--w:240;--h:35" data-gesture="extract" aria-label="抽出信纸" title="抽出信纸"></button>
+
+  <div id="sheetMotion" class="at" style="--x:210;--y:264;--w:440;--h:584" hidden aria-hidden="true">
+    <div id="firstFold" class="paper-part">
+      <div id="secondFold" class="paper-part"><div id="thirdFold" class="paper-part"></div></div>
+    </div>
+  </div>
+  <section id="paper" hidden>
+    <div id="paperUnder" class="at art" style="--x:210;--y:264;--w:440;--h:584" aria-hidden="true"></div>
+    <div id="readingSheet" class="at art" style="--x:210;--y:264;--w:440;--h:584" aria-hidden="true"></div>
+    <div id="creases" class="at art" style="--x:208;--y:264;--w:444;--h:398" aria-hidden="true"></div>
+    <div id="tearStrip" class="at" style="--x:224;--y:274;--w:412;--h:25" data-gesture="tear" aria-hidden="true"></div>
+    <button id="newCorner" class="physical at" style="--x:566;--y:261;--w:64;--h:38" data-gesture="tear" aria-label="撕开新信笺" title="撕开新信笺"></button>
+    <section id="stationery" class="at" style="--x:248;--y:300;--w:364;--h:516" aria-label="信纸与回笺" hidden>
+      <div id="stack">
+        <div id="page" aria-label="当前页"></div>
+        <div id="measure" aria-hidden="true" inert></div>
+        <button id="prev" class="physical edge" aria-label="上一页"></button>
+        <button id="next" class="physical edge" aria-label="下一页"></button>
+      </div>
+      <nav id="folio" aria-label="翻页器" tabindex="0">
+        <button id="folioPrev" class="physical page-fold" aria-label="翻到上一页" title="上一页"></button>
+        <span id="pageNumber" aria-live="polite"></span>
+        <button id="folioNext" class="physical page-fold" aria-label="翻到下一页" title="下一页"></button>
+        <button id="latest" class="physical" aria-label="翻到最新页" title="最新页" hidden>»</button>
+      </nav>
+      <section id="composer">
+        <div id="topicRefBar" class="topic-ref" hidden></div>
+        <p id="tierBanner" class="tier-banner" hidden></p>
+        <div id="sealedBar" hidden>
+          <span>此信已封存 · 只读</span>
+          <div class="actions">
+            <button id="continueLetterBtn" class="paper-mark" type="button" data-act="continueLetter" aria-label="继续这封信的讨论" title="继续这封信的讨论">↗</button>
+            <button class="paper-mark" type="button" data-act="backToActive" aria-label="回到当前信笺" title="回到当前信笺">↶</button>
+          </div>
+        </div>
+        <div id="composeBody">
+          <textarea id="draft" rows="2" placeholder="写回笺…" aria-label="回笺" spellcheck="false" maxlength="16000"></textarea>
+          <button id="send" class="paper-mark" type="button" data-act="send" aria-label="寄出" title="寄出">✧</button>
+        </div>
+      </section>
+    </section>
+  </section>
+
+  <div id="historyTrigger" class="at" style="--x:214;--y:313;--w:34;--h:430" aria-hidden="true"></div>
+  <button id="latch" class="physical at" style="--x:186;--y:388;--w:31;--h:65" data-gesture="history" aria-label="拉开往日信笺" title="往日信笺" aria-controls="history" aria-expanded="false"></button>
+  <aside id="history" class="at" style="--x:22;--y:311;--w:207;--h:457" aria-label="往日信笺" hidden>
+    <div id="historySearch">
+      <button id="searchTab" class="physical" type="button" data-act="search" aria-label="搜索往日信笺" title="搜索往日信笺" aria-expanded="false" aria-controls="historyQuery"></button>
+      <input id="historyQuery" type="search" placeholder="搜索往日信笺…" maxlength="60" aria-label="搜索往日信笺" hidden>
+    </div>
+    <div id="threads"></div>
+    <button id="load" class="paper-mark" type="button" data-act="load" aria-label="翻出更多往日信笺" title="更多往日信笺" hidden>⌄</button>
+  </aside>
+
+  <aside id="carriers" aria-label="侧袋载体" hidden>
+    <button id="carrier-image" class="carrier physical at" type="button" style="--x:636;--y:255;--w:142;--h:97;--order:0" data-carrier="image" data-gesture="carrier" aria-label="图像与窗口贴图载体" aria-pressed="false"><span class="art"></span></button>
+    <button id="carrier-file" class="carrier physical at" type="button" style="--x:636;--y:340;--w:142;--h:84;--order:1" data-carrier="file" data-gesture="carrier" aria-label="文件载体" aria-pressed="false"><span class="art"></span></button>
+    <button id="carrier-code" class="carrier physical at" type="button" style="--x:636;--y:412;--w:142;--h:84;--order:2" data-carrier="code" data-gesture="carrier" aria-label="代码上下文载体" aria-pressed="false"><span class="art"></span></button>
+    <button id="carrier-tool" class="carrier physical at" type="button" style="--x:636;--y:484;--w:142;--h:84;--order:3" data-carrier="tool" data-gesture="carrier" aria-label="工具调度载体" aria-pressed="false"><span class="art"></span></button>
+  </aside>
+  <div id="sleeve" class="at art" style="--x:602;--y:266;--w:64;--h:312" aria-hidden="true"></div>
+  <figure id="carrierPreview" class="at" style="--x:233;--y:440;--w:368;--h:222" aria-label="载体样式预览" hidden>
+    <div id="windowPlate" class="at art" style="--x:21;--y:24;--w:330;--h:180" aria-hidden="true"></div>
+    <div id="washi" class="at art" style="--x:0;--y:0;--w:368;--h:68" aria-hidden="true"></div>
+    <div id="carrierSample" aria-hidden="true"></div>
+    <figcaption>载体样式预览</figcaption>
+    <button id="peelCorner" class="physical art at" type="button" style="--x:277;--y:132;--w:86;--h:82" data-gesture="peel" aria-label="揭角撤回载体预览" title="向外揭角撤回"></button>
+  </figure>
+</section>
+<output id="notice" role="status" aria-live="polite"></output>
+</main>
+<script defer src="../shared-r4/host.js"></script>
+<script defer src="state.js"></script>
+<script defer src="paginator.js"></script>
+<script defer src="letters.js"></script>
+<script defer src="envelope.js"></script>
+<script defer src="physical.js"></script>
+<script defer src="native.js"></script>
+</body>
+</html>

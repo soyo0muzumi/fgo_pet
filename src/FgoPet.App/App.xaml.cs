@@ -3,10 +3,13 @@ using System.IO;
 using FgoPet.App.Bootstrap;
 using FgoPet.App.Lifetime;
 using FgoPet.App.Privacy;
+using FgoPet.App.Stage;
 using FgoPet.Infrastructure.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using FgoPet.Extensibility;
 using FgoPet.Kernel.Lifecycle;
+using FgoPet.StageRpc;
 using Application = System.Windows.Application;
 
 namespace FgoPet.App;
@@ -17,6 +20,7 @@ public partial class App : Application
     private SingleInstanceCoordinator? _singleInstance;
     private FileStream? _storageOwnership;
     private FgoPet.App.Dialogue.DialogueContextLifetime? _dialogueLifetime;
+    private StageRpcHost? _stageRpc;
     private ShutdownCoordinator? _shutdown;
     private ProcessLifetime? _processLifetime;
     private BackgroundOperationTracker? _operations;
@@ -45,11 +49,12 @@ public partial class App : Application
             Directory.CreateDirectory(storageRoot);
             _storageOwnership = new FileStream(Path.Combine(storageRoot, ".application-owner.lock"),
                 FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            _provider = ServiceRegistration.AddFgoPet(new ServiceCollection(), e.Args, () => RequestExitAsync(0)).BuildServiceProvider();
+            _provider = ServiceRegistration.AddFgoPet(new ServiceCollection(), e.Args, () => RequestExitAsync(0), useStageDesktop: true).BuildServiceProvider();
             _processLifetime = _provider.GetRequiredService<ProcessLifetime>();
             _operations = _provider.GetRequiredService<BackgroundOperationTracker>();
             _shutdown = new ShutdownCoordinator(_processLifetime, _operations,
-                [new ShutdownParticipant("DIALOGUE_CONTEXT", token => _dialogueLifetime?.InvalidateAsync(token) ?? Task.CompletedTask),
+                [new ShutdownParticipant("STAGE_RPC", _ => StopStageRpcAsync()),
+                 new ShutdownParticipant("DIALOGUE_CONTEXT", token => _dialogueLifetime?.InvalidateAsync(token) ?? Task.CompletedTask),
                  new ShutdownParticipant("ACTIVATION_PIPE", _ => _singleInstance?.StopAsync() ?? Task.CompletedTask)],
                 ReleaseHostAsync, () => Shutdown(_exitCode), _provider.GetRequiredService<PluginRuntime>());
             var pendingRestore = _provider.GetRequiredService<PendingBackupRestoreService>();
@@ -95,6 +100,8 @@ public partial class App : Application
             var singleInstance = _singleInstance ?? throw new InvalidOperationException("主实例协调器未初始化。");
             singleInstance.ListenForActivation(payload => _ = HandleActivationAsync(startup, payload), _processLifetime!.StoppingToken);
             await _operations!.RunAsync("APPLICATION_STARTUP", token => startup.StartAsync(e.Args, token));
+            if (startup.Decide(e.Args) != StartupMode.SmokeTest && !_processLifetime.IsStopping)
+                await _operations.RunAsync("STAGE_RPC_STARTUP", StartStageRpcAsync);
         }
         catch (OperationCanceledException) when (_processLifetime?.IsStopping == true) { }
         catch (Exception error)
@@ -113,6 +120,33 @@ public partial class App : Application
         _storageOwnership?.Dispose();
         _singleInstance?.Dispose();
         base.OnExit(e);
+    }
+
+    private async Task StartStageRpcAsync(CancellationToken cancellationToken)
+    {
+        var services = _provider!;
+        try
+        {
+            var paths = services.GetRequiredService<AppPaths>();
+            var stageRoot = StageApplicationRuntime.ResolveStageRoot(paths);
+            _stageRpc = await StageRpcHost.StartAsync(stageRoot, services.GetRequiredService<CompanionStageBridge>(),
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            services.GetRequiredService<ILogger<App>>().LogWarning("Local Stage RPC startup failed ({Code}).",
+                "STAGE_RPC_UNAVAILABLE");
+        }
+    }
+
+    private async Task StopStageRpcAsync()
+    {
+        if (Interlocked.Exchange(ref _stageRpc, null) is { } host)
+        {
+            try { await host.DisposeAsync(); }
+            finally { await _provider!.GetRequiredService<StagePerformanceRoutes>().DrainAsync(); }
+        }
     }
 
     private async Task HandleActivationAsync(AppStartup startup, string payload)

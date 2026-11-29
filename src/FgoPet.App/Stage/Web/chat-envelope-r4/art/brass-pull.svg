@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="46 386 20 68" width="20" height="68" preserveAspectRatio="none">
+  <title>Chat Envelope V · brass-pull</title>
+  <defs>
+    <linearGradient id="brassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCE8A8" />
+      <stop offset="45%" stop-color="#DDB76A" />
+      <stop offset="100%" stop-color="#9D7838" />
+    </linearGradient>
+  </defs>
+  <style>:root:has(.night:target) [fill='#4E2640']{fill:#281F25}
+:root:has(.night:target) [stroke='#4E2640']{stroke:#281F25}
+:root:has(.night:target) [stop-color='#4E2640']{stop-color:#281F25}
+:root:has(.night:target) [stop-color='#DDB76A']{stop-color:#D4B374}
+:root:has(.night:target) [stop-color='#FCE8A8']{stop-color:#F4D9A1}
+:root:has(.night:target) [stop-color='#9D7838']{stop-color:#8B6B3B}</style>
+  <g class="night" id="night" />
+  <rect x="48" y="388" width="16" height="64" rx="8" fill="url(#brassGrad)" stroke="#4E2640" stroke-width="2" />
+  <circle cx="56" cy="400" r="2.2" fill="#4E2640" />
+  <circle cx="56" cy="440" r="2.2" fill="#4E2640" />
+</svg>

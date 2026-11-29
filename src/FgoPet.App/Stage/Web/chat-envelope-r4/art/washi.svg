@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="242 446 350 66" width="350" height="66" preserveAspectRatio="none">
+  <title>Chat Envelope V · washi</title>
+  <defs>
+    <linearGradient id="brassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCE8A8" />
+      <stop offset="45%" stop-color="#DDB76A" />
+      <stop offset="100%" stop-color="#9D7838" />
+    </linearGradient>
+    <linearGradient id="washiSageGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B9CFC5" stop-opacity="0.92" />
+      <stop offset="50%" stop-color="#9EBBAE" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#B9CFC5" stop-opacity="0.92" />
+    </linearGradient>
+    <linearGradient id="washiOatGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#EFE0C6" stop-opacity="0.92" />
+      <stop offset="50%" stop-color="#E4CCA6" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#EFE0C6" stop-opacity="0.92" />
+    </linearGradient>
+  </defs>
+  <style>:root:has(.night:target) [fill='#8B6254']{fill:#573F36}
+:root:has(.night:target) [fill='#4E2640']{fill:#281F25}
+:root:has(.night:target) [stroke='#8B6254']{stroke:#573F36}
+:root:has(.night:target) [stroke='#4E2640']{stroke:#281F25}
+:root:has(.night:target) [stop-color='#8B6254']{stop-color:#573F36}
+:root:has(.night:target) [stop-color='#4E2640']{stop-color:#281F25}
+:root:has(.night:target) [stop-color='#DDB76A']{stop-color:#D4B374}
+:root:has(.night:target) [stop-color='#FCE8A8']{stop-color:#F4D9A1}
+:root:has(.night:target) [stop-color='#9D7838']{stop-color:#8B6B3B}</style>
+  <g class="night" id="night" />
+  <g id="layer-05b-washi-tape-top">
+    <g transform="translate(278 474) rotate(-26)">
+      <path d="M-32 -10 L32 -10 L29 -5 L33 0 L28 5 L32 10 L-32 10 L-28 5 L-33 0 L-29 -5 Z" fill="url(#washiSageGrad)" stroke="#4E2640" stroke-width="1.5" />
+      <line x1="-22" y1="-10" x2="-16" y2="10" stroke="#FFFDF9" stroke-width="2" opacity="0.55" />
+      <line x1="-6" y1="-10" x2="0" y2="10" stroke="#FFFDF9" stroke-width="2" opacity="0.55" />
+      <line x1="10" y1="-10" x2="16" y2="10" stroke="#FFFDF9" stroke-width="2" opacity="0.55" />
+    </g>
+    <g transform="translate(558 476) rotate(24)">
+      <path d="M-30 -10 L30 -10 L27 -5 L31 0 L26 5 L30 10 L-30 10 L-26 5 L-31 0 L-27 -5 Z" fill="url(#washiOatGrad)" stroke="#4E2640" stroke-width="1.5" />
+      <circle cx="-12" cy="0" r="2.2" fill="#BA3C55" opacity="0.65" />
+      <circle cx="0" cy="0" r="2.2" fill="#8B6254" opacity="0.65" />
+      <circle cx="12" cy="0" r="2.2" fill="#BA3C55" opacity="0.65" />
+    </g>
+    <path d="M312 456 C312 448 322 448 322 456 V484 C322 489 315 489 315 484 V464" fill="none" stroke="url(#brassGrad)" stroke-width="3.2" stroke-linecap="round" />
+    <path d="M312 456 C312 448 322 448 322 456 V484 C322 489 315 489 315 484 V464" fill="none" stroke="#4E2640" stroke-width="1.1" stroke-linecap="round" />
+  </g>
+</svg>

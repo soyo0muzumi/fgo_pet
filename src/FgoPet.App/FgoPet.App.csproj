@@ -15,6 +15,9 @@
     <CompanionTargetFramework>net8.0-windows</CompanionTargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Stage/Web/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
@@ -23,11 +26,10 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\FgoPet.Kernel\FgoPet.Kernel.csproj" />
+    <ProjectReference Include="../FgoPet.StageRpc/FgoPet.StageRpc.csproj" />
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Browser/FgoPet.Plugin.Browser.csproj" />
     <ProjectReference Include="../../plugins/FgoPet.Plugin.WebSearch/FgoPet.Plugin.WebSearch.csproj" />
     <ProjectReference Include="../../plugins/FgoPet.Plugin.SocialSources/FgoPet.Plugin.SocialSources.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Qq/FgoPet.Plugin.Qq.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Qq/Desktop/FgoPet.Plugin.Qq.Desktop.csproj" />
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Reminders/FgoPet.Plugin.Reminders.csproj" />
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Understanding/Desktop/FgoPet.Plugin.Understanding.Desktop.csproj" />
     <ProjectReference Include="../../plugins/FgoPet.Plugin.DesktopContext/FgoPet.Plugin.DesktopContext.csproj" />
@@ -106,7 +108,6 @@
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Todo/Desktop/FgoPet.Plugin.Todo.Desktop.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../plugins/providers/FgoPet.Provider.IndexTts/FgoPet.Provider.IndexTts.csproj" />
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Speech/Infrastructure/FgoPet.Speech.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>

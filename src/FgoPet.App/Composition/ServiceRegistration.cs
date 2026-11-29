@@ -2,6 +2,7 @@ using FgoPet.Core.Panels;
 using FgoPet.App.Composition;
 using FgoPet.Infrastructure.Speech;
 using FgoPet.Infrastructure.Dialogue;
+using FgoPet.Infrastructure.Focus;
 using FgoPet.App.Theming;
 using FgoPet.App.Memory;
 using FgoPet.App.Main;
@@ -10,6 +11,7 @@ using System.Net.Http;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using FgoPet.App.Dialogue;
 using FgoPet.App.Lifetime;
 using FgoPet.App.Panels;
@@ -19,6 +21,7 @@ using FgoPet.App.Runtime;
 using FgoPet.App.Privacy;
 using FgoPet.App.Servants;
 using FgoPet.App.Settings;
+using FgoPet.App.Stage;
 using FgoPet.App.Tray;
 using FgoPet.App.Services;
 using FgoPet.App.Speech;
@@ -35,6 +38,7 @@ using FgoPet.Dialogue.Settings;
 using FgoPet.Infrastructure.Backup;
 using FgoPet.Infrastructure.Agents;
 using FgoPet.Infrastructure.Memory;
+using FgoPet.Infrastructure.Providers;
 using FgoPet.Infrastructure.Packs;
 using FgoPet.Infrastructure.Persistence;
 using FgoPet.Infrastructure.Secrets;
@@ -43,6 +47,7 @@ using FgoPet.Infrastructure.Windowing;
 using FgoPet.Memory.Settings;
 using FgoPet.Platform.Settings;
 using FgoPet.SettingsHost;
+using FgoPet.StageRpc;
 using FgoPet.Speech.Settings;
 using FgoPet.UiFoundation.Theming;
 using FgoPet.Work.Execution.Settings;
@@ -69,11 +74,10 @@ public static class ServiceRegistration
 {
     // Temporary acceptance diagnostics; no listener is installed by the application. Remove before release.
     private static readonly System.Diagnostics.ActivitySource ShellTiming = new("FgoPet.TestTiming.SettingsFactory");
-    public static IServiceCollection AddFgoPet(this IServiceCollection services, string[] args, Func<Task>? normalExit = null, bool includeTodo = true, bool includeFocus = true, bool includeMemory = true, bool includeSpeech = true, bool includeIndexTts = true, bool includeAgentBackend = true)
+    public static IServiceCollection AddFgoPet(this IServiceCollection services, string[] args, Func<Task>? normalExit = null, bool includeTodo = true, bool includeFocus = true, bool includeMemory = true, bool includeSpeech = true, bool includeAgentBackend = true, bool useStageDesktop = false)
     {
         var paths = AppPaths.ForCurrentUser();
         if (includeSpeech) services.AddBuiltInSpeechProviders();
-        if (includeSpeech && includeIndexTts) services.AddIndexTtsProvider();
         services
         .AddAgentBackendServices(paths.StorageRoot, includeAgentBackend)
         .AddTodoCapability(includeTodo, paths.StorageRoot)
@@ -118,6 +122,8 @@ public static class ServiceRegistration
         .AddSingleton<IWindowPlacementStore>(_ => new JsonWindowPlacementStore(paths.StorageRoot))
         .AddSingleton<IScreenLayoutService, WindowsScreenLayoutService>()
         .AddContentCapability(paths.PackagesRoot, paths.StorageRoot, FgoPetAppVersion.Current)
+        .AddSingleton<FgoPet.Kernel.Companion.IStartupPortraitResolver>(provider =>
+            provider.GetRequiredService<IArtPackageRepository>())
         .AddSingleton<IExpressionResolver, ExpressionResolver>()
         .AddStaticPortraitBackend()
         .AddSingleton(provider => new Live2DPortraitController(
@@ -196,7 +202,6 @@ public static class ServiceRegistration
         .AddCompanionAwareness()
         .AddDialogueRuntime(Path.Combine(paths.StorageRoot, "native-run-diagnostics.jsonl"))
         .AddWebStickerCollection()
-        .AddQqChannel(paths.StorageRoot)
         .AddWebAccessSettings()
         .AddChatWebPresentation()
         .AddModelConnectionSettings()
@@ -237,9 +242,65 @@ public static class ServiceRegistration
             using (ShellTiming.StartActivity("settings.factory.construct_window"))
                 return new SettingsWindow(viewModel, webFactory);
         })
+        .AddSingleton<IStageDataExportSource>(_ => new StagePortableData(() => StageApplicationRuntime.ResolveStageRoot(paths)))
+        .AddSingleton(_ => new StageR4PreferenceStore(StageApplicationRuntime.ResolveStageRoot(paths)))
+        .AddSingleton<Func<FgoPet.Plugin.DesktopContext.DesktopActivity>>(_ => new FgoPet.Plugin.DesktopContext.DesktopSensor().Sample)
+        .AddSingleton(provider => new StageProactiveRoutes(Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher,
+            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<Func<FgoPet.Plugin.DesktopContext.DesktopActivity>>(),
+            provider.GetRequiredService<IFocusSessionService>(), provider.GetRequiredService<ISpeechSettingsStore>(),
+            provider.GetRequiredService<StageR4PreferenceStore>(), provider.GetRequiredService<StagePerformanceRoutes>(),
+            provider.GetRequiredService<FocusDesktopPlugin>(), provider.GetRequiredService<AppRuntime>()))
+        .AddSingleton(provider =>
+        {
+            var clock = provider.GetRequiredService<TimeProvider>();
+            var animation = new FgoPet.Kernel.Presentation.StageAnimationCoordinator(clock);
+            var cache = new StageAudioCache(StageApplicationRuntime.ResolveStageRoot(paths));
+            var mouth = provider.GetRequiredService<Live2DSpeechBinding>();
+            var audio = new WpfSpeechAudioPlayer(() =>
+            {
+                var display = mouth.CreateObserver();
+                return level =>
+                {
+                    animation.SetMouthLevel(level);
+                    display?.Invoke(animation.Snapshot.Priority == FgoPet.Kernel.Presentation.StageAnimationPriority.Physical
+                        ? null : level);
+                };
+            });
+            var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+            return new StagePerformanceRoutes(provider.GetRequiredService<AppRuntime>(), dispatcher,
+                provider.GetRequiredService<CompanionPresentation>(), provider.GetRequiredService<PortraitWindowCoordinator>(),
+                provider.GetRequiredService<ISpeechSettingsStore>(), provider.GetRequiredService<ProcessLifetime>(),
+                animation, cache, new StageAudioMouthPlayer(cache, audio),
+                () => provider.GetRequiredService<StageR4PreferenceStore>().Current.VoiceEnabled);
+        })
+        .AddSingleton(provider =>
+        {
+            var runtime = provider.GetRequiredService<AppRuntime>();
+            var clock = provider.GetRequiredService<TimeProvider>();
+            var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+            return new StageDeskKitRoutes(provider.GetRequiredService<TodoWebAdapter>(),
+                provider.GetRequiredService<IFocusSessionService>(), provider.GetRequiredService<SqliteFocusRepository>(),
+                () => runtime.ActiveRole?.ServantId ?? "mash_kyrielight", dispatcher, clock);
+        })
+        .AddSingleton(provider => StageApplicationRuntime.CreateBridge(StageApplicationRuntime.ResolveStageRoot(paths), paths,
+                provider.GetRequiredService<AppRuntime>(), provider.GetRequiredService<StageDeskKitRoutes>(),
+                provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<StagePerformanceRoutes>(),
+                provider.GetRequiredService<StageProactiveRoutes>(), provider.GetRequiredService<StageR4PreferenceStore>(),
+                provider.GetRequiredService<StageRolePackData>()))
+        .AddSingleton<StageRolePackData>()
+        .AddSingleton<ICompanionStageBridge>(provider => provider.GetRequiredService<CompanionStageBridge>())
         .AddSingleton<UserDataExportService>()
         .AddSingleton<IUserDataExporter>(provider => provider.GetRequiredService<UserDataExportService>())
-        .AddSingleton<UserDataDeletionService>()
+        .AddSingleton(provider => new UserDataDeletionService(
+            provider.GetRequiredService<RuntimeDatabase>(),
+            provider.GetRequiredService<SqliteConversationRepository>(),
+            provider.GetRequiredService<SqliteMemoryRepository>(),
+            provider.GetService<ICredentialStore>(),
+            provider.GetService<IDialogueSettingsStore>(),
+            provider.GetService<ICharacterSettingsStore>(),
+            provider.GetService<ProviderCatalog>()?.Providers.Select(item => item.ProviderId),
+            provider.GetService<IDialogueContextLifetime>(),
+            provider.GetServices<IDerivedConversationData>()))
         .AddSingleton<IUserDataDeleter>(provider => provider.GetRequiredService<UserDataDeletionService>())
         .AddSingleton<PendingBackupRestoreService>(provider => new PendingBackupRestoreService(
             paths.StorageRoot, provider.GetRequiredService<IApplicationSettingsDocument>(), provider.GetRequiredService<PrivateBackupReader>()))
@@ -313,6 +374,7 @@ public static class ServiceRegistration
             () => provider.GetRequiredService<PortraitWindow>()))
         .AddSingleton<IWorkspaceLauncher>(provider => provider.GetRequiredService<WorkspaceWindowCoordinator>())
         .AddSingleton<TrayService>()
+        .AddSingleton<Func<TrayService>>(provider => provider.GetRequiredService<TrayService>)
         .AddSingleton(provider => new DesktopAppUi(
             provider.GetRequiredService<TrayService>(),
             provider.GetRequiredService<ServantLibraryViewModel>(),
@@ -330,7 +392,10 @@ public static class ServiceRegistration
             provider.GetRequiredService<DialogueWindowViewModel>(),
             provider.GetRequiredService<AttachedPanelViewModel>(),
             provider.GetRequiredService<DialogueWindowPlacementCoordinator>()))
-        .AddSingleton<IDesktopAppUi>(provider => provider.GetRequiredService<DesktopAppUi>())
+        .AddSingleton<StageR4Desktop>()
+        .AddSingleton<IDesktopAppUi>(provider => useStageDesktop
+            ? provider.GetRequiredService<StageR4Desktop>()
+            : provider.GetRequiredService<DesktopAppUi>())
         .AddSingleton<IAppShell, DesktopAppShell>()
         .AddSingleton<Func<IAppShell>>(provider => provider.GetRequiredService<IAppShell>)
         .AddSingleton<AppStartup>();

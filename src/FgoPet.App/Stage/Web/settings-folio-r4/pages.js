@@ -1,0 +1,180 @@
+"use strict";
+const groups = [
+  ["玛修档案", "Mash Profile", ["MashProfile"]],
+  ["窗口与感知", "Window & Senses", ["WindowSenses"]],
+  ["界面主题", "Theme", ["Theme"]],
+  ["连接管理", "Connections", ["Connection"]],
+  ["使用指南", "Field guide", ["Guiding"]]
+];
+const catalog = {
+  MashProfile: ["玛修档案", "角色包、3D 比例、称呼声音、主动偏好与可迁移关系档案。"],
+  WindowSenses: ["窗口与感知", "桌宠与道具层级、主动搭话提醒、免打扰与本地感知授权。"],
+  Theme: ["界面主题", "选择适合当前桌面光线的纸色。"],
+  Connection: ["连接管理", "选择 Harness 运行模式、核对 L1–L3 能力并打开原生后台。"],
+  Guiding: ["使用指南", "翻阅四件桌面道具的使用说明。"]
+};
+function defaults() {
+  return {
+    MashProfile: { active: null, activeVersion: "", packs: [], scale: "100%", nickname: "", voiceEnabled: true, voiceVolume: 100,
+      proactiveMode: "gentle", quietStart: "", quietEnd: "",
+      profileMeta: { bondedDate: "—", companionDays: 0, sharedFocusMinutes: 0, milestones: [],
+        confirmedPreferences: [], memoryCorrections: [] } },
+    WindowSenses: { petTop: true, propTop: false, dockSide: "left", fold: false, proactiveRemind: "bubble", muteAll: false },
+    Theme: { mode: "system" },
+    Connection: { mode: "offline" }
+  };
+}
+const options = (name, label, values, current) =>
+  `<label class="row"><b>${esc(label)}</b><select data-field="${name}">${values.map(v => `<option ${v === current ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>`;
+const row = (label, desc, control) =>
+  `<div class="row"><div><b>${esc(label)}</b>${desc ? `<small>${esc(desc)}</small>` : ""}</div>${control}</div>`;
+const choice = (name, values, current, labels = values) =>
+  `<div class="choices">${values.map((v, i) => button("choose", labels[i], "", `data-field-name="${name}" data-value="${esc(v)}" aria-pressed="${v === current}"`)).join("")}</div>`;
+const toggle = (name, label, desc, v) =>
+  row(label, desc, button("toggle", "", "switch", `aria-label="${esc(label)}" data-name="${name}" aria-pressed="${!!v}"`));
+const card = (tag, title, body, cls = "") =>
+  `<section class="folio-card ${cls}"><div class="card-head"><h3>${esc(title)}</h3><span class="card-tag">${esc(tag)}</span></div>${body}</section>`;
+const themeChoices = () => '<div class="choices theme-choices">' +
+  [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]].map(([mode, label]) =>
+    button("choose", label, "theme-choice", `data-field-name="theme" data-value="${mode}" aria-pressed="${mode === Desk.theme}"`)).join("") + '</div>';
+const capLabel = {
+  ok: "● 可用",
+  degraded: "◐ 降级",
+  off: "○ 不可用",
+  untested: "– 未自检"
+};
+function packsHTML(s) {
+  return s.packs.filter(p => p.name.includes(view.packQuery)).map(p =>
+    `<article class="pack"><button type="button" class="pack-head" data-act="pack" data-id="${esc(p.id)}" aria-expanded="${view.pack === p.id}"><span>${esc(p.name)}</span><small>${p.id === s.active ? "当前角色 · " : ""}${view.pack === p.id ? "收起 −" : "展开 +"}</small></button>${view.pack !== p.id ? "" :
+      `<label class="row"><b>外观差分</b><select data-field="variant">${p.appearances.map((item, i) =>
+        `<option value="${i}" ${i === p.selected ? "selected" : ""}>${esc(item.id)} · v${esc(item.version)}</option>`).join("")}</select></label>`
+      + `<div class="actions">${button("activate", "设为当前角色", "", p.appearances.length ? "" : "disabled")}</div>`}</article>`
+  ).join("") || "<p>没有匹配的角色包</p>";
+}
+function resolvedConnection() {
+  const adapter = view.adapter;
+  const flags = adapter?.capabilities;
+  const status = available => !available ? "off" : view.lastCheck ? "ok" : "untested";
+  return { adapterName: adapter?.adapterName || "未连接适配器", tier: adapter?.tier || "离线",
+    protocolVersion: adapter?.selectedProtocolVersion || "—", settingsUrl: adapter?.hasSettings,
+    workbenchUrl: adapter?.hasWorkbench, caps: { letter: status(flags?.streamingChat),
+      memory: status(flags?.relationshipProfileSync), patrol: status(flags?.proactiveSchedule), voice3d: status(flags?.voice?.tts) }
+  };
+}
+const guides = [
+  ["focus", "机械专注", "从文具匣打开本地专注计时。"],
+  ["todo", "待办夹本", "抽出右下黄铜铅笔写新待办。点击圆形勾选框后，8 秒内可从绿亚麻底袋撤销。"],
+  ["chat", "私人信笺与轻气泡", "日常直接开启私人信笺对话，主动搭话会在角色旁浮出轻气泡。下拉信纸顶端撕开新信可封存本信并整理上下文。"],
+  ["journal", "手记与记忆纠正", "共同日记、她的备忘与每日巡检话题分章收录。点击备忘正文可原地纠正，话题剪报可带去信笺。"]
+];
+const pages = {
+  MashProfile(s) {
+    const ap = activePack();
+    const m = s.profileMeta;
+    const hours = Math.floor(m.sharedFocusMinutes / 60), mins = m.sharedFocusMinutes % 60;
+    const card1 = card("01 · 角色包与外观", "角色包手风琴",
+      `<div class="profile"><div><small>当前激活角色</small><br><strong>${esc(activeName())}</strong></div><span class="index-label">${esc(ap?.appearances[ap?.selected]?.id || "—")}${s.activeVersion ? " · v" + esc(s.activeVersion) : ""} · ${esc(s.scale)}</span></div>`
+      + `<div class="actions"><input id="pack-filter" placeholder="搜索角色目录" aria-label="搜索角色目录" value="${esc(view.packQuery)}">${button("scan", "扫描目录")}${button("import-pack", "导入角色包")}</div>`
+      + `<div id="packs">${packsHTML(s)}</div>`
+      + row("3D 角色缩放比例", "桌宠在屏幕上的显示比例", choice("scale", ["50%", "60%", "75%", "100%"], s.scale))
+    );
+    const card2 = card("02 · 称呼与声音", "称呼与语音偏好",
+      row("角色称呼", "保存在当前角色的伴侣档案",
+        `<div class="inline-nick"><input id="nick-role" data-nick="role" type="text" maxlength="80" value="${esc(nickDraft)}" aria-label="角色称呼">${button("save-nick", "写入称呼", nickDraft !== s.nickname ? "primary" : "")}</div>`)
+      + toggle("voiceEnabled", "3D 角色语音表现", "允许播放合成语音并驱动 3D 口型包络", s.voiceEnabled)
+      + row("局部语音音量", "仅调节角色台词音量", `<div class="range-wrap"><input id="voice-volume" data-field="voiceVolume" type="range" min="0" max="100" value="${s.voiceVolume}" aria-label="局部语音音量"><span>${s.voiceVolume}%</span></div>`)
+      + row("语音唤醒 / 麦克风输入（未来版本）", "当前不请求麦克风权限，留待语音 Phase 开放",
+        `<button type="button" class="switch" aria-label="语音唤醒 / 麦克风输入（未来版本）" aria-disabled="true" disabled></button>`)
+    );
+    const card3 = card("03 · 主动交互", "主动陪伴节奏",
+      row("主动交互风格", "控制巡检与空闲窗口的搭话倾向", choice("proactiveMode", ["gentle", "active", "off"], s.proactiveMode, ["温和", "积极", "关闭"]))
+      + row("本机安静时段", "安静时段内绝不主动弹窗或出声",
+        `<div class="time-pair"><input type="time" data-field="quietStart" value="${esc(s.quietStart)}" aria-label="安静开始时间"><span>至</span><input type="time" data-field="quietEnd" value="${esc(s.quietEnd)}" aria-label="安静结束时间"></div>`)
+    );
+    const card4 = card("04 · 独立档案", "Mash Relationship Profile · 关系连续性名片",
+      `<dl class="rel-dl">
+        <dt>建立日期</dt><dd>${esc(m.bondedDate)}</dd>
+        <dt>陪伴天数</dt><dd>${m.companionDays} 天</dd>
+        <dt>共同专注</dt><dd>${hours} 小时 ${mins} 分（${m.sharedFocusMinutes} 分钟）</dd>
+        <dt>已记录偏好</dt><dd>${m.confirmedPreferences.length} 条</dd>
+        <dt>已纠正记忆</dt><dd>${m.memoryCorrections.length} 条</dd>
+        <dt>纪念里程碑</dt><dd>${esc(m.milestones.join(" · "))}</dd>
+      </dl>
+      <div class="actions">
+        ${button("export-profile", "导出/迁出伴侣档案 ↗", "primary")}
+        ${button("journal", "在手记中查看纠正 ↗", "journal-link", 'data-chapter="memo"')}
+      </div>`
+    );
+    return card1 + card2 + card3 + card4;
+  },
+  WindowSenses(s) {
+    const c1 = card("01 · 窗口层级", "层级与主动搭话提醒",
+      toggle("petTop", "3D 角色置顶", "让桌宠保持在其他普通窗口上方", s.petTop)
+      + toggle("propTop", "桌面道具置顶", "信笺、手记与待办跟随置顶", s.propTop)
+      + row("文具匣停靠边缘", "贴紧主屏工作区左缘或右缘 0 DIP", choice("dockSide", ["left", "right"], s.dockSide, ["左边缘", "右边缘"]))
+      + toggle("fold", "失焦自动收拢", "点击桌面其他应用后自动收起展开道具", s.fold)
+      + row("主动搭话提醒", "玛修有新话想说时的提示方式", choice("proactiveRemind", ["bubble", "silent"], s.proactiveRemind, ["角色轻气泡（点击进信笺）", "仅静默记入手记"]))
+    );
+    const c2 = card("02 · 免打扰", "主动交互免打扰开关",
+      row("全屏与专注期间静默", "安静时段或全屏、专注状态下暂存主动搭话")
+      + toggle("muteAll", "桌面一键静音", "立即停止朗读并静音后续语音输出", s.muteAll)
+    );
+    const c3 = card("03 · 本地感知", "默认拒绝的桌面环境感知授权",
+      row("感知读取范围", "桌面窗口内容默认拒绝", "<small>仅专注与待办</small>")
+      + row("语音通话麦克风权限（未来版本）", "当前不请求麦克风权限，将独立按需授权",
+        `<button type="button" class="switch" aria-label="语音通话麦克风权限（未来版本）" aria-disabled="true" disabled></button>`)
+    );
+    return c1 + c2 + c3;
+  },
+  Theme: () => card("01 · 光线纸色", "桌面纸面与五金主题", row("纸面主题", "跟随系统、日间羊皮纸或夜间深胡桃独立调色", themeChoices())),
+  Connection(s) {
+    const info = resolvedConnection(s.mode);
+    const offline = !view.adapter;
+    const c1 = card("01 · 运行模式", "Harness 运行模式",
+      row("当前接入", "专注、待办与只读手记始终可用", esc(view.adapter?.harnessKind || "离线仅桌宠"))
+    );
+    const lights = [
+      ["信笺流", info.caps.letter],
+      ["记忆同步", info.caps.memory],
+      ["定时巡检", info.caps.patrol],
+      ["3D语音", info.caps.voice3d]
+    ].map(([name, st]) => `<div class="cap-light" data-state="${st}"><span>${name}</span><span class="cap-state">${capLabel[st]}</span></div>`).join("");
+    const c2 = card("02 · 协商状态", "握手能力与四项自检灯",
+      `<div class="status-grid">
+        <div><b>当前适配器</b><span>${esc(info.adapterName)}</span></div>
+        <div><b>协商版本与分级</b><span>协议 ${esc(info.protocolVersion)} · <span class="badge-tier" id="tier-badge">${esc(info.tier)}</span></span></div>
+        <div><b>上次自检</b><span id="test-result">${esc(view.lastCheck ? `${view.lastCheck.time} · ${view.lastCheck.summary}` : "尚未执行一键自检")}</span></div>
+      </div>
+      <div class="cap-grid">${lights}</div>`
+      + (offline ? `<p class="diag-note">离线模式：番茄钟 / 待办 / 手记只读镜像仍可用。</p>` : "")
+      + (info.note ? `<p class="diag-note">${esc(info.note)}</p>` : "")
+    );
+    const c3 = card("03 · 原生后台", "后台设置与连接自检",
+      `<div class="actions">
+        ${button("open-settings-url", "打开插件设置面板 ↗", "primary", !info.settingsUrl ? 'disabled title="适配器未提供入口"' : "")}
+        ${info.workbenchUrl ? button("open-workbench-url", "打开 Harness 控制台 ↗", "", offline ? 'disabled title="离线模式下不可用"' : "") : ""}
+        ${button("self-check", "测试连接 / 一键自检")}
+      </div>`
+      + `<details class="block" id="endpoint-diag"><summary>端点诊断（只读）</summary>
+        <div class="status-grid">
+          <div><b>stage-endpoint.json</b><span>${view.endpointReady ? "已就绪" : "未发布"}</span></div>
+        </div>
+        <p class="diag-note">模型 / API Key / TTS 引擎 / MCP 请在 Harness 原生后台配置；当前版本不接入 QQ。</p>
+      </details>`
+    );
+    return c1 + c2 + c3;
+  },
+  Guiding() {
+    const selected = guides.find(([key]) => key === view.guide);
+    return selected
+      ? `<article class="guide unfolded-guide">
+          <div><h3>${selected[1]}</h3><p>${selected[2]}</p></div>
+          <img src="layers/guide-chibi-mash.png" alt="">
+          ${button("all-guides", "收回说明卡")}
+        </article>`
+      : `<div class="guides">${guides.map(([key, title]) =>
+          `<button class="guide" type="button" data-act="guide" data-guide="${key}">
+            <img src="layers/guide-card-${key}.png" alt=""><span>${title}</span>
+          </button>`).join("")}</div>`;
+  }
+};

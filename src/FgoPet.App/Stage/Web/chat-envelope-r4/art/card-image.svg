@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="644 261 127 84" width="127" height="84" preserveAspectRatio="none">
+  <title>Chat Envelope V · card-image</title>
+  <defs>
+    <linearGradient id="brassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCE8A8" />
+      <stop offset="45%" stop-color="#DDB76A" />
+      <stop offset="100%" stop-color="#9D7838" />
+    </linearGradient>
+  </defs>
+  <style>:root:has(.night:target) [fill='#4E2640']{fill:#281F25}
+:root:has(.night:target) [fill='#FCE8A8']{fill:#F4D9A1}
+:root:has(.night:target) [stroke='#4E2640']{stroke:#281F25}
+:root:has(.night:target) [stroke='#FCE8A8']{stroke:#F4D9A1}
+:root:has(.night:target) [stop-color='#4E2640']{stop-color:#281F25}
+:root:has(.night:target) [stop-color='#DDB76A']{stop-color:#D4B374}
+:root:has(.night:target) [stop-color='#FCE8A8']{stop-color:#F4D9A1}
+:root:has(.night:target) [stop-color='#9D7838']{stop-color:#8B6B3B}</style>
+  <g class="night" id="night" />
+  <g id="layer-06a-carrier-image" class="interactive-hit carrier-card" data-carrier="image">
+    <rect x="646" y="278" width="122" height="64" rx="7" fill="#FFFDF9" stroke="#4E2640" stroke-width="2.1" />
+    <rect x="658" y="284" width="102" height="36" rx="4" fill="#EAD7E4" stroke="#4E2640" stroke-width="1.3" />
+    <circle cx="734" cy="296" r="6.5" fill="#FCE8A8" />
+    <path d="M659 320 L686 297 L710 314 L730 302 L759 320 Z" fill="#7D5C76" />
+    <path d="M659 320 L702 306 L759 320 Z" fill="#4E2640" opacity="0.52" />
+    <path d="M740 270 C740 264 751 264 751 270 V298 C751 303 743 303 743 298 V278" fill="none" stroke="url(#brassGrad)" stroke-width="3.6" stroke-linecap="round" />
+    <path d="M740 270 C740 264 751 264 751 270 V298 C751 303 743 303 743 298 V278" fill="none" stroke="#4E2640" stroke-width="1.2" stroke-linecap="round" />
+  </g>
+</svg>

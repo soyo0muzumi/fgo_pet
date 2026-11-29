@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="644 348 127 69" width="127" height="69" preserveAspectRatio="none">
+  <title>Chat Envelope V · card-file</title>
+  <defs />
+  <style>:root:has(.night:target) [fill='#8B6254']{fill:#573F36}
+:root:has(.night:target) [fill='#4E2640']{fill:#281F25}
+:root:has(.night:target) [stroke='#8B6254']{stroke:#573F36}
+:root:has(.night:target) [stroke='#4E2640']{stroke:#281F25}
+:root:has(.night:target) [stop-color='#8B6254']{stop-color:#573F36}
+:root:has(.night:target) [stop-color='#4E2640']{stop-color:#281F25}</style>
+  <g class="night" id="night" />
+  <g id="layer-06b-carrier-file" class="interactive-hit carrier-card" data-carrier="file">
+    <path d="M646 350 H746 L768 370 V408 Q768 414 762 414 H652 Q646 414 646 408 Z" fill="#F9F4EC" fill-opacity="0.97" stroke="#4E2640" stroke-width="2.1" stroke-linejoin="round" />
+    <path d="M746 350 V370 H768 Z" fill="#BA3C55" stroke="#4E2640" stroke-width="1.6" stroke-linejoin="round" />
+    <rect x="662" y="360" width="62" height="4.5" rx="2" fill="#8B6254" />
+    <rect x="662" y="371" width="84" height="3.8" rx="2" fill="#C9B3C0" />
+    <rect x="662" y="382" width="76" height="3.8" rx="2" fill="#C9B3C0" />
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+html,body,#work { margin:0; width:100%; height:100%; overflow:hidden; background:transparent; }
+[hidden] { display:none !important; }
+#drawer,#ear,.layer,.slot { position:absolute; }
+#drawer,#ear { transform-origin:top left; }
+#drawer { touch-action:none; }
+#ear,.slot { border:0; padding:0; background:none; cursor:grab; touch-action:none; }
+#ear:active,.slot:active { cursor:grabbing; }
+.layer,#ear img { pointer-events:none; user-select:none; }
+#ear img { display:block; width:100%; height:100%; object-fit:contain; }
+.slot { z-index:2; }
+.slot:focus-visible,#ear:focus-visible { outline:2px solid #d5ad71; outline-offset:-3px; }
+.slot img { transition:opacity .12s; }
+.slot.taken img { opacity:0; }
+.layer[data-layer=hardware],.layer[data-layer=legends] { z-index:3; }
+#drawer.drop-target { filter:drop-shadow(0 0 5px #eacc88); }
+#message:not(:empty) { position:absolute; z-index:4; bottom:8px; left:8px; background:#fff4de;
+  border:1px solid #ab7d50; border-radius:5px; padding:5px; font:12px 'Microsoft YaHei UI',sans-serif; }
