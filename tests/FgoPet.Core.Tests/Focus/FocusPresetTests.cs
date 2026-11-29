@@ -7,6 +7,7 @@ public sealed class FocusPresetTests
 {
     [Theory]
     [InlineData(4, 5, 4)]
+    [InlineData(100, 5, 4)]
     [InlineData(181, 5, 4)]
     [InlineData(25, 0, 4)]
     [InlineData(25, 61, 4)]
@@ -14,6 +15,10 @@ public sealed class FocusPresetTests
     [InlineData(25, 5, 13)]
     public void Create_rejects_values_outside_the_approved_bounds(int focus, int rest, int cycles) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => FocusPreset.Create(focus, rest, cycles));
+
+    [Fact]
+    public void Create_accepts_99_minutes() =>
+        Assert.Equal(5_940, FocusPreset.Create(99, 5, 1).FocusSeconds);
 
     [Fact]
     public void Total_seconds_excludes_the_break_after_the_last_cycle()

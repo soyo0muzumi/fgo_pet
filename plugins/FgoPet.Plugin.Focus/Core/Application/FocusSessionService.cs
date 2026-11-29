@@ -74,7 +74,12 @@ public sealed class FocusSessionService : IFocusSessionService
         ApplyTransition(result, isUserCommand: true);
     }
 
-    public void Stop() => ApplyUserCommand(new FocusCommand.Stop());
+    public void Stop()
+    {
+        ApplyUserCommand(Current.Status == FocusStatus.Completed
+            ? new FocusCommand.Acknowledge()
+            : new FocusCommand.Stop());
+    }
 
     public void Tick()
     {

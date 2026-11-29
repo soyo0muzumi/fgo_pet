@@ -67,6 +67,25 @@ public sealed class NativeFocusToolsTests
     }
 
     [Fact]
+    public async Task Start_enforces_the_99_minute_limit_advertised_by_its_schema()
+    {
+        var owner = new FakeFocusSessionService();
+        var start = Tool(Create(owner, new InlineFocusDispatcher(), "role-a"), "focus.start");
+
+        Assert.Equal(99, start.Descriptor.Parameters.GetProperty("properties")
+            .GetProperty("focusMinutes").GetProperty("maximum").GetInt32());
+
+        var rejected = await Invoke(start, Scope(), new { focusMinutes = 100, breakMinutes = 5, cycles = 1 }, "long-preset");
+        Assert.False(rejected.Success);
+        Assert.Equal("TOOL_INVALID_ARGUMENTS", rejected.ErrorCode);
+        Assert.Equal(0, owner.StartCalls);
+
+        var accepted = await Invoke(start, Scope(), new { focusMinutes = 99, breakMinutes = 5, cycles = 1 }, "max-preset");
+        Assert.True(accepted.Success);
+        Assert.Equal(5_940, owner.Current.RemainingSeconds);
+    }
+
+    [Fact]
     public async Task Start_pause_and_stop_apply_once_and_replay_the_same_idempotency_receipt()
     {
         var owner = new FakeFocusSessionService();

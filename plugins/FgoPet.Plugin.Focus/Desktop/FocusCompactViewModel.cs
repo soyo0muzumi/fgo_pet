@@ -181,7 +181,8 @@ public sealed partial class FocusCompactViewModel : ObservableObject, ICompactSu
     }
 
     public void AdjustCustomFocus(int direction) =>
-        CustomFocusMinutesText = AdjustBounded(CustomFocusMinutesText, direction, step: 5, min: 5, max: 180);
+        CustomFocusMinutesText = AdjustBounded(CustomFocusMinutesText, direction, step: 5,
+            min: FocusPreset.MinimumFocusMinutes, max: FocusPreset.MaximumFocusMinutes);
 
     public void AdjustCustomBreak(int direction) =>
         CustomBreakMinutesText = AdjustBounded(CustomBreakMinutesText, direction, step: 5, min: 1, max: 60);
@@ -283,7 +284,8 @@ public sealed partial class FocusCompactViewModel : ObservableObject, ICompactSu
     private bool TryParseCustom(out FocusPreset preset)
     {
         preset = FocusPresetCatalog.Short;
-        var focusOk = TryParseBounded(CustomFocusMinutesText, 5, 180, out var focusMinutes);
+        var focusOk = TryParseBounded(CustomFocusMinutesText,
+            FocusPreset.MinimumFocusMinutes, FocusPreset.MaximumFocusMinutes, out var focusMinutes);
         var breakOk = TryParseBounded(CustomBreakMinutesText, 1, 60, out var breakMinutes);
         var cyclesOk = TryParseBounded(CustomCyclesText, 1, 12, out var cycles);
         if (focusOk && breakOk && cyclesOk)
@@ -304,7 +306,8 @@ public sealed partial class FocusCompactViewModel : ObservableObject, ICompactSu
 
     private void ValidateCustomFields()
     {
-        CustomFocusError = TryParseBounded(CustomFocusMinutesText, 5, 180, out _)
+        CustomFocusError = TryParseBounded(CustomFocusMinutesText,
+            FocusPreset.MinimumFocusMinutes, FocusPreset.MaximumFocusMinutes, out _)
             ? string.Empty : FocusStrings.Get("focus.durationRange");
         CustomBreakError = TryParseBounded(CustomBreakMinutesText, 1, 60, out _)
             ? string.Empty : FocusStrings.Get("focus.breakRange");

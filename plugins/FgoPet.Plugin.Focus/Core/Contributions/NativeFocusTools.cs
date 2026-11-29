@@ -257,7 +257,7 @@ public static class NativeFocusTools
             "focus.resume" => "Resume the paused Focus session without resetting its phase, remaining time or cycle.",
             _ => "Stop the current Focus session.",
         }, name == "focus.start"
-            ? """{"type":"object","properties":{"focusMinutes":{"type":"integer","minimum":5,"maximum":180},"breakMinutes":{"type":"integer","minimum":1,"maximum":60},"cycles":{"type":"integer","minimum":1,"maximum":12}},"required":["focusMinutes","breakMinutes","cycles"],"additionalProperties":false}"""
+            ? $$$"""{"type":"object","properties":{"focusMinutes":{"type":"integer","minimum":{{{FocusPreset.MinimumFocusMinutes}}},"maximum":{{{FocusPreset.MaximumFocusMinutes}}}},"breakMinutes":{"type":"integer","minimum":1,"maximum":60},"cycles":{"type":"integer","minimum":1,"maximum":12}},"required":["focusMinutes","breakMinutes","cycles"],"additionalProperties":false}"""
             : """{"type":"object","properties":{"expectedSessionId":{"type":"string","minLength":1,"maxLength":128}},"required":["expectedSessionId"],"additionalProperties":false}""",
             ToolEffect.Command);
 

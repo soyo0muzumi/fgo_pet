@@ -1,3 +1,5 @@
+using FgoPet.Core.Focus;
+
 namespace FgoPet.Plugin.Focus.Desktop;
 
 /// <summary>Chinese source labels for the plugin-owned Margin Focus presentation.</summary>
@@ -24,15 +26,17 @@ public static class FocusStrings
         ["focus.controls"] = "专注控制",
         ["focus.alreadyActive"] = "{state}。请先继续或结束当前专注会话。",
         ["focus.chooseCharacter"] = "请先选择一个当前角色。",
-        ["focus.invalidOptions"] = "请检查专注时长（5–180 分钟）、休息时长（1–60 分钟）与轮数（1–12 轮）。",
+        ["focus.invalidOptions"] = $"请检查专注时长（{DurationBounds}）、休息时长（1–60 分钟）与轮数（1–12 轮）。",
         ["focus.unavailable"] = "专注功能暂不可用。",
-        ["focus.durationRange"] = "5–180 分钟",
+        ["focus.durationRange"] = DurationBounds,
         ["focus.breakRange"] = "1–60 分钟",
         ["focus.cyclesRange"] = "1–12 轮",
         ["focus.quick10"] = "10 分钟",
         ["focus.quick25"] = "25 分钟",
         ["focus.quick50"] = "50 分钟",
     };
+    private static string DurationBounds => $"{FocusPreset.MinimumFocusMinutes}–{FocusPreset.MaximumFocusMinutes} 分钟";
+
     public static string Get(string key) => Chinese[key];
     public static string Title => Get("focus.title");
     public static string Session => Get("focus.session");

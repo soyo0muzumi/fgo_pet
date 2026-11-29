@@ -1,5 +1,7 @@
 using System.IO;
 using System.Text.Json;
+using FgoPet.App.Bootstrap;
+using FgoPet.App.CardDeck;
 using FgoPet.App.Focus;
 using FgoPet.App.Runtime;
 using FgoPet.Core.Bond;
@@ -63,6 +65,34 @@ public sealed class FocusSessionServiceTests : IDisposable
         Assert.Equal(1_493, _service.Current.RemainingSeconds);
     }
 
+    [Fact]
+    public async Task Card_deck_reset_after_completion_recalls_preset_without_recrediting_the_session()
+    {
+        using var deck = new CardDeckSession(focus: _service);
+        var payload = JsonSerializer.SerializeToElement(new { minutes = 50 });
+        Assert.True((await deck.HandleCommandAsync(new(CardDeckCommands.FocusPreset, null, payload),
+            CancellationToken.None)).Success);
+
+        _service.Start(FocusPreset.Create(5, 5, 1), "servant-mash");
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _service.Tick();
+        Assert.Equal(FocusStatus.Completed, _service.Current.Status);
+        var completed = deck.ReadSnapshot().Cards.Single(card => card.Id == "focus").FocusDetail!;
+        Assert.Equal(0, completed.RemainingSeconds);
+        Assert.False(completed.CanStop);
+        var bonds = new SqliteBondRepository(_database);
+        var credited = bonds.GetBond("servant-mash");
+
+        var reset = new CardDeckCommand(CardDeckCommands.FocusStop, null, JsonSerializer.SerializeToElement(new { }));
+        Assert.True((await deck.HandleCommandAsync(reset, CancellationToken.None)).Success);
+        Assert.Equal(FocusStatus.Idle, _service.Current.Status);
+        var ready = deck.ReadSnapshot().Cards.Single(card => card.Id == "focus").FocusDetail!;
+        Assert.Equal("就绪", ready.Status);
+        Assert.Equal(3_000, ready.RemainingSeconds);
+        Assert.True((await deck.HandleCommandAsync(reset, CancellationToken.None)).Success);
+        Assert.Equal(credited, bonds.GetBond("servant-mash"));
+    }
+
     [Theory]
     [InlineData(1_000L)]
     [InlineData(1_000_000_000L)]
@@ -103,6 +133,26 @@ public sealed class FocusSessionServiceTests : IDisposable
 
         Assert.Equal(FocusStatus.PausedFocus, _service.Current.Status);
         Assert.Equal(1_200, _service.Current.RemainingSeconds);
+    }
+
+    [Fact]
+    public void Restored_legacy_duration_keeps_its_time_and_can_complete()
+    {
+        // A persisted session from before the 99-minute input limit.
+        var legacy = FocusSession.Start("legacy-long", "servant-mash", new FocusPreset(7_200, 300, 1), Epoch);
+        _repository.SaveSnapshot(legacy);
+
+        _time.Advance(TimeSpan.FromHours(8));
+        _service.Restore();
+        Assert.Equal(FocusStatus.PausedFocus, _service.Current.Status);
+        Assert.Equal(7_200, _service.Current.RemainingSeconds);
+
+        _service.Resume();
+        _time.Advance(TimeSpan.FromMinutes(120));
+        _service.Tick();
+
+        Assert.Equal(FocusStatus.Completed, _service.Current.Status);
+        Assert.Equal(0, _service.Current.RemainingSeconds);
     }
 
     [Fact]
