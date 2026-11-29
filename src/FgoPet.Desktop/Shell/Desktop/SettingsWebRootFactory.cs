@@ -91,6 +91,10 @@ public sealed class SettingsWebRootFactory
         _commandOwners = commandBuilder.ToImmutable();
     }
 
+    public static WebView2SurfaceHost CreateStageFolio(WebSurfacePolicy policy, string assets, string profile,
+        Func<WebSurfaceMessage, CancellationToken, ValueTask<WebSurfaceCommandResult>> handler, WebView2EnvironmentPool pool) =>
+        WebView2SurfaceHost.CreateDraggableComposition(policy, assets, profile, handler, pool);
+
     public WebView2SurfaceHost CreateView(string? initialPageId = null) => CreateView(initialPageId, null);
 
     internal WebView2SurfaceHost CreateView(string? initialPageId, Action<string>? onNavigated)
@@ -117,7 +121,7 @@ public sealed class SettingsWebRootFactory
                         && message.Payload.TryGetProperty("pageId", out var pageId))
                         onNavigated?.Invoke(pageId.GetString()!);
                     return result;
-                }, openExternalLink: OpenQqPlatform);
+                });
             using (OperationTiming.StartActivity("settings.web.bind_theme"))
             {
                 host.Disposed += (_, _) => session.Dispose();
@@ -139,13 +143,6 @@ public sealed class SettingsWebRootFactory
             session.Dispose();
             throw;
         }
-    }
-
-    private static void OpenQqPlatform(Uri link)
-    {
-        if (!string.Equals(link.AbsoluteUri, "https://q.qq.com/", StringComparison.Ordinal)) return;
-        using var process = System.Diagnostics.Process.Start(
-            new System.Diagnostics.ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true });
     }
 
     internal SettingsWebRootSession CreateSession(string? initialPageId = null)

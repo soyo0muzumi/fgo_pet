@@ -63,9 +63,6 @@
     <Compile Include="Desktop\ConversationViewModel.cs">
       <Link>modules\dialogue\Desktop\ConversationViewModel.cs</Link>
     </Compile>
-    <Compile Include="Desktop\DialogueItemViewModel.cs">
-      <Link>modules\dialogue\Desktop\DialogueItemViewModel.cs</Link>
-    </Compile>
     <Compile Include="Desktop\DialoguePresentationViewModels.cs">
       <Link>modules\dialogue\Desktop\DialoguePresentationViewModels.cs</Link>
     </Compile>

@@ -8,6 +8,12 @@ using Microsoft.Data.Sqlite;
 
 namespace FgoPet.App.Privacy;
 
+/// <summary>Supplies the stage-owned records allowed in the portable export.</summary>
+public interface IStageDataExportSource
+{
+    JsonElement Read(CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Exports the user-created dialogue and memory records. The allow-list is
 /// deliberate: credentials, prompt payloads, raw pack/story files, and local
@@ -17,11 +23,14 @@ public sealed class UserDataExportService : IUserDataExporter
 {
     private readonly RuntimeDatabase _database;
     private readonly IReadOnlyList<IDerivedConversationData> _derivedData;
+    private readonly IStageDataExportSource? _stageData;
 
-    public UserDataExportService(RuntimeDatabase database, IEnumerable<IDerivedConversationData>? derivedData = null)
+    public UserDataExportService(RuntimeDatabase database, IEnumerable<IDerivedConversationData>? derivedData = null,
+        IStageDataExportSource? stageData = null)
     {
         _database = database ?? throw new ArgumentNullException(nameof(database));
         _derivedData = derivedData?.ToArray() ?? [];
+        _stageData = stageData;
     }
 
     public async Task ExportAsync(string destinationPath, CancellationToken cancellationToken)
@@ -31,6 +40,7 @@ public sealed class UserDataExportService : IUserDataExporter
         var export = ReadSafeExport(cancellationToken);
         var document = export.ToJsonObject();
         if (_derivedData.Count > 0) document["derived_conversation_data"] = _derivedData.Select(p => p.Export()).ToArray();
+        if (_stageData is not null) document["stage_data"] = _stageData.Read(cancellationToken);
         var fullPath = Path.GetFullPath(destinationPath);
         var directory = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(directory))
@@ -92,6 +102,15 @@ public sealed class UserDataExportService : IUserDataExporter
                 FROM todo_steps ORDER BY todo_id, sort_order, step_id
                 """, cancellationToken),
             ReadRows(connection, """
+                SELECT preset_id, kind, focus_seconds, break_seconds, cycles, updated_at_utc
+                FROM focus_presets ORDER BY preset_id
+                """, cancellationToken),
+            ReadRows(connection, """
+                SELECT session_id, status, focus_seconds, break_seconds, total_cycles, current_cycle,
+                       phase, remaining_seconds, phase_elapsed_seconds, servant_id, started_at_utc, updated_at_utc
+                FROM focus_sessions ORDER BY started_at_utc, session_id
+                """, cancellationToken),
+            ReadRows(connection, """
                 SELECT archive_id, archive_date, source_types, title, started_on, completed_on,
                        summary, outcomes, created_at_utc
                 FROM work_archives ORDER BY archive_date, created_at_utc, archive_id
@@ -137,6 +156,8 @@ public sealed class UserDataExportService : IUserDataExporter
         IReadOnlyList<IReadOnlyDictionary<string, object?>> ContentBindings,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> Todos,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> TodoSteps,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> FocusPresets,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> FocusSessions,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> WorkArchives,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> LongWorkArchives)
     {
@@ -151,6 +172,8 @@ public sealed class UserDataExportService : IUserDataExporter
             ["content_bindings"] = ContentBindings,
             ["todos"] = Todos,
             ["todo_steps"] = TodoSteps,
+            ["focus_presets"] = FocusPresets,
+            ["focus_sessions"] = FocusSessions,
             ["work_archives"] = WorkArchives,
             ["long_work_archives"] = LongWorkArchives,
         };

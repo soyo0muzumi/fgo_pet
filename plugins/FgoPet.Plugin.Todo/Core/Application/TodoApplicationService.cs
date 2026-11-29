@@ -56,11 +56,16 @@ public sealed class TodoApplicationService
 
     public TodoItem Update(TodoItem expected, string title, string? description,
         IReadOnlyList<TodoStep>? steps = null)
+        => Update(expected, title, description, steps, null, null, false);
+
+    public TodoItem Update(TodoItem expected, string title, string? description,
+        IReadOnlyList<TodoStep>? steps, TodoPriority? priority, DateTimeOffset? dueAt, bool replaceDueAt)
     {
         ArgumentNullException.ThrowIfNull(expected);
         var current = RequireUnchanged(expected);
         EnsureContentEditable(current);
-        var updated = new TodoItem(current.Id, title, description, current.Priority, current.DueAt,
+        var updated = new TodoItem(current.Id, title, description, priority ?? current.Priority,
+            replaceDueAt ? dueAt : current.DueAt,
             current.CreatedAt, _time.GetUtcNow(), current.Status, current.CompletedAt, steps ?? current.Steps);
         ApplyLocal(current, updated);
         return updated;

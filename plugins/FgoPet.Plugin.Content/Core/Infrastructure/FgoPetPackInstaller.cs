@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json;
 using FgoPet.Core.Packs;
 using FgoPet.Infrastructure.FileSystem;
 
@@ -346,6 +347,20 @@ public sealed class FgoPetPackInstaller : IPackInstaller
             if (!File.Exists(preview))
             {
                 return Failed(PackErrorCode.AssetMissing, "从者库预览图缺失。", manifest.PreviewPath);
+            }
+        }
+
+        if (manifest.Stage is { } stage)
+        {
+            try
+            {
+                foreach (var sticker in stage.Stickers)
+                    StagePackAssets.ValidatePng(StagePackAssets.ReadVerified(fullRoot, sticker.Image, 512 * 1024));
+                if (stage.Chibi is { } chibi) StagePackAssets.ReadChibi(fullRoot, chibi);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or FormatException)
+            {
+                return Failed(PackErrorCode.ManifestMalformed, "Stage assets failed data validation.", "package.json");
             }
         }
 

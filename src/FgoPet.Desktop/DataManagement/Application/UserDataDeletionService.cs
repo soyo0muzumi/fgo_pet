@@ -1,12 +1,9 @@
-﻿using FgoPet.Infrastructure.Dialogue;
-using FgoPet.Character.Settings;
+﻿using FgoPet.Character.Settings;
 using FgoPet.Core.Dialogue;
 using FgoPet.Dialogue.Settings;
-using FgoPet.Infrastructure.Memory;
 using FgoPet.Infrastructure.Persistence;
 using FgoPet.Core.Settings;
 using FgoPet.Infrastructure.Secrets;
-using FgoPet.Infrastructure.Providers;
 
 namespace FgoPet.App.Privacy;
 
@@ -14,23 +11,23 @@ namespace FgoPet.App.Privacy;
 public sealed class UserDataDeletionService : IUserDataDeleter
 {
     private readonly RuntimeDatabase _database;
-    private readonly SqliteConversationRepository _conversations;
-    private readonly SqliteMemoryRepository _memories;
+    private readonly IConversationStore _conversations;
+    private readonly IConversationMemoryPrivacy _memories;
     private readonly ICredentialStore? _credentials;
     private readonly IDialogueSettingsStore? _dialogueSettings;
     private readonly ICharacterSettingsStore? _characterSettings;
-    private readonly ProviderCatalog? _catalog;
+    private readonly string[] _providerIds;
     private readonly IDialogueContextLifetime? _dialogueLifetime;
     private readonly IReadOnlyList<IDerivedConversationData> _derivedData;
 
     public UserDataDeletionService(
         RuntimeDatabase database,
-        SqliteConversationRepository conversations,
-        SqliteMemoryRepository memories,
+        IConversationStore conversations,
+        IConversationMemoryPrivacy memories,
         ICredentialStore? credentials = null,
         IDialogueSettingsStore? dialogueSettings = null,
         ICharacterSettingsStore? characterSettings = null,
-        ProviderCatalog? catalog = null,
+        IEnumerable<string>? providerIds = null,
         IDialogueContextLifetime? dialogueLifetime = null,
         IEnumerable<IDerivedConversationData>? derivedData = null)
     {
@@ -40,7 +37,7 @@ public sealed class UserDataDeletionService : IUserDataDeleter
         _credentials = credentials;
         _dialogueSettings = dialogueSettings;
         _characterSettings = characterSettings;
-        _catalog = catalog;
+        _providerIds = providerIds?.ToArray() ?? [];
         _dialogueLifetime = dialogueLifetime;
         _derivedData = derivedData?.ToArray() ?? [];
     }
@@ -58,7 +55,7 @@ public sealed class UserDataDeletionService : IUserDataDeleter
     public Task DeleteMemoryAsync(string memoryId, string servantId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _memories.ReviewMemory(memoryId, servantId, FgoPet.Core.Memory.MemoryReviewAction.Delete, null, DateTimeOffset.UtcNow);
+        _memories.DeleteMemory(memoryId, servantId, DateTimeOffset.UtcNow);
         return Task.CompletedTask;
     }
 
@@ -78,11 +75,7 @@ public sealed class UserDataDeletionService : IUserDataDeleter
         var dialogue = _dialogueSettings?.Load();
         if (_credentials is not null)
         {
-            var targets = new HashSet<string>(StringComparer.Ordinal);
-            if (_catalog is not null)
-            {
-                foreach (var provider in _catalog.Providers) targets.Add(provider.ProviderId);
-            }
+            var targets = new HashSet<string>(_providerIds, StringComparer.Ordinal);
             if (dialogue?.ModelConnection is { } model)
             {
                 targets.Add(model.ProviderId);

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FgoPet.App.Memory;
 
-public sealed partial class MemoryViewModel : ObservableObject, IDisposable
+public sealed partial class MemoryViewModel : ObservableObject, IUserDataPrivacyActions, IDisposable
 {
     private readonly MemoryCandidateService _memories;
     private readonly IUserDataExporter? _export;
@@ -297,6 +297,19 @@ public sealed partial class MemoryViewModel : ObservableObject, IDisposable
 
         await _export.ExportAsync(ExportPath, CancellationToken.None);
         StatusText = $"已导出：{Path.GetFullPath(ExportPath)}";
+    }
+
+    async Task<string> IUserDataPrivacyActions.ExportUserDataAsync(string destinationPath)
+    {
+        ExportPath = destinationPath;
+        await ExportCommand.ExecuteAsync(null);
+        return StatusText.StartsWith("已导出", StringComparison.Ordinal) ? "已导出到所选文件。" : StatusText;
+    }
+
+    async Task<string> IUserDataPrivacyActions.DeleteUserDataAsync()
+    {
+        await DeleteAllCommand.ExecuteAsync(null);
+        return StatusText;
     }
 
     private async Task DeleteAllAsync()

@@ -1,8 +1,9 @@
 using FgoPet.Core.Portraits;
+using FgoPet.Kernel.Companion;
 
 namespace FgoPet.Core.Packs;
 
-public interface IArtPackageRepository
+public interface IArtPackageRepository : IStartupPortraitResolver
 {
     Task<PackCatalog> ScanAsync(CancellationToken cancellationToken);
 
@@ -17,6 +18,13 @@ public interface IArtPackageRepository
     Task<bool> RemoveAsync(string packageId, string packageVersion, CancellationToken cancellationToken);
 
     Task MarkLastKnownGoodAsync(PortraitSelection selection, CancellationToken cancellationToken);
+
+    async Task<PortraitSelection?> IStartupPortraitResolver.ResolveStartupPortraitAsync(
+        PortraitSelection? requested, CancellationToken cancellationToken)
+    {
+        var location = await ResolveStartupSelectionAsync(requested, cancellationToken).ConfigureAwait(false);
+        return location is null ? null : new(location.Identity.PackageId, location.AppearanceId, location.Identity.PackageVersion);
+    }
 }
 
 public interface IPackScanDiagnostics

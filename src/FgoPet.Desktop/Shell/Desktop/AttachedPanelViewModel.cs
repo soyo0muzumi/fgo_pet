@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FgoPet.UiSdk;
 using FgoPet.App.Dialogue;
+using FgoPet.Core.Dialogue;
 using FgoPet.Core.Panels;
 using FgoPet.App.Runtime;
 using FgoPet.App.Settings;
@@ -38,9 +39,9 @@ public sealed partial class AttachedPanelViewModel : ObservableObject, IAttached
     public AttachedPanelViewModel(
         TimeProvider time,
         ICompactSurface? compactSurface,
-        ConversationViewModel? conversation = null,
+        IConversationSurfaceContext? conversation = null,
         AppRuntime? runtime = null,
-        DialogueWindowViewModel? dialogueWindow = null,
+        ICompanionChatPresentation? dialogueWindow = null,
         ISpeechSettingsStore? settings = null,
         CompanionPresentation? presentation = null,
         Func<string, bool>? toggleTransient = null)
@@ -78,7 +79,7 @@ public sealed partial class AttachedPanelViewModel : ObservableObject, IAttached
     }
 
     /// <summary>Shared dialogue-window state; owns the unread badge this panel renders.</summary>
-    public DialogueWindowViewModel? DialogueWindow { get; }
+    public ICompanionChatPresentation? DialogueWindow { get; }
 
     [ObservableProperty]
     private int _dialogueUnreadCount;
@@ -117,9 +118,7 @@ public sealed partial class AttachedPanelViewModel : ObservableObject, IAttached
             return;
         }
 
-        var lastReply = dialogue.Conversation.Turns
-            .LastOrDefault(turn => turn.Role == Core.Dialogue.ChatMessageRole.Assistant)?.Text;
-        DialogueUnreadPillText = $"对话 · 新回复：{Preview(lastReply)}";
+        DialogueUnreadPillText = $"对话 · 新回复：{Preview(dialogue.LatestAssistantReply)}";
     }
 
     private static string Preview(string? text)
@@ -149,9 +148,9 @@ public sealed partial class AttachedPanelViewModel : ObservableObject, IAttached
 
     public ObservableCollection<DialogueItemViewModel> Dialogue { get; } = new();
 
-    private ConversationViewModel? _conversation;
+    private IConversationSurfaceContext? _conversation;
 
-    public ConversationViewModel? Conversation
+    public IConversationSurfaceContext? Conversation
     {
         get => _conversation;
         set

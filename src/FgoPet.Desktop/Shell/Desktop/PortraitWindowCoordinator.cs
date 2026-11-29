@@ -30,6 +30,7 @@ public sealed class PortraitWindowCoordinator : IDisposable
     private bool _chatHotkeyRegistered;
     private HwndSource? _shortcutSource;
     public event Action? GeometryChanged;
+    public event Action<bool>? DragStateChanged;
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -241,12 +242,17 @@ public sealed class PortraitWindowCoordinator : IDisposable
         if (_gesture.Move(windowPoint) == GestureEvent.DragStart && !_dragging)
         {
             _dragging = true;
-            try { _window.DragMove(); }
+            try
+            {
+                DragStateChanged?.Invoke(true);
+                _window.DragMove();
+            }
             finally
             {
                 _dragging = false;
                 _gesture.Cancel();
                 _pressWasOnPortrait = false;
+                DragStateChanged?.Invoke(false);
             }
             ClampPortraitToWorkArea();
             SavePlacement();

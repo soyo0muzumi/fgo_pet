@@ -2,14 +2,30 @@ using FgoPet.Extensibility;
 using FgoPet.Core.Validation;
 using System.Collections.Immutable;
 using FgoPet.Kernel.Agent;
+using FgoPet.App.Settings;
 
 namespace FgoPet.Core.Dialogue;
+
+/// <summary>Companion identity and a local settings request for a mounted conversation surface.</summary>
+public interface IConversationSurfaceContext
+{
+    string ActiveServantId { get; }
+    void SetActiveServant(string servantId);
+    event Action<SettingsSection>? SettingsRequested;
+}
 
 /// <summary>Local presentation signal raised after new memory candidates are committed for review.</summary>
 public interface IConversationMemoryReviewNotices
 {
     // Runs on the staging caller's thread and carries no memory or conversation text.
     event Action<ToolScope>? CandidatesStaged;
+}
+
+/// <summary>Legacy memory maintenance operations used by the local privacy workflow.</summary>
+public interface IConversationMemoryPrivacy
+{
+    void InvalidateWrites();
+    void DeleteMemory(string memoryId, string servantId, DateTimeOffset updatedAtUtc);
 }
 
 /// <summary>Metadata only. Opening a conversation is a separate full-message query.</summary>

@@ -31,7 +31,7 @@ public enum CapabilityNoticeKind
     Fallback,
 }
 
-public sealed partial class ConversationViewModel : ObservableObject, IDisposable
+public sealed partial class ConversationViewModel : ObservableObject, IDisposable, IConversationSurfaceContext
 {
     // Legacy tool-only turns have no user-facing text. This exact assistant/completed
     // sentinel is the only history entry hidden here; ordinary user text is untouched.

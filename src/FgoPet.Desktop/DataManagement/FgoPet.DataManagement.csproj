@@ -24,8 +24,6 @@
   <ItemGroup>
     <ProjectReference Include="../Contracts/FgoPet.HostContracts.csproj" />
     <ProjectReference Include="../Settings/FgoPet.SettingsHost.csproj" />
-    <ProjectReference Include="../../../plugins/FgoPet.Plugin.Dialogue/FgoPet.Dialogue.csproj" />
-    <ProjectReference Include="../../../plugins/FgoPet.Plugin.Memory/Desktop/FgoPet.Memory.csproj" />
 
     <ProjectReference Include="../../FgoPet.Platform/Storage/FgoPet.Platform.Storage.csproj" />
   </ItemGroup>

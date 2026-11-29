@@ -30,17 +30,12 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.1" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../plugins/FgoPet.Plugin.Content/Desktop/FgoPet.Character.csproj" />
-    <ProjectReference Include="../../../plugins/FgoPet.Plugin.Dialogue/FgoPet.Dialogue.csproj" />
     <ProjectReference Include="../Settings/FgoPet.SettingsHost.csproj" />
     <ProjectReference Include="../Contracts/FgoPet.HostContracts.csproj" />
 
     <ProjectReference Include="../../FgoPet.Platform/Windows/FgoPet.Platform.Windows.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Application\AgentDialogueProjectCatalog.cs">
-      <Link>host\DesktopShell\Application\AgentDialogueProjectCatalog.cs</Link>
-    </Compile>
     <Compile Include="Application\AppLifetimeService.cs">
       <Link>host\DesktopShell\Application\AppLifetimeService.cs</Link>
     </Compile>
@@ -71,14 +66,11 @@
     <Compile Include="Application\TrayService.cs">
       <Link>host\DesktopShell\Application\TrayService.cs</Link>
     </Compile>
-    <Page Include="Desktop\DialogueWindow.xaml">
-      <Link>Dialogue\DialogueWindow.xaml</Link>
-    </Page>
-    <Compile Include="Desktop\ChatWebSurfaceFactory.cs" />
-    <Compile Include="Desktop\ChatWebHostActions.cs" />
-    <Compile Include="Desktop\DialogueWindow.xaml.cs">
-      <Link>host\DesktopShell\Desktop\DialogueWindow.xaml.cs</Link>
-    </Compile>
+    <Compile Include="Desktop\CompanionChatPorts.cs" />
+    <Compile Include="Desktop\DialogueItemViewModel.cs" />
+    <Compile Include="Desktop\TransparentPropWindow.cs" />
+    <Compile Include="Desktop\DeskPropWindowManager.cs" />
+    <Compile Include="Desktop\DeskDrawerWindow.cs" />
     <Page Include="Desktop\AttachedPanelView.xaml">
       <Link>Panels\AttachedPanelView.xaml</Link>
     </Page>
@@ -136,8 +128,6 @@
     <Compile Include="Infrastructure\PointerGestureRecognizer.cs">
       <Link>host\DesktopShell\Infrastructure\PointerGestureRecognizer.cs</Link>
     </Compile>
-    <Compile Include="Desktop/DialogueWindowViewModel.cs" />
-    <Compile Include="Desktop/DialogueWindowViewModel.SpeechLifetime.cs" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../../../plugins/FgoPet.Plugin.Speech/Contracts/FgoPet.Speech.Core.csproj" /></ItemGroup>
 </Project>
