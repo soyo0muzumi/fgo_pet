@@ -399,6 +399,7 @@ public sealed class NativeAgentLifecycleTests
                 var path = databasePath + suffix;
                 if (File.Exists(path)) File.Delete(path);
             }
+            File.Delete(Path.Combine(directoryPath, "understanding-diagnostics.jsonl"));
             Directory.Delete(directoryPath);
         }
     }
