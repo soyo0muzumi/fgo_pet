@@ -1,0 +1,9 @@
+{
+  "name": "@fgopet/dsh-codebuddy-search",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional DeepSeek Harness CodeBuddy search connector for FGO Pet",
+  "exports": "./bridge.mjs",
+  "engines": { "node": ">=22.1.0" }
+}

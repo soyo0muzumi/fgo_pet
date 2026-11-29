@@ -1,4 +1,5 @@
 import '@astryxdesign/core/astryx.css';
+import './native-fgopet.css';
 import {createRoot, type Root} from 'react-dom/client';
 import {useState} from 'react';
 import {Button} from '@astryxdesign/core/Button';
@@ -11,8 +12,12 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {Theme} from '@astryxdesign/core/theme';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {ArchiveBoxIcon, ChatBubbleLeftRightIcon, LinkIcon, SparklesIcon, UserCircleIcon} from '@heroicons/react/24/outline';
-import '@astryxdesign/theme-neutral/theme.css';
-import {neutralTheme} from '@astryxdesign/theme-neutral/built';
+import {fgopetTheme} from './fgopetTheme';
+
+const fgopetBuiltTheme = {
+  ...fgopetTheme,
+  __built: true,
+} as typeof fgopetTheme;
 
 const icons = {
   companion: UserCircleIcon, dialogue: ChatBubbleLeftRightIcon, connections: LinkIcon,
@@ -57,7 +62,7 @@ function Navigation({groups, searchable, navigate}: {groups: Group[]; searchable
 
 function mount<T extends {mode: Mode}>(element: HTMLElement, render: (props: T) => React.ReactNode) {
   const root: Root = createRoot(element);
-  return (props: T) => root.render(<Theme theme={neutralTheme} mode={props.mode}>{render(props)}</Theme>);
+  return (props: T) => root.render(<Theme theme={fgopetBuiltTheme} mode={props.mode}>{render(props)}</Theme>);
 }
 
 export const mountNavigation = (element: HTMLElement, navigate: Navigate) =>

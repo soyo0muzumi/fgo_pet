@@ -9,7 +9,8 @@ public sealed record MaterialSearchResult(string Title, string Url, string Snipp
 /// <summary>A single bounded search capability, never an open tool registry or page reader.</summary>
 public interface IMaterialResearchSource
 {
-    Task<IReadOnlyList<MaterialSearchResult>> SearchAsync(ToolScope scope, string query, CancellationToken token, string? activityId = null);
+    Task<IReadOnlyList<MaterialSearchResult>> SearchAsync(ToolScope scope, string query, CancellationToken token,
+        string? activityId = null, string searchRecipient = "duckduckgo");
 }
 
 public sealed record MaterialResearchRequest(string ActivityId, ToolScope Scope, ModelConnectionSettings Connection,
@@ -25,7 +26,10 @@ public interface IMaterialResearchModel
 
 /// <summary>Independent host grant for sending effective interests to the named model and search provider.</summary>
 public sealed record MaterialResearchConfiguration(ToolScope Scope, ModelConnectionSettings Connection,
-    string Revision, int DailyLimit = 6);
+    string Revision, int DailyLimit = 6)
+{
+    public string SearchRecipient { get; init; } = "duckduckgo";
+}
 public interface IMaterialResearchHost
 {
     MaterialResearchConfiguration? Capture();

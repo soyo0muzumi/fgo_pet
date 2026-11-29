@@ -15,6 +15,57 @@ namespace FgoPet.App.Tests.Companion;
 public sealed class CompanionAwarenessHostTests
 {
     [Fact]
+    public async Task Topic_knock_shares_the_awareness_budget_and_keeps_knock_sources_out_of_foreground_context()
+    {
+        var knock = new List<string>();
+        await using var fixture = new Fixture(onKnock: (_, title) => knock.Add(title));
+        await fixture.StartAsync();
+        await fixture.Coordinator.PulseAsync();
+        Assert.Empty(knock);
+
+        await fixture.ConfigureAsync(new(true, false, true, 1));
+        await fixture.AllowWindowAsync();
+        using (fixture.Lifetime.Inner.Acquire(default))
+        {
+            await fixture.Coordinator.PulseAsync();
+            Assert.Empty(knock);
+        }
+        await fixture.Coordinator.PulseAsync();
+
+        Assert.Single(knock);
+        Assert.Contains(fixture.Model.Requests.Single().Configuration.Context.Observations, x => x.SourceId == "topic.material");
+        var heading = Assert.Single(fixture.Model.Requests.Single().Configuration.Context.Observations.Where(x => x.SourceId == "desktop.window"));
+        Assert.Contains(fixture.Windows.Candidate.Title, heading.Content);
+        Assert.DoesNotContain(fixture.Windows.Text, heading.Content);
+        Assert.DoesNotContain(fixture.Snapshot.Observations, x => x.SourceId == "topic.material" || x.IsInterpretation);
+        Assert.Equal(1, fixture.Host.GetStatus().RequestsUsed);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(6));
+        fixture.TopicContent = "New synthetic research material.";
+        await fixture.Host.SampleAsync(default);
+        await fixture.Coordinator.PulseAsync();
+        Assert.Single(knock);
+        Assert.Equal(1, fixture.Model.Dispatches);
+        Assert.Single(fixture.Model.Requests);
+    }
+
+    [Fact]
+    public async Task Topic_revision_change_before_the_next_sample_discards_an_in_flight_knock()
+    {
+        var knock = new List<string>();
+        await using var fixture = new Fixture(onKnock: (_, title) => knock.Add(title));
+        await fixture.StartAsync();
+        await fixture.ConfigureAsync(new(true, false, true, 1));
+        fixture.Model.Hold = true;
+        var pulse = fixture.Coordinator.PulseAsync();
+        await fixture.Model.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        fixture.TopicContent = "Replacement research material.";
+        fixture.Model.Release.TrySetResult();
+        await pulse.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(knock);
+        Assert.Equal(1, fixture.Host.GetStatus().RequestsUsed);
+    }
+
+    [Fact]
     public async Task Default_sampling_reads_internal_activity_without_private_sources_or_model_dispatch()
     {
         await using var fixture = new Fixture();
@@ -649,19 +700,21 @@ public sealed class CompanionAwarenessHostTests
         private readonly string? _ownedRoot;
         private int _activityReads;
         private int _applicationReads;
-        public Fixture(string? databasePath = null)
+        public Fixture(string? databasePath = null, Action<CompanionActivityRequest, string>? onKnock = null)
         {
             if (databasePath is null) _ownedRoot = Path.Combine(Path.GetTempPath(), "fgo-awareness-host-" + Guid.NewGuid().ToString("N"));
             DatabasePath = databasePath ?? Path.Combine(_ownedRoot!, "awareness.db");
             Windows = new(Clock);
             Host = new(new(DatabasePath), () => Scope, () => Connection, ReadActivityCore, ReadApplicationsCore,
-                Windows, Lifetime, Clock);
-            Coordinator = new(Host, Model, Host, Lifetime, Clock, Host.Record);
+                Windows, Lifetime, Clock, readTopicSources: onKnock is null ? null
+                    : (_, _) => [Observation("topic.material", TopicContent)]);
+            Coordinator = new(Host, Model, Host, Lifetime, Clock, Host.Record, onKnock);
         }
         public string DatabasePath { get; }
         public ToolScope Scope { get; set; } = new("conversation-1", "mash", "project-1");
         public ModelConnectionSettings Connection { get; set; } = new("synthetic", "https://synthetic.invalid/v1", "test-model");
         public string ActivityContent { get; set; } = "A focus interval ended; task completion is unknown.";
+        public string TopicContent { get; set; } = "Synthetic research material.";
         public Func<ToolScope, CancellationToken, Task<IReadOnlyList<CompanionObservation>>>? ReadActivity { get; set; }
         public Func<CancellationToken, CompanionObservation>? ReadApplications { get; set; }
         public int ActivityReads => Volatile.Read(ref _activityReads);
@@ -768,7 +821,8 @@ public sealed class CompanionAwarenessHostTests
                 return true;
             }, cancellationToken);
             if (Hold) await Release.Task; // Deliberately ignore cancellation to exercise the host's final fence.
-            return new("The interval may be relevant to later conversation; completed work is unknown.",
+            return new(request.Configuration.CreateKnock ? "Want to talk about the new reading?"
+                    : "The interval may be relevant to later conversation; completed work is unknown.",
                 request.Configuration.Context.Observations.Select(item => item.SourceId).ToArray());
         }
     }

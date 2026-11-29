@@ -7,21 +7,22 @@ import {
   orderCardsForStack,
   resolveSwipeAdvance,
 } from "../deckLogic";
+import { shouldDetachUpward, UPWARD_DETACH_THRESHOLD_PX } from "../todoVLogic";
 import type { CardDeckItem } from "../types";
-import { DeckCard } from "./DeckCard";
 
 interface CardShuffleStackProps {
   cards: readonly CardDeckItem[];
   activeCardId: string;
   anchorOffsetX: number;
   dragEndSignal: number;
-  iconCache: Record<string, string>;
+  startInPlace: boolean;
+  renderCard: (card: CardDeckItem, interactive: boolean) => React.ReactNode;
   onShuffle: (direction: 1 | -1, discardTemp: boolean) => void;
   onSelectCard: (cardId: string) => void;
-  onPrimaryAction: (card: CardDeckItem) => void;
-  onExpand: (card: CardDeckItem) => void;
   onCollapseToIdle: () => void;
   onOpenSettings: () => void;
+  onOpenJournal?: () => void;
+  onDetachExpand?: (card: CardDeckItem) => void;
   onLayoutSettled: () => void;
 }
 
@@ -47,18 +48,21 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
   activeCardId,
   anchorOffsetX,
   dragEndSignal,
-  iconCache,
+  startInPlace,
+  renderCard,
   onShuffle,
   onSelectCard,
-  onPrimaryAction,
-  onExpand,
   onCollapseToIdle,
   onOpenSettings,
+  onOpenJournal,
+  onDetachExpand,
   onLayoutSettled,
 }) => {
   const ordered = orderCardsForStack(cards, activeCardId);
-  const clampedOffsetX = Math.max(-168, Math.min(168, anchorOffsetX));
+  const offsetLimit = Math.max(0, (window.innerWidth - 218) / 2 - 6);
+  const clampedOffsetX = Math.max(-offsetLimit, Math.min(offsetLimit, anchorOffsetX));
   const [dragDx, setDragDx] = useState(0);
+  const [dragDy, setDragDy] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [shufflePhase, setShufflePhase] = useState<ShufflePhase | null>(null);
   const wheelStamp = useRef(0);
@@ -85,11 +89,12 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
       if (!top || shufflePhase?.stage === "peel") return;
       const cardId = top.id;
       const dismiss = discardTemp && top.isTemporary;
-      const swingX = computeSafeSwingX(flyDir, clampedOffsetX, 540);
+      const swingX = computeSafeSwingX(flyDir, clampedOffsetX, window.innerWidth);
       const peelDurationMs = dismiss ? 260 : fromClick ? 245 : 210;
 
       setShufflePhase({ id: cardId, flyDir, swingX, stage: "peel", dismiss });
       setDragDx(0);
+      setDragDy(0);
       setIsDragging(false);
       if (peelTimerRef.current) clearTimeout(peelTimerRef.current);
       if (tuckTimerRef.current) clearTimeout(tuckTimerRef.current);
@@ -127,13 +132,18 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
     if (!d) return;
     dragRef.current = null;
     setIsDragging(false);
-    if (Math.abs(d.lastDx) >= 44) {
+    if (shouldDetachUpward(d.lastDx, d.lastDy) && ordered[0]?.canExpand && onDetachExpand) {
+      setDragDx(0);
+      setDragDy(0);
+      onDetachExpand(ordered[0]);
+    } else if (Math.abs(d.lastDx) >= 44) {
       const { flyDir, stepDir } = resolveSwipeAdvance(d.lastDx);
       triggerShuffle(flyDir, stepDir, true, false);
     } else {
       setDragDx(0);
+      setDragDy(0);
     }
-  }, [dragEndSignal, triggerShuffle]);
+  }, [dragEndSignal, onDetachExpand, ordered, triggerShuffle]);
 
   useEffect(() => {
     if (!isDragging) return;
@@ -143,6 +153,13 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
       setIsDragging(false);
       if (cancelled) {
         setDragDx(0);
+        setDragDy(0);
+        return;
+      }
+      if (shouldDetachUpward(dx, dy) && ordered[0]?.canExpand && onDetachExpand) {
+        setDragDx(0);
+        setDragDy(0);
+        onDetachExpand(ordered[0]);
         return;
       }
       const dt = Math.max(16, performance.now() - startTime);
@@ -154,6 +171,7 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
         triggerShuffle(chooseOpenFlyDirection(clampedOffsetX), 1, false, true);
       } else {
         setDragDx(0);
+        setDragDy(0);
       }
     };
 
@@ -171,6 +189,13 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
       }
 
       const absDx = Math.abs(rawDx);
+      if (rawDy < -12 && Math.abs(rawDy) > absDx && ordered[0]?.canExpand && onDetachExpand) {
+        setDragDx(Math.max(-32, Math.min(32, rawDx * 0.35)));
+        setDragDy(Math.max(-105, rawDy));
+        return;
+      }
+
+      setDragDy(0);
       if (absDx >= 150) {
         dragRef.current = null;
         setIsDragging(false);
@@ -212,13 +237,13 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("blur", onBlur);
     };
-  }, [isDragging, triggerShuffle, clampedOffsetX]);
+  }, [isDragging, triggerShuffle, clampedOffsetX, ordered, onDetachExpand]);
 
   const liftProgress = shufflePhase?.stage === "peel" ? 1 : Math.min(1, Math.abs(dragDx) / 115);
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.93, y: 10 }}
+      initial={startInPlace ? false : { opacity: 0, scale: 0.93, y: 10 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.93, y: 10 }}
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
@@ -240,7 +265,7 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: 10,
+          gap: 18,
           transform: `translateX(${clampedOffsetX}px)`,
           transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
           pointerEvents: "none",
@@ -248,8 +273,7 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
       >
         {/* Z-Depth Stacked Deck (4 visible layers with clean top lip peeking) */}
         <div
-          data-hit-region="true"
-          className="hit-active"
+          className="deck-stack-base"
           onWheel={(e) => {
             e.preventDefault();
             if (shufflePhase?.stage === "peel" || (e.deltaY === 0 && e.deltaX === 0)) return;
@@ -263,12 +287,31 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
               onLayoutSettled();
             }
           }}
-          style={{
-            position: "relative",
-            width: 176,
-            height: 202,
-          }}
         >
+          {/* Rear-edge Archival bookmark ears (◇ Journal / ⚙ Settings) */}
+          <div data-hit-region="true" className="deck-rear-ears hit-active">
+            {onOpenJournal && (
+              <button
+                type="button"
+                className="deck-rear-ear is-journal"
+                title="打开玛修手记本"
+                aria-label="打开玛修手记本"
+                onClick={onOpenJournal}
+              >
+                ◇
+              </button>
+            )}
+            <button
+              type="button"
+              className="deck-rear-ear is-settings"
+              title="打开设置档案夹"
+              aria-label="打开设置档案夹"
+              onClick={onOpenSettings}
+            >
+              <Settings size={11} aria-hidden="true" />
+            </button>
+          </div>
+
           {visibleLayers.map((card) => {
             const depth = ordered.findIndex((c) => c.id === card.id);
             const isTop = depth === 0;
@@ -296,10 +339,13 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
                 targetOpacity = 1;
               }
             } else if (isTop) {
+              const upwardPull = Math.max(0, -dragDy);
               targetX = dragDx;
-              targetY = Math.abs(dragDx) * 0.08;
-              targetRotate = dragDx * 0.105;
-              targetScale = 1;
+              targetY = upwardPull > 0 ? dragDy : Math.abs(dragDx) * 0.08;
+              targetRotate = upwardPull > 0 ? dragDx * 0.04 : dragDx * 0.105;
+              targetScale = upwardPull > 0
+                ? 1 + Math.min(0.14, (upwardPull / UPWARD_DETACH_THRESHOLD_PX) * 0.1)
+                : 1;
               targetOpacity = 1;
             } else if (depth === 1) {
               targetY = -17 * (1 - liftProgress);
@@ -319,9 +365,6 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
               targetOpacity = 0;
             }
 
-            const iconId = card.visualShell?.iconAssetId;
-            const iconDataUrl = iconId ? iconCache[iconId] ?? null : null;
-
             const transition = isPeeling && shufflePhase
               ? {
                   duration: shufflePhase.dismiss ? 0.26 : 0.23,
@@ -337,6 +380,8 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
               <motion.div
                 key={card.id}
                 layoutId={isTop ? `card-shell-${card.id}` : undefined}
+                data-hit-region={isTop ? "true" : undefined}
+                inert={!isTop}
                 animate={{
                   x: targetX,
                   y: targetY,
@@ -377,12 +422,7 @@ export const CardShuffleStack: React.FC<CardShuffleStackProps> = ({
                   touchAction: "none",
                 }}
               >
-                <DeckCard
-                  card={card}
-                  iconDataUrl={iconDataUrl}
-                  onPrimaryAction={onPrimaryAction}
-                  onExpand={onExpand}
-                />
+                {renderCard(card, isTop)}
               </motion.div>
             );
           })}

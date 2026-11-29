@@ -6,6 +6,37 @@ namespace FgoPet.App.Tests.Dialogue;
 public sealed class DialogueContextLifetimeTests
 {
     [Fact]
+    public async Task Foreground_commit_can_acquire_a_nested_lease_during_background_admission()
+    {
+        var lifetime = new DialogueContextLifetime();
+        var backgroundResult = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var background = new Thread(() =>
+        {
+            using var lease = lifetime.TryAcquireBackground(default);
+            backgroundResult.SetResult(lease is not null);
+        }) { IsBackground = true };
+
+        await Task.Run(async () =>
+        {
+            using var foreground = lifetime.Acquire(default);
+            var committed = foreground.TryCommit(() =>
+            {
+                background.Start();
+                // Start the nested acquisition only after the other thread has
+                // reached admission and is either blocked or already done.
+                Assert.True(SpinWait.SpinUntil(() => backgroundResult.Task.IsCompleted
+                    || (background.ThreadState & ThreadState.WaitSleepJoin) != 0, TimeSpan.FromSeconds(5)));
+                using var nested = lifetime.Acquire(default);
+                nested.CheckCurrent();
+            });
+            Assert.True(committed);
+            Assert.False(await backgroundResult.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        }).WaitAsync(TimeSpan.FromSeconds(10));
+
+        lifetime.Dispose();
+    }
+
+    [Fact]
     public async Task Independent_owner_survives_desktop_invalidation_but_joins_maintenance_and_background_fence()
     {
         var desktop = new DialogueContextLifetime();

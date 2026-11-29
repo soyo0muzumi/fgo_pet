@@ -18,6 +18,7 @@ export interface CardDeckBridge {
   requestLocalImage(assetId: string): Promise<string | null>;
   onSnapshot(listener: (snapshot: CardDeckSnapshot) => void): () => void;
   onDragEnd(listener: () => void): () => void;
+  onCollapseRequested(listener: () => void): () => void;
   dispose(): void;
 }
 
@@ -34,6 +35,7 @@ export function createCardDeckBridge(): CardDeckBridge | null {
   const pendingImages = new Map<string, (dataUrl: string | null) => void>();
   const listeners = new Set<(snapshot: CardDeckSnapshot) => void>();
   const dragEndListeners = new Set<() => void>();
+  const collapseListeners = new Set<() => void>();
   const prefix = `cd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   let seq = 0;
   let themeVersion = -1;
@@ -84,6 +86,8 @@ export function createCardDeckBridge(): CardDeckBridge | null {
           // Listener failure must not halt bridge
         }
       }
+    } else if (msg.type === "deck.collapseRequested") {
+      for (const listener of collapseListeners) listener();
     } else if (msg.type === "web.localImage.result" && typeof msg.imageId === "string") {
       const cb = pendingImages.get(msg.imageId);
       if (!cb) return;
@@ -173,6 +177,10 @@ export function createCardDeckBridge(): CardDeckBridge | null {
       dragEndListeners.add(listener);
       return () => dragEndListeners.delete(listener);
     },
+    onCollapseRequested(listener) {
+      collapseListeners.add(listener);
+      return () => collapseListeners.delete(listener);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -185,6 +193,7 @@ export function createCardDeckBridge(): CardDeckBridge | null {
       pendingImages.clear();
       listeners.clear();
       dragEndListeners.clear();
+      collapseListeners.clear();
     },
   };
 }

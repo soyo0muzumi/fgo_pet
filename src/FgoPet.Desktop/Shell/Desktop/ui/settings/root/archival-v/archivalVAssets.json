@@ -1,0 +1,372 @@
+{
+  "width": 1160,
+  "height": 760,
+  "spineX": 472,
+  "hotspots": {
+    "settingsTabs": [
+      {
+        "index": 0,
+        "x": 996,
+        "y": 114,
+        "width": 68,
+        "height": 78
+      },
+      {
+        "index": 1,
+        "x": 996,
+        "y": 198,
+        "width": 68,
+        "height": 78
+      },
+      {
+        "index": 2,
+        "x": 996,
+        "y": 282,
+        "width": 68,
+        "height": 78
+      },
+      {
+        "index": 3,
+        "x": 996,
+        "y": 476,
+        "width": 68,
+        "height": 78
+      },
+      {
+        "index": 4,
+        "x": 996,
+        "y": 560,
+        "width": 68,
+        "height": 78
+      }
+    ],
+    "vellumPocketCards": [
+      {
+        "key": "focus",
+        "x": 148,
+        "y": 128,
+        "width": 234,
+        "height": 72
+      },
+      {
+        "key": "todo",
+        "x": 152,
+        "y": 200,
+        "width": 234,
+        "height": 72
+      },
+      {
+        "key": "chat",
+        "x": 156,
+        "y": 272,
+        "width": 234,
+        "height": 72
+      },
+      {
+        "key": "journal",
+        "x": 160,
+        "y": 344,
+        "width": 234,
+        "height": 72
+      }
+    ],
+    "journalTabs": {
+      "memory": {
+        "x": 1018,
+        "y": 174,
+        "width": 85,
+        "height": 82
+      },
+      "understanding": {
+        "x": 1018,
+        "y": 294,
+        "width": 85,
+        "height": 82
+      },
+      "topics": {
+        "x": 1018,
+        "y": 414,
+        "width": 85,
+        "height": 82
+      }
+    },
+    "journalWaxSeal": {
+      "x": 884,
+      "y": 476,
+      "width": 90,
+      "height": 124
+    },
+    "guideLeaflet": {
+      "x": 94,
+      "y": 140,
+      "width": 190,
+      "height": 454
+    }
+  },
+  "layers": [
+    {
+      "id": "settings-folio-shell",
+      "file": "settings-folio-shell.png",
+      "rect": {
+        "x": 60,
+        "y": 54,
+        "width": 1012,
+        "height": 664
+      },
+      "zIndex": 2
+    },
+    {
+      "id": "settings-tab-1",
+      "file": "settings-tab-1.png",
+      "rect": {
+        "x": 992,
+        "y": 110,
+        "width": 75,
+        "height": 90
+      },
+      "zIndex": 6
+    },
+    {
+      "id": "settings-tab-2",
+      "file": "settings-tab-2.png",
+      "rect": {
+        "x": 992,
+        "y": 194,
+        "width": 75,
+        "height": 90
+      },
+      "zIndex": 6
+    },
+    {
+      "id": "settings-tab-3",
+      "file": "settings-tab-3.png",
+      "rect": {
+        "x": 992,
+        "y": 278,
+        "width": 75,
+        "height": 90
+      },
+      "zIndex": 6
+    },
+    {
+      "id": "settings-tab-4",
+      "file": "settings-tab-4.png",
+      "rect": {
+        "x": 992,
+        "y": 472,
+        "width": 75,
+        "height": 90
+      },
+      "zIndex": 6
+    },
+    {
+      "id": "settings-tab-5",
+      "file": "settings-tab-5.png",
+      "rect": {
+        "x": 992,
+        "y": 556,
+        "width": 75,
+        "height": 90
+      },
+      "zIndex": 6
+    },
+    {
+      "id": "settings-sheet-base",
+      "file": "settings-sheet-base.png",
+      "rect": {
+        "x": 504,
+        "y": 82,
+        "width": 514,
+        "height": 608
+      },
+      "zIndex": 10
+    },
+    {
+      "id": "settings-vellum-pocket",
+      "file": "settings-vellum-pocket.png",
+      "rect": {
+        "x": 84,
+        "y": 328,
+        "width": 344,
+        "height": 350
+      },
+      "zIndex": 18
+    },
+    {
+      "id": "settings-clasp",
+      "file": "settings-clasp.png",
+      "rect": {
+        "x": 977,
+        "y": 368,
+        "width": 131,
+        "height": 78
+      },
+      "zIndex": 22
+    },
+    {
+      "id": "settings-binder-rings",
+      "file": "settings-binder-rings.png",
+      "rect": {
+        "x": 448,
+        "y": 78,
+        "width": 85,
+        "height": 606
+      },
+      "zIndex": 24
+    },
+    {
+      "id": "guide-card-focus",
+      "file": "guide-card-focus.png",
+      "rect": {
+        "x": 141,
+        "y": 121,
+        "width": 252,
+        "height": 255
+      },
+      "zIndex": 12
+    },
+    {
+      "id": "guide-card-todo",
+      "file": "guide-card-todo.png",
+      "rect": {
+        "x": 145,
+        "y": 193,
+        "width": 252,
+        "height": 255
+      },
+      "zIndex": 13
+    },
+    {
+      "id": "guide-card-chat",
+      "file": "guide-card-chat.png",
+      "rect": {
+        "x": 149,
+        "y": 265,
+        "width": 252,
+        "height": 255
+      },
+      "zIndex": 14
+    },
+    {
+      "id": "guide-card-journal",
+      "file": "guide-card-journal.png",
+      "rect": {
+        "x": 153,
+        "y": 337,
+        "width": 252,
+        "height": 255
+      },
+      "zIndex": 15
+    },
+    {
+      "id": "guide-folded-leaflet",
+      "file": "guide-folded-leaflet.png",
+      "rect": {
+        "x": 92,
+        "y": 136,
+        "width": 202,
+        "height": 460
+      },
+      "zIndex": 26
+    },
+    {
+      "id": "guide-chibi-mash",
+      "file": "guide-chibi-mash.png",
+      "rect": {
+        "x": 863,
+        "y": 482,
+        "width": 183,
+        "height": 172
+      },
+      "zIndex": 28
+    },
+    {
+      "id": "journal-closed-shell",
+      "file": "journal-closed-shell.png",
+      "rect": {
+        "x": 368,
+        "y": 72,
+        "width": 438,
+        "height": 612
+      },
+      "zIndex": 30
+    },
+    {
+      "id": "journal-open-shell",
+      "file": "journal-open-shell.png",
+      "rect": {
+        "x": 84,
+        "y": 88,
+        "width": 1000,
+        "height": 596
+      },
+      "zIndex": 31
+    },
+    {
+      "id": "journal-tab-memory",
+      "file": "journal-tab-memory.png",
+      "rect": {
+        "x": 1014,
+        "y": 170,
+        "width": 93,
+        "height": 94
+      },
+      "zIndex": 32
+    },
+    {
+      "id": "journal-tab-understanding",
+      "file": "journal-tab-understanding.png",
+      "rect": {
+        "x": 1014,
+        "y": 290,
+        "width": 93,
+        "height": 94
+      },
+      "zIndex": 32
+    },
+    {
+      "id": "journal-tab-topics",
+      "file": "journal-tab-topics.png",
+      "rect": {
+        "x": 1014,
+        "y": 410,
+        "width": 93,
+        "height": 94
+      },
+      "zIndex": 32
+    },
+    {
+      "id": "journal-pages-base",
+      "file": "journal-pages-base.png",
+      "rect": {
+        "x": 118,
+        "y": 105,
+        "width": 924,
+        "height": 605
+      },
+      "zIndex": 33
+    },
+    {
+      "id": "journal-scrapbook-cards",
+      "file": "journal-scrapbook-cards.png",
+      "rect": {
+        "x": 166,
+        "y": 148,
+        "width": 765,
+        "height": 430
+      },
+      "zIndex": 34
+    },
+    {
+      "id": "journal-wax-seal",
+      "file": "journal-wax-seal.png",
+      "rect": {
+        "x": 884,
+        "y": 476,
+        "width": 93,
+        "height": 130
+      },
+      "zIndex": 36
+    }
+  ]
+}

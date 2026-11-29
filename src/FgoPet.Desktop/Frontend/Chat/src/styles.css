@@ -142,6 +142,7 @@ p {
   flex-direction: column;
   min-height: 100svh;
   overflow: clip;
+  interpolate-size: allow-keywords;
   color: var(--ink);
   background: var(--paper);
   color-scheme: light;
@@ -619,7 +620,8 @@ p {
   padding: 14px 13px 11px 17px;
 }
 .peek-avatar {
-  display: flex;
+  display: grid;
+  place-items: center;
   width: 31px;
   height: 31px;
   flex: 0 0 31px;
@@ -627,6 +629,11 @@ p {
   border-radius: 50%;
   overflow: hidden;
   background: var(--rose);
+  color: var(--accent-deep);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
 }
 .peek-avatar img {
   width: 100%;
@@ -684,7 +691,8 @@ p {
   min-width: 0;
 }
 .avatar {
-  display: block;
+  display: grid;
+  place-items: center;
   width: 38px;
   height: 38px;
   flex: 0 0 38px;
@@ -692,6 +700,11 @@ p {
   border: 1px solid var(--rose-line);
   border-radius: 50%;
   background: var(--rose);
+  color: var(--accent-deep);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
 }
 .avatar img {
   display: block;
@@ -711,6 +724,7 @@ p {
   font-weight: 400;
   line-height: 1.1;
   letter-spacing: -0.3px;
+  text-wrap: balance;
 }
 .chat-identity h2 > span {
   font-family: "Microsoft YaHei", sans-serif;
@@ -844,6 +858,7 @@ p {
 }
 .message-text > p {
   margin: 0 0 13px;
+  text-wrap: pretty;
 }
 .message-text > p:last-child {
   margin-bottom: 0;
@@ -979,7 +994,7 @@ p {
 .table-scroll {
   max-width: 100%;
   overflow: auto;
-  overscroll-behavior-x: contain;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 .code-viewport:focus-visible,
@@ -1125,6 +1140,7 @@ p {
   margin-left: auto;
   color: var(--faint);
   font-size: 9px;
+  font-variant-numeric: tabular-nums;
 }
 .reasoning p {
   margin-top: 10px;
@@ -1173,6 +1189,7 @@ p {
   font-size: 15px;
   font-weight: 500;
   letter-spacing: 0.6px;
+  text-wrap: balance;
 }
 .empty-conversation p {
   margin-top: 10px;
@@ -1341,6 +1358,7 @@ p {
   font-weight: 500;
   line-height: 1.8;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .card-copy > span {
   display: block;
@@ -1448,6 +1466,7 @@ p {
   font-size: 11px;
   color: var(--muted);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .approval-card details {
   margin-top: 11px;
@@ -1689,8 +1708,11 @@ p {
   display: block;
   width: 100%;
   height: auto;
+  field-sizing: content;
   min-height: 30px;
   max-height: 112px;
+  min-block-size: 30px;
+  max-block-size: 112px;
   padding: 0;
   margin: 0;
   border: 0;
@@ -1892,6 +1914,7 @@ p {
 }
 .context-chip button,
 .context-chip-list button {
+  position: relative;
   width: 18px;
   height: 18px;
   flex: 0 0 18px;
@@ -1958,8 +1981,8 @@ p {
   max-height: min(520px, calc(100% - 16px));
   width: min(460px, 100%);
   background: var(--panel);
-  border: 1px solid var(--rule);
-  border-radius: 14px;
+  border: 1.5px solid var(--rule);
+  border-radius: 20px;
   box-shadow: 0 16px 42px -10px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
   overflow: hidden;
 }
@@ -1982,12 +2005,13 @@ p {
   letter-spacing: 1.2px;
 }
 .sheet-header h2 {
-  font-family: var(--serif);
+  font-family: var(--ui);
   font-size: 18px;
-  font-weight: 500;
-  line-height: 1.25;
+  font-weight: 600;
+  line-height: 1.3;
   letter-spacing: -0.2px;
   overflow-wrap: break-word;
+  text-wrap: balance;
 }
 .sheet-header > .icon-button {
   margin: 0;
@@ -2014,6 +2038,7 @@ p {
   font-size: 12px;
   line-height: 1.95;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .rule-note,
 .empty-note {
@@ -2023,6 +2048,7 @@ p {
   font-size: 10px;
   line-height: 1.85;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .sheet-overlay ~ .chat-footer,
 .chat-surface:has(.sheet-overlay) > .chat-footer {
@@ -2484,18 +2510,18 @@ p {
 }
 .toggle {
   justify-content: flex-start;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 21px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 24px;
   padding: 3px;
   border: 1px solid var(--rule);
-  border-radius: 14px;
+  border-radius: 999px;
   background: var(--sunken);
 }
 .toggle > i {
   display: block;
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--muted);
   transition:
@@ -2508,7 +2534,7 @@ p {
 }
 .toggle.on > i {
   background: #fff;
-  transform: translateX(14px);
+  transform: translateX(16px);
 }
 .toggle:hover:not(:disabled) {
   border-color: var(--accent);
@@ -3648,9 +3674,9 @@ p {
   width: min(300px, calc(100% - 24px));
   z-index: 60;
   margin: 0;
-  padding: 8px;
-  border: 1px solid var(--rule);
-  border-radius: 12px;
+  padding: 10px;
+  border: 1.5px solid var(--rule);
+  border-radius: 16px;
   background: var(--panel);
   box-shadow: 0 14px 34px -10px rgba(48, 35, 42, 0.22), 0 4px 12px -3px rgba(48, 35, 42, 0.08);
   animation: modelMenuPop 0.16s cubic-bezier(0.16, 1, 0.3, 1);
@@ -3692,11 +3718,19 @@ p {
   color: var(--faint);
 }
 .model-menu-heading > button {
+  position: relative;
   width: 22px;
   height: 22px;
   padding: 0;
-  border-radius: 5px;
+  border-radius: 999px;
   color: var(--faint);
+}
+.context-chip button::after,
+.context-chip-list button::after,
+.model-menu-heading > button::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 .model-menu-heading > button:hover {
   background: var(--sunken);
@@ -3712,9 +3746,9 @@ p {
 .model-menu-option {
   width: 100%;
   min-height: 30px;
-  padding: 7px 8px;
+  padding: 7px 10px;
   gap: 10px;
-  border-radius: 5px;
+  border-radius: 10px;
   justify-content: space-between;
   text-align: left;
   font-size: 11px;
@@ -3888,7 +3922,9 @@ p {
 .app[data-native=true] .focus-hero:not(:has(.focus-orbit))>span{position:static;padding:0;background:none;font-size:14px;font-style:italic;color:var(--muted)}
 
 @media (max-height:420px) {
-  .app[data-native="true"] .chat-anchor[data-view="conversation"] .composer textarea { max-height:76px; }
+  .app[data-native="true"] .chat-anchor[data-view="conversation"] .composer textarea {
+    max-height: clamp(48px, calc(100dvh - 310px), 76px);
+  }
 }
 
 

@@ -1,0 +1,310 @@
+{
+  "version": "4.0.0",
+  "width": 825,
+  "height": 778,
+  "closedHeight": 542,
+  "travel": 240,
+  "slots": {
+    "M10": {
+      "x": 115,
+      "y": 98,
+      "width": 82,
+      "height": 112
+    },
+    "M1": {
+      "x": 233,
+      "y": 98,
+      "width": 83,
+      "height": 112
+    },
+    "S10": {
+      "x": 380,
+      "y": 98,
+      "width": 96,
+      "height": 112
+    },
+    "S1": {
+      "x": 501,
+      "y": 98,
+      "width": 83,
+      "height": 112
+    }
+  },
+  "targets": {
+    "BTN_RUBY": {
+      "cx": 688.33,
+      "cy": 155.0,
+      "radiusPx": 58.7,
+      "action": "toggle_start_pause"
+    },
+    "LATCH_R": {
+      "closedRect": {
+        "x": 773,
+        "y": 256,
+        "width": 44,
+        "height": 157
+      },
+      "travelAxis": "y",
+      "travelPx": 240,
+      "action": "toggle_or_drag_shutter"
+    },
+    "P1_KNURL_HANDLE": {
+      "closedRect": {
+        "x": 315,
+        "y": 498,
+        "width": 193,
+        "height": 29
+      },
+      "travelAxis": "y",
+      "travelPx": 240,
+      "action": "toggle_or_drag_shutter"
+    },
+    "RESET_KEY": {
+      "rect": {
+        "x": 8,
+        "y": 132,
+        "width": 33,
+        "height": 47
+      },
+      "action": "reset_preset"
+    }
+  },
+  "layers": [
+    {
+      "file": "layers/01-chassis-rear-bay.png",
+      "zIndex": 1,
+      "motion": "static",
+      "rect": {
+        "x": 6,
+        "y": 6,
+        "width": 794,
+        "height": 538
+      }
+    },
+    {
+      "file": "layers/02a-gear-g1p.png",
+      "zIndex": 2,
+      "motion": "rotate",
+      "rect": {
+        "x": 408,
+        "y": 355,
+        "width": 101,
+        "height": 100
+      },
+      "pivotInSprite": {
+        "x": 50.33,
+        "y": 50.0
+      }
+    },
+    {
+      "file": "layers/02b-gear-g2.png",
+      "zIndex": 3,
+      "motion": "rotate",
+      "rect": {
+        "x": 478,
+        "y": 277,
+        "width": 143,
+        "height": 144
+      },
+      "pivotInSprite": {
+        "x": 71.07,
+        "y": 71.93
+      }
+    },
+    {
+      "file": "layers/03-coil-and-core-static.png",
+      "zIndex": 4,
+      "motion": "static",
+      "rect": {
+        "x": 57,
+        "y": 77,
+        "width": 520,
+        "height": 385
+      }
+    },
+    {
+      "file": "layers/04a-gear-g2p.png",
+      "zIndex": 5,
+      "motion": "rotate",
+      "rect": {
+        "x": 488,
+        "y": 288,
+        "width": 122,
+        "height": 122
+      },
+      "pivotInSprite": {
+        "x": 61.07,
+        "y": 60.93
+      }
+    },
+    {
+      "file": "layers/04b-gear-g3.png",
+      "zIndex": 6,
+      "motion": "rotate",
+      "rect": {
+        "x": 562,
+        "y": 226,
+        "width": 101,
+        "height": 101
+      },
+      "pivotInSprite": {
+        "x": 50.33,
+        "y": 50.73
+      }
+    },
+    {
+      "file": "layers/05-mid-bridges-brg-r-arm.png",
+      "zIndex": 7,
+      "motion": "static",
+      "rect": {
+        "x": 395,
+        "y": 251,
+        "width": 319,
+        "height": 231
+      }
+    },
+    {
+      "file": "layers/06-gear-g1-star.png",
+      "zIndex": 8,
+      "motion": "rotate",
+      "rect": {
+        "x": 404,
+        "y": 353,
+        "width": 109,
+        "height": 104
+      },
+      "pivotInSprite": {
+        "x": 54.33,
+        "y": 52.0
+      }
+    },
+    {
+      "file": "layers/07a-arm-fork.png",
+      "zIndex": 9,
+      "motion": "oscillate",
+      "rect": {
+        "x": 355,
+        "y": 315,
+        "width": 118,
+        "height": 149
+      },
+      "pivotInSprite": {
+        "x": 103.33,
+        "y": 14.33
+      },
+      "oscillateDeg": 6.0
+    },
+    {
+      "file": "layers/07b-pawl-brake.png",
+      "zIndex": 10,
+      "motion": "oscillate",
+      "rect": {
+        "x": 452,
+        "y": 286,
+        "width": 87,
+        "height": 82
+      },
+      "pivotInSprite": {
+        "x": 78.33,
+        "y": 32.33
+      },
+      "oscillateDeg": 4.0
+    },
+    {
+      "file": "layers/08-front-bridges-brg-l-top.png",
+      "zIndex": 11,
+      "motion": "static",
+      "rect": {
+        "x": 108,
+        "y": 187,
+        "width": 595,
+        "height": 285
+      }
+    },
+    {
+      "file": "layers/09-guide-rods-traveling.png",
+      "zIndex": 13,
+      "motion": "slide_y",
+      "rect": {
+        "x": 58,
+        "y": 59,
+        "width": 710,
+        "height": 453
+      }
+    },
+    {
+      "file": "layers/10-chassis-upper-bezel.png",
+      "zIndex": 14,
+      "motion": "static",
+      "rect": {
+        "x": 23,
+        "y": 6,
+        "width": 777,
+        "height": 538
+      }
+    },
+    {
+      "file": "layers/11a-btn-ruby-idle.png",
+      "zIndex": 15,
+      "motion": "state_sprite",
+      "rect": {
+        "x": 648,
+        "y": 115,
+        "width": 80,
+        "height": 80
+      },
+      "pivotInSprite": {
+        "x": 40.33,
+        "y": 40.0
+      },
+      "stateName": "idle"
+    },
+    {
+      "file": "layers/11b-btn-ruby-running.png",
+      "zIndex": 15,
+      "motion": "state_sprite",
+      "rect": {
+        "x": 648,
+        "y": 115,
+        "width": 80,
+        "height": 80
+      },
+      "pivotInSprite": {
+        "x": 40.33,
+        "y": 40.0
+      },
+      "stateName": "running"
+    },
+    {
+      "file": "layers/11c-btn-ruby-paused.png",
+      "zIndex": 15,
+      "motion": "state_sprite",
+      "rect": {
+        "x": 648,
+        "y": 115,
+        "width": 80,
+        "height": 80
+      },
+      "pivotInSprite": {
+        "x": 40.33,
+        "y": 40.0
+      },
+      "stateName": "paused"
+    },
+    {
+      "file": "layers/12-shutter-p1-latch-oculus.png",
+      "zIndex": 16,
+      "motion": "slide_y",
+      "rect": {
+        "x": 55,
+        "y": 232,
+        "width": 764,
+        "height": 300
+      },
+      "pivotInSprite": {
+        "x": 386.67,
+        "y": 173.0
+      }
+    }
+  ]
+}

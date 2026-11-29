@@ -64,7 +64,13 @@ internal static class CompanionActivityContext
         if (string.IsNullOrWhiteSpace(judgment.Interpretation) || judgment.Interpretation.Length > MaxInterpretationChars
             || judgment.Sources.Count == 0 || judgment.Sources.Any(source => !request.Configuration.Context.Observations
                 .Any(item => !item.IsInterpretation && item.SourceId == source))) throw InvalidResult();
+        if (request.Configuration.CreateKnock && (judgment.Interpretation.Length > 44
+            || judgment.Interpretation.Any(c => char.IsControl(c) || c is '<' or '>' or '\u2028' or '\u2029')
+            || !judgment.Sources.Any(IsTopicSource))) throw InvalidResult();
     }
+
+    internal static bool IsTopicSource(string id) =>
+        id is "topic.material" or "topic.memory" or "topic.deadlines" or "desktop.window";
 
     internal static CompanionObservation? CreateObservation(CompanionActivityRequest request,
         CompanionActivityJudgment judgment, DateTimeOffset now)

@@ -59,6 +59,7 @@ import {
   Sheet,
 } from "./components";
 import { UtilityPanels, type Panel } from "./UtilityPanels";
+import { EnvelopeTearBar, EnvelopeWashiPeelCard } from "./ChatEnvelopeChrome";
 import { ChatToolCalls } from "./ChatToolCalls";
 import { ModelMenu } from "./ModelMenu";
 import { SpeechNotice } from "./SpeechNotice";
@@ -283,6 +284,10 @@ export function App({ driver }: { driver: ChatDriver }) {
   useLayoutEffect(() => {
     const el = textarea.current;
     if (!el) return;
+    if (typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("field-sizing", "content")) {
+      el.style.removeProperty("height");
+      return;
+    }
     el.style.height = "auto";
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 30), 112)}px`;
   }, [state.draft, view, visible]);
@@ -560,6 +565,22 @@ export function App({ driver }: { driver: ChatDriver }) {
                   )}
                   {readingOpen && (
                     <div className={`conversation-body ${compactReading ? "compact-conversation" : ""}`} inert={!!panel || modelMenuOpen && view === "conversation"}>
+                      {view === "conversation" && (
+                        <EnvelopeTearBar
+                          canNewConversation={state.actions.newConversation}
+                          hasImage={Boolean(state.image)}
+                          contextChips={state.contextChips}
+                          hasWorkspace={Boolean(state.projectLabel && state.projectLabel !== "当前项目")}
+                          toolCalls={state.toolCalls}
+                          onNewConversation={() => void newConversation()}
+                          onOpenHistory={() => openPanel("history")}
+                          onCarrierClick={(kind) => {
+                            if (kind === "image") attach();
+                            else if (kind === "file" || kind === "code") openPanel("context");
+                            else if (kind === "tool") showLatest && latest();
+                          }}
+                        />
+                      )}
                       {compactReading && <div className="compact-reading-heading"><span>最新回复</span><button type="button" onClick={() => present("conversation")}>展开阅读<ChevronUp size={12} /></button></div>}
                       <div
                         id="message-scroll"
@@ -823,6 +844,23 @@ export function App({ driver }: { driver: ChatDriver }) {
                     )}
                     {(state.contextChips.length > 0 || state.image) && (
                       <div className="attachment-strip">
+                        {view === "conversation" && state.image && !state.image.pending && (
+                          <EnvelopeWashiPeelCard
+                            label={state.image.label}
+                            onRevoke={() => void act("clearImage")}
+                          />
+                        )}
+                        {view === "conversation" &&
+                          state.contextChips
+                            .filter((chip) => chip.removable !== false)
+                            .slice(0, 1)
+                            .map((chip) => (
+                              <EnvelopeWashiPeelCard
+                                key={`washi-${chip.id}`}
+                                label={chip.label}
+                                onRevoke={() => void act("removeContextChip", { id: chip.id })}
+                              />
+                            ))}
                         {state.contextChips.map((chip) => (
                           <span className="context-chip" key={chip.id}>
                             <Folder size={12} />

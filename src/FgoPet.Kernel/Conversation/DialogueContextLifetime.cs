@@ -5,7 +5,6 @@ namespace FgoPet.App.Dialogue;
 /// <summary>Owner-local cancellation and commit fence; invalidation waits for the old leases to drain.</summary>
 public sealed class DialogueContextLifetime : IDialogueContextLifetime, IDisposable
 {
-    private readonly object _gate = new();
     private readonly HashSet<Lease> _active = [];
     private long _generation;
     private bool _disposed;
@@ -21,6 +20,8 @@ public sealed class DialogueContextLifetime : IDialogueContextLifetime, IDisposa
     public DialogueContextLifetime CreateIndependentOwner() => new(_processStopping, _coordination);
     private sealed class Coordination
     {
+        // Admission and lease commits must share a lock. A commit may admit
+        // follow-up work, such as enqueueing memory extraction for a reply.
         internal object Gate { get; } = new();
         internal List<WeakReference<DialogueContextLifetime>> Owners { get; } = [];
         internal int Suspensions;
@@ -35,19 +36,17 @@ public sealed class DialogueContextLifetime : IDialogueContextLifetime, IDisposa
             return live.ToArray();
         }
     }
-    public long Generation { get { lock (_gate) return _generation; } }
+    public long Generation { get { lock (_coordination.Gate) return _generation; } }
     public IDialogueBackgroundLease? TryAcquireBackground(CancellationToken cancellationToken)
     {
         lock (_coordination.Gate)
         {
             cancellationToken.ThrowIfCancellationRequested();_processStopping.ThrowIfCancellationRequested();
-            if (_coordination.Suspensions > 0 || _disposed || _coordination.LiveOwners().Any(owner =>
-                { lock (owner._gate) return owner._active.Count > 0; })) return null;
-            lock (_gate)
-            {
-                var lease=new Lease(this,_generation,cancellationToken,_processStopping,background:true);
-                _active.Add(lease);return lease;
-            }
+            if (_coordination.Suspensions > 0 || _disposed || _coordination.LiveOwners().Any(owner => owner._active.Count > 0))
+                return null;
+            var lease = new Lease(this, _generation, cancellationToken, _processStopping, background: true);
+            _active.Add(lease);
+            return lease;
         }
     }
     public Lease Acquire(CancellationToken cancellationToken)
@@ -57,13 +56,9 @@ public sealed class DialogueContextLifetime : IDialogueContextLifetime, IDisposa
         {
             _processStopping.ThrowIfCancellationRequested();
             if (_coordination.Suspensions > 0 || _disposed) throw new OperationCanceledException("Dialogue maintenance is in progress.", cancellationToken);
-            lock (_gate)
-            {
-                lease = new Lease(this, _generation, cancellationToken, _processStopping);
-                _active.Add(lease);
-            }
-            reviews = _coordination.LiveOwners().SelectMany(owner =>
-                { lock (owner._gate) return owner._active.Where(item => item.IsBackground).ToArray(); }).ToArray();
+            lease = new Lease(this, _generation, cancellationToken, _processStopping);
+            _active.Add(lease);
+            reviews = _coordination.LiveOwners().SelectMany(owner => owner._active.Where(item => item.IsBackground)).ToArray();
         }
         // Acquiring the foreground fence is immediate. User cancellation callbacks never run under this lock.
         foreach(var review in reviews)review.CancelBackground();
@@ -72,7 +67,7 @@ public sealed class DialogueContextLifetime : IDialogueContextLifetime, IDisposa
     private Lease[] CancelOld()
     {
         Lease[] active;
-        lock (_gate) { _generation++; active = _active.ToArray(); }
+        lock (_coordination.Gate) { _generation++; active = _active.ToArray(); }
         foreach (var lease in active)
             if(lease.IsBackground)lease.CancelBackground();else lease.Cancel();
         return active;
@@ -135,14 +130,14 @@ public sealed class DialogueContextLifetime : IDialogueContextLifetime, IDisposa
         {try{await cancellation.ConfigureAwait(false);}catch(Exception){/* A throwing callback cannot reopen the foreground fence. */}}
         public void CheckCurrent()
         {
-            lock (_owner._gate)
+            lock (_owner._coordination.Gate)
                 if (_disposed || _generation != _owner._generation || Token.IsCancellationRequested ||
                     IsBackground && _owner._active.Any(lease=>!lease.IsBackground))
                     throw new OperationCanceledException(Token);
         }
         public bool TryCommit(Action action)
         {
-            lock (_owner._gate)
+            lock (_owner._coordination.Gate)
             {
                 if (_disposed || _generation != _owner._generation || Token.IsCancellationRequested ||
                     IsBackground && _owner._active.Any(lease=>!lease.IsBackground)) return false;
@@ -163,7 +158,7 @@ public sealed class DialogueContextLifetime : IDialogueContextLifetime, IDisposa
         public void Commit(Action action) => Commit(() => { action(); return true; });
         public void Dispose()
         {
-            lock (_owner._gate)
+            lock (_owner._coordination.Gate)
             {
                 if (_disposed) return;
                 _disposed = true;

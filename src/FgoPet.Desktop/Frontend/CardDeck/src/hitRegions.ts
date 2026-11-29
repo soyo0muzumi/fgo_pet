@@ -50,7 +50,11 @@ export function observeHitRegions(
   const resizeObserver = new ResizeObserver(schedule);
   resizeObserver.observe(container);
 
-  const mutationObserver = new MutationObserver(syncNow);
+  const mutationObserver = new MutationObserver((records) => {
+    // Moving absolute, pointer-transparent artwork does not move a hit region.
+    if (records.some((record) => record.type !== "attributes" || record.attributeName === "data-hit-region" ||
+        !(record.target instanceof Element && record.target.hasAttribute("data-hit-decoration")))) syncNow();
+  });
   mutationObserver.observe(container, {
     childList: true,
     subtree: true,

@@ -61,6 +61,12 @@ const ERROR_TEXT = {
   WEB_SEARCH_RUNTIME_MISSING: "缺少搜索组件，请修复或替换后刷新。",
   WEB_SEARCH_RUNTIME_INVALID: "搜索组件无法启动，请检查环境。",
   WEB_SEARCH_RUNTIME_FAILED: "搜索组件运行异常，请重试。",
+  WEB_SEARCH_DSH_BRIDGE_MISSING: "未连接本机搜索插件。请使用搜索插件入口重新打开桌宠。",
+  WEB_SEARCH_DSH_BRIDGE_UNAVAILABLE: "无法连接本机搜索插件。请确认插件正在运行。",
+  WEB_SEARCH_DSH_BRIDGE_AUTH_FAILED: "本机搜索插件拒绝连接。请通过插件入口重新打开桌宠。",
+  WEB_SEARCH_DSH_SCOPE_UNAVAILABLE: "搜索账号尚未就绪，请检查插件中的账号状态。",
+  WEB_SEARCH_ACCOUNT_REQUIRED: "CodeBuddy 登录已失效，请通过搜索插件重新登录。",
+  WEB_SEARCH_CREDENTIAL_STORE_FAILED: "无法读取安全保存的搜索账号，请检查 Windows 凭据管理器后重试。",
   WEB_SEARCH_NETWORK_FAILED: "无法连接到搜索服务。请检查网络或代理设置后重试。",
   WEB_SEARCH_TIMEOUT: "搜索请求超时，请检查网络连接后重试。",
   WEB_SEARCH_RATE_LIMITED: "搜索请求频率超限，请稍后再试。",
@@ -113,7 +119,7 @@ function readSnapshot(value) {
   if (typeof value.browser.nodePath !== "string" || typeof value.browser.serverPath !== "string"
       || (value.browser.userDataDirectory != null && typeof value.browser.userDataDirectory !== "string"))
     throw new Error("WEB_ACCESS_SETTINGS_UNAVAILABLE");
-  if (!["duckduckgo", "agent-reach-exa", "duckduckgo-with-exa-fallback"].includes(value.search.provider))
+  if (!["duckduckgo", "agent-reach-exa", "duckduckgo-with-exa-fallback", "dsh-codebuddy"].includes(value.search.provider))
     throw new Error("WEB_ACCESS_SETTINGS_UNAVAILABLE");
   return value;
 }
@@ -155,11 +161,17 @@ export async function mount(container, context) {
         find("[data-search-toggle]").textContent = "修复配置并启用";
     }
     if (snapshot) {
-      const { provider, enabled } = snapshot.search;
+      const { enabled, enableProvider } = snapshot.search;
+      const provider = enabled ? snapshot.search.provider : enableProvider || snapshot.search.provider;
+      const dsh = provider === "dsh-codebuddy";
       const legacy = enabled && provider !== "duckduckgo-with-exa-fallback";
-      find("[data-search-recipient]").textContent = legacy
-        ? `当前仅授权 ${provider === "agent-reach-exa" ? "Exa" : "DuckDuckGo"}。关闭后重新启用，即可授权自动备用搜索。`
+      find("[data-search-recipient]").textContent = dsh
+        ? "本机搜索插件 · 搜索词会发给腾讯 CodeBuddy。请只搜索公开信息。"
+        : legacy
+        ? `当前仅授权 ${provider === "agent-reach-exa" ? "Exa" : "DuckDuckGo"}。关闭后重新启用，可授权${enableProvider === "dsh-codebuddy" ? "本机 CodeBuddy 搜索" : "自动备用搜索"}。`
         : "搜索词会先发给 DuckDuckGo。遇到限流或拦截时，会通过本机 Agent Reach 再向 Exa 搜索一次。";
+      if (dsh && !enabled && snapshot.search.errorCode === "WEB_SEARCH_NOT_CONFIGURED")
+        find("[data-search-detail]").textContent = "启用后可测试本机 CodeBuddy 搜索。";
     }
     find("[data-browser-reconnect]").disabled = busy || !snapshot?.browser.ready || dirty;
     find("[data-browser-toggle]").disabled = busy || !snapshot || dirty;

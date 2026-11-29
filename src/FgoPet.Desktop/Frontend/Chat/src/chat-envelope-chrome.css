@@ -1,0 +1,143 @@
+.envelope-chrome-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px 6px;
+  border-bottom: 1px dashed rgba(78, 38, 64, 0.16);
+  background: linear-gradient(180deg, rgba(251, 246, 241, 0.72), rgba(255, 250, 244, 0.45));
+}
+
+.app[data-theme="dark"] .envelope-chrome-bar {
+  background: linear-gradient(180deg, rgba(50, 34, 42, 0.56), rgba(38, 26, 33, 0.42));
+  border-bottom-color: rgba(244, 224, 232, 0.14);
+}
+
+.envelope-drawer-pill {
+  border: 1px solid rgba(139, 98, 84, 0.35);
+  background: rgba(139, 98, 84, 0.12);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.envelope-tear-strip {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border: 1px dashed rgba(139, 98, 84, 0.45);
+  background: rgba(255, 250, 244, 0.78);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: ns-resize;
+  touch-action: pan-x;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease;
+}
+
+.app[data-theme="dark"] .envelope-tear-strip {
+  background: rgba(54, 38, 46, 0.72);
+}
+
+.envelope-tear-strip:hover:not(:disabled) {
+  border-color: var(--accent-deep);
+  color: var(--ink);
+}
+
+.envelope-carriers {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.envelope-carrier-btn {
+  position: relative;
+  width: 24px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(78, 38, 64, 0.18);
+  background: rgba(255, 253, 249, 0.88);
+}
+
+.envelope-carrier-btn.is-active {
+  border-color: #ba3c55;
+  background: rgba(186, 60, 85, 0.12);
+}
+
+.envelope-carrier-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.envelope-carrier-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #ba3c55;
+  color: #fffdf8;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 13px;
+}
+
+.envelope-washi-plate {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 24px 3px 9px;
+  border-radius: 8px;
+  background: #fffaf4;
+  border: 1px solid rgba(78, 38, 64, 0.22);
+  color: #4e2640;
+  font-size: 11px;
+  font-weight: 600;
+  max-width: 210px;
+}
+
+.envelope-washi-tape {
+  position: absolute;
+  top: -6px;
+  left: 10%;
+  width: 80%;
+  height: 10px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.envelope-washi-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.envelope-peel-corner {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.envelope-peel-corner img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}

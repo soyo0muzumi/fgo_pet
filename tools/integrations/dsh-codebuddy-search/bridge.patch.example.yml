@@ -1,0 +1,6 @@
+- insert:
+    - id: fgo-pet-search-bridge
+      name: ./bridge.mjs
+      config:
+        port: 8327
+        sessionId: replace-with-dedicated-session-id

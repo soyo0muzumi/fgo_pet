@@ -229,15 +229,18 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
     }
 
     public void ShowSettingsPage(string settingsPageId)
+        => ShowSettingsPage(settingsPageId, null);
+
+    private void ShowSettingsPage(string settingsPageId, string? itemId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsPageId);
         _settingsViewModel.Navigate(settingsPageId);
-        ShowSettingsWindowCore();
+        ShowSettingsWindowCore(itemId);
     }
 
-    private void ShowSettingsWindowCore()
+    private void ShowSettingsWindowCore(string? itemId = null)
     {
-        _settingsWindow?.NavigateToSelectedPage();
+        _settingsWindow?.NavigateToSelectedPage(itemId);
 
         if (_settingsWindow is null)
         {
@@ -355,6 +358,12 @@ public sealed class DesktopAppUi : IDesktopAppUi, IDisposable
                 break;
             case CardDeckHostNavigationTargets.SettingsAwareness:
                 ShowSettingsPage("Understanding");
+                break;
+            case CardDeckHostNavigationTargets.SettingsMemory:
+                ShowSettingsPage("ConversationMemory");
+                break;
+            case CardDeckHostNavigationTargets.SettingsTopics:
+                ShowSettingsPage("Understanding", "topic-materials");
                 break;
             case CardDeckHostNavigationTargets.Settings:
                 ShowSettings();

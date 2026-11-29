@@ -2,20 +2,14 @@
 <html lang="zh-CN">
 <head>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
- <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
  <title>今日待办</title>
- <link rel="stylesheet" href="../shared/margin.css"><link rel="stylesheet" href="peek.css">
- <script src="../shared/bridge.js" defer></script><script src="../shared/todo-i18n.js" defer></script><script src="../shared/todo.js" defer></script>
+ <link rel="stylesheet" href="../shared/react/todo-astryx.css">
+ <script src="../shared/bridge.js"></script>
+ <script src="../shared/todo-i18n.js"></script>
+ <script type="module" src="../shared/todo.js"></script>
 </head>
 <body data-surface="peek">
- <main class="peek" aria-labelledby="heading">
-  <header class="heading"><h1 id="heading" data-i18n="todo.today">今日待办</h1><span id="progress" class="progress" aria-live="polite">·</span></header>
-  <p id="notice" class="notice" role="status" aria-live="polite"></p>
-  <ul id="tasks" class="tasks" data-i18n-aria-label="todo.todayTasks" aria-label="今日待办事项"></ul>
-  <form id="quick-add" class="quick-add"><label for="title" class="visually-hidden" data-i18n="todo.remember">记下一件事…</label>
-   <div class="input-row"><input id="title" name="title" maxlength="500" autocomplete="off" data-i18n-placeholder="todo.remember" placeholder="记下一件事…"><button type="submit" data-i18n="todo.add">添加</button></div>
-  </form>
-  <button id="manage-all" class="manage-all" type="button"><span data-i18n="todo.viewAll">查看全部待办</span><span aria-hidden="true"> ›</span></button>
- </main>
+ <div id="peek-root"></div>
 </body>
 </html>

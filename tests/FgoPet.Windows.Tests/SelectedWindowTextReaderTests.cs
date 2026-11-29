@@ -1,9 +1,12 @@
 using FgoPet.Platform.WindowText;
 using FgoPet.Platform.Windows.WindowText;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -11,6 +14,62 @@ namespace FgoPet.Windows.Tests;
 
 public sealed class SelectedWindowTextReaderTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task Visual_capture_does_not_accept_arbitrary_handles_as_tokens()
+    {
+        using var reader = new WindowsWindowTextReader();
+        Assert.Null(reader.IdentifyWindow(0));
+        var result = await reader.CaptureAsync("123456", default);
+        Assert.Equal(WindowTextReadStatus.Unavailable, result.Status);
+        Assert.Null(result.VisualPng);
+    }
+
+    [Fact]
+    public Task Native_capture_encodes_only_the_synthetic_target_window() => StaRunner.RunAsync(async () =>
+    {
+        var window = new Window
+        {
+            Title = "Synthetic single-window capture", Width = 270, Height = 170,
+            Left = 24, Top = 24, ShowActivated = false, ShowInTaskbar = false,
+            Background = Brushes.DarkBlue,
+            Content = new Border { Background = Brushes.Orange, Width = 128, Height = 84 },
+        };
+        try
+        {
+            var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.ContentRendered += (_, _) => rendered.TrySetResult();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            window.Show();
+            await rendered.Task.WaitAsync(deadline.Token);
+            Assert.Equal(0, DwmFlush());
+            var handle = new WindowInteropHelper(window).Handle;
+            var result = await Task.Run(() => WindowsSingleWindowCapture.Capture(handle, deadline.Token))
+                .WaitAsync(deadline.Token);
+            Assert.Equal(WindowTextReadStatus.Visual, result.Status);
+            using var encoded = new System.IO.MemoryStream(Assert.IsType<byte[]>(result.Png));
+            var frame = Assert.Single(new PngBitmapDecoder(encoded, BitmapCreateOptions.PreservePixelFormat,
+                BitmapCacheOption.OnLoad).Frames);
+            Assert.InRange(frame.PixelWidth, 1, 1024);
+            Assert.InRange(frame.PixelHeight, 1, 1024);
+            var pixels = new FormatConvertedBitmap(frame, PixelFormats.Bgr32, null, 0);
+            var middle = new byte[4];
+            pixels.CopyPixels(new Int32Rect(pixels.PixelWidth / 2, pixels.PixelHeight / 2, 1, 1), middle, 4, 0);
+            Assert.Equal(new byte[] { 0, 165, 255 }, middle[..3]);
+            Assert.True(SetWindowDisplayAffinity(handle, 0x11));
+            var protectedResult = await Task.Run(() => WindowsSingleWindowCapture.Capture(handle, deadline.Token))
+                .WaitAsync(deadline.Token);
+            Assert.Equal(WindowTextReadStatus.PermissionDenied, protectedResult.Status);
+            Assert.Null(protectedResult.Png);
+        }
+        finally { window.Close(); }
+    });
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowDisplayAffinity(nint window, uint affinity);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
+
     [Fact]
     public async Task Unknown_native_token_fails_closed_without_enumerating_or_reading_a_window()
     {

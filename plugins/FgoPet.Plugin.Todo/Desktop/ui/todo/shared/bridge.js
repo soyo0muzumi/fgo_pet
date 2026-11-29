@@ -31,6 +31,9 @@
           for (const [key, value] of Object.entries(message.variables || {})) {
             if (key.startsWith("--") && typeof value === "string") document.documentElement.style.setProperty(key, value);
           }
+          if (!("--color-scheme" in (message.variables || {})) && typeof message.variables?.["--surface"] === "string") {
+            document.documentElement.style.setProperty("--color-scheme", /^#[0-3]/i.test(message.variables["--surface"].trim()) ? "dark" : "light");
+          }
           bridge.postMessage({ type: "theme.ack", version: message.version });
         } else onEvent(message);
       }

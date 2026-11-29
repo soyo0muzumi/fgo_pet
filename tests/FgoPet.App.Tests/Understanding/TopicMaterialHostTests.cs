@@ -48,6 +48,22 @@ public sealed class TopicMaterialHostTests : IDisposable
     }
 
     [Theory]
+    [InlineData(WebSearchSettings.AgentReach)]
+    [InlineData(WebSearchSettings.DshCodeBuddy)]
+    public void Research_accepts_each_explicitly_authorized_search_recipient(string provider)
+    {
+        Configure(AllPolicy);
+        EnableGrant();
+        _search = _search with { Provider = provider };
+        Assert.Null(_host.Capture());
+        _grant = _grant with { SearchProvider = provider };
+        var captured = Assert.IsType<MaterialResearchConfiguration>(_host.Capture());
+        Assert.Equal(provider, captured.SearchRecipient);
+        _search = _search with { Provider = WebSearchSettings.DuckDuckGo };
+        Assert.False(_host.TryCommit(captured, () => throw new InvalidOperationException()));
+    }
+
+    [Theory]
     [InlineData("off")]
     [InlineData("disabled")]
     [InlineData("sources")]
@@ -123,8 +139,13 @@ public sealed class TopicMaterialHostTests : IDisposable
     public async Task Search_source_invokes_only_the_bound_tool_with_one_bounded_query()
     {
         var tool = new SearchTool();
-        var source = new SingleToolMaterialResearchSource(tool);
-        var material = Assert.Single(await source.SearchAsync(_scope!, "agent memory", default));
+        var source = new SingleToolMaterialResearchSource(recipient =>
+        {
+            Assert.Equal(WebSearchSettings.DshCodeBuddy, recipient);
+            return tool;
+        });
+        var material = Assert.Single(await source.SearchAsync(_scope!, "agent memory", default,
+            searchRecipient: WebSearchSettings.DshCodeBuddy));
         Assert.Equal("Synthetic source", material.Title);
         Assert.Equal("https://example.org/memory", material.Url);
         Assert.Equal("Synthetic snippet.", material.Snippet);
@@ -143,7 +164,7 @@ public sealed class TopicMaterialHostTests : IDisposable
     public async Task Search_source_rejects_any_tool_outside_the_readonly_search_capability(string name, ToolEffect effect)
     {
         var tool = new SearchTool(name, effect);
-        var source = new SingleToolMaterialResearchSource(tool);
+        var source = new SingleToolMaterialResearchSource(_ => tool);
         await Assert.ThrowsAsync<InvalidOperationException>(() => source.SearchAsync(_scope!, "agent memory", default));
         Assert.Equal(0, tool.Calls);
     }
@@ -158,7 +179,7 @@ public sealed class TopicMaterialHostTests : IDisposable
     public async Task Search_source_rejects_malformed_payloads(string json)
     {
         var tool = new SearchTool { Result = new(true, JsonSerializer.Deserialize<JsonElement>(json)) };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new SingleToolMaterialResearchSource(tool)
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new SingleToolMaterialResearchSource(_ => tool)
             .SearchAsync(_scope!, "agent memory", default));
         Assert.Equal(1, tool.Calls);
     }
@@ -167,7 +188,7 @@ public sealed class TopicMaterialHostTests : IDisposable
     public async Task Search_failure_or_cancellation_is_not_retried()
     {
         var tool = new SearchTool { Result = new(false, JsonSerializer.SerializeToElement(new { }), "SYNTHETIC_FAILURE") };
-        var source = new SingleToolMaterialResearchSource(tool);
+        var source = new SingleToolMaterialResearchSource(_ => tool);
         await Assert.ThrowsAsync<InvalidOperationException>(() => source.SearchAsync(_scope!, "agent memory", default));
         Assert.Equal(1, tool.Calls);
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();

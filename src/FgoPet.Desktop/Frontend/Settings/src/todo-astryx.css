@@ -1,0 +1,351 @@
+@import "./cute.css";
+
+[data-astryx-theme="fgopet"] {
+  --color-accent: light-dark(#F58FB0, #FF9EC0);
+  --color-accent-muted: light-dark(#FFE3EC, #4A2634);
+  --color-text-accent: light-dark(#C7567E, #FFB3CE);
+  --color-icon-accent: light-dark(#F58FB0, #FF9EC0);
+  --color-on-accent: light-dark(#FFFFFF, #2A1620);
+  --color-background-body: light-dark(#FFF8F3, #1F171A);
+  --color-background-surface: light-dark(#FFFFFF, #2A1F23);
+  --color-background-card: light-dark(#FFF5F8, #2A1F23);
+  --color-border: light-dark(#F7DDE6, #453038);
+  --color-border-emphasized: light-dark(#EFC6D4, #5C404A);
+  --color-text-primary: light-dark(#3F3A36, #FAF5EF);
+  --color-text-secondary: light-dark(#78716C, #D6D0C9);
+  --radius-container: 20px;
+  --radius-element: 14px;
+  --radius-page: 28px;
+  --focus-outline-color: light-dark(#F58FB0, #FF9EC0);
+  --focus-outline-offset: 3px;
+  font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+html:has(> body[data-surface="peek"]),
+body[data-surface="peek"] {
+  margin: 0;
+  height: 100%;
+  background: #FBFAF8;
+  color: #3F3A36;
+  overflow: hidden;
+  font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+body[data-surface="peek"] #peek-root,
+body[data-surface="peek"] #peek-root > * {
+  height: 100%;
+}
+
+body[data-surface="peek"] .peek {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100svh;
+  max-height: 100vh;
+  max-height: 100svh;
+  padding: 12px 14px;
+  gap: 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+body[data-surface="peek"] #tasks.tasks {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+}
+
+body[data-surface="peek"] #tasks.tasks > li,
+body[data-surface="peek"] #tasks.tasks > li > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+body[data-surface="peek"] button.task-title {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  text-align: start;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+body[data-surface="peek"] button.task-title:hover {
+  color: var(--color-text-accent, #C7567E);
+}
+
+body[data-surface="peek"] .confirmation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+body[data-surface="peek"] .quick-add {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border, #F7DDE6);
+}
+
+body[data-surface="peek"] .input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  width: 100%;
+}
+
+body[data-surface="peek"] .input-row #title {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1.5px solid var(--color-border-emphasized, #EFC6D4);
+  border-radius: 14px;
+  background: var(--color-background-surface, #FFFFFF);
+  color: var(--color-text-primary, #3F3A36);
+  font: inherit;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+body[data-surface="peek"] .input-row #title:focus {
+  outline: none;
+  border-color: var(--color-accent, #F58FB0);
+  box-shadow: 0 0 0 3px var(--color-accent-muted, #FFE3EC);
+}
+
+body[data-surface="peek"] .input-row .peek-add-slot {
+  display: inline-flex;
+  margin-bottom: 4px;
+  flex: none;
+}
+
+body[data-surface="peek"] .visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+html:has(> body[data-surface="workspace"]),
+body[data-surface="workspace"] {
+  margin: 0;
+  height: 100%;
+  background: var(--color-background-body, #FFF8F3);
+  color: var(--color-text-primary, #3F3A36);
+  font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+html[data-theme="dark"] body[data-surface="workspace"] {
+  background: #1F171A;
+  color: #FAF5EF;
+}
+
+body[data-surface="workspace"] #workspace-root,
+body[data-surface="workspace"] #workspace-root > * {
+  min-height: 100%;
+}
+
+body[data-surface="workspace"] #workspace-root:has(.workspace.is-wide),
+body[data-surface="workspace"] #workspace-root:has(.workspace.is-wide) > * {
+  height: 100%;
+}
+
+body[data-surface="workspace"] .workspace {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100svh;
+  box-sizing: border-box;
+}
+
+body[data-surface="workspace"] .workspace.is-wide {
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+}
+
+body[data-surface="workspace"] .workspace-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+body[data-surface="workspace"] .workspace-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+body[data-surface="workspace"] .mobile-list-bar,
+body[data-surface="workspace"] .mobile-detail-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+body[data-surface="workspace"] .workspace-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+body[data-surface="workspace"] .workspace-tasks > li {
+  border-bottom: 1px solid var(--color-border, #F7DDE6);
+  padding-bottom: 2px;
+}
+
+body[data-surface="workspace"] .workspace-tasks > li:last-child {
+  border-bottom: 0;
+}
+
+body[data-surface="workspace"] .task-heading {
+  padding: 10px 10px;
+  border-radius: var(--radius-element, 14px);
+}
+
+body[data-surface="workspace"] .workspace.is-wide .task-heading.is-wide-row {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  body[data-surface="workspace"] .workspace.is-wide .task-heading.is-wide-row:hover {
+    background: color-mix(in srgb, var(--color-accent-muted, #FFE3EC) 45%, transparent);
+  }
+}
+
+body[data-surface="workspace"] .workspace.is-wide .workspace-tasks > li.is-expanded > .task-heading {
+  background: var(--color-accent-muted, #FFE3EC);
+}
+
+body[data-surface="workspace"] .workspace-tasks > li.is-highlighted > .task-heading {
+  outline: 2px solid var(--color-accent, #F58FB0);
+  outline-offset: 1px;
+}
+
+body[data-surface="workspace"] .task-row-title {
+  overflow-wrap: anywhere;
+}
+
+body[data-surface="workspace"] .narrow-detail-panel {
+  margin: 4px 0 10px;
+  padding: 16px;
+  border-radius: var(--radius-container, 20px);
+  border: 1px solid var(--color-border, #F7DDE6);
+  background: var(--color-background-surface, #FFFFFF);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-accent, #F58FB0) 10%, transparent);
+}
+
+html[data-theme="dark"] body[data-surface="workspace"] .narrow-detail-panel {
+  background: var(--color-background-surface, #2A1F23);
+  border-color: var(--color-border, #453038);
+}
+
+body[data-surface="workspace"] .detail-pane-shell {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+body[data-surface="workspace"] .detail-empty-shell {
+  padding: 56px 16px;
+}
+
+body[data-surface="workspace"] .task-description {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+body[data-surface="workspace"] .step-list li[data-step-id] {
+  min-height: 40px;
+}
+
+body[data-surface="workspace"] .step-editing-row {
+  list-style: none;
+  padding: 8px 0;
+}
+
+body[data-surface="workspace"] .step-label.is-done {
+  text-decoration: line-through;
+}
+
+body[data-surface="workspace"] .step-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  margin-left: auto;
+}
+
+body[data-surface="workspace"] .step-actions button {
+  min-inline-size: 28px;
+  min-block-size: 28px;
+}
+
+@media (hover: hover) {
+  body[data-surface="workspace"] .step-actions {
+    opacity: 0.62;
+  }
+  body[data-surface="workspace"] .step-list li:hover .step-actions,
+  body[data-surface="workspace"] .step-list li:focus-within .step-actions {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body[data-surface="workspace"] .task-heading,
+  body[data-surface="workspace"] .step-actions {
+    transition: background-color 150ms ease, opacity 150ms ease;
+  }
+}
+
+body[data-surface="workspace"] .step-add-form {
+  padding-top: 4px;
+}
+
+body[data-surface="workspace"] .task-actions,
+body[data-surface="workspace"] .inline-confirmation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  body[data-mobile-stage="navigation"] .workspace-search,
+  body[data-mobile-stage="navigation"] .workspace-new,
+  body[data-mobile-stage="navigation"] .workspace-tasks {
+    display: none !important;
+  }
+  body[data-mobile-stage="list"] .workspace-tabs,
+  body[data-mobile-stage="detail"] .workspace-tabs {
+    display: none !important;
+  }
+  body[data-mobile-stage="list"] .mobile-list-bar,
+  body[data-mobile-stage="detail"] .mobile-detail-bar {
+    display: flex !important;
+  }
+  body[data-mobile-stage="detail"] .workspace-search,
+  body[data-mobile-stage="detail"] .workspace-new,
+  body[data-mobile-stage="detail"] .workspace-tasks > li:not(.is-expanded) {
+    display: none !important;
+  }
+}

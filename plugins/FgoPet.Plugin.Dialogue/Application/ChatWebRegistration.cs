@@ -1,6 +1,7 @@
 using FgoPet.Dialogue.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace FgoPet.App.Dialogue;
 
@@ -32,11 +33,19 @@ public static class ChatWebRegistration
         services.TryAddSingleton<IChatWebSessionFactory, ChatWebSessionFactory>();
         services.TryAddSingleton<IChatWorkspaceSelection, ChatWorkspaceSelection>();
         services.TryAddSingleton<IChatImageSelection, ChatImageSelection>();
+        services.TryAddSingleton<IChatFileSelection>(provider =>
+        {
+            var conversation = provider.GetRequiredService<ConversationViewModel>();
+            var selection = new ChatFileSelection(conversation, provider.GetService<ILogger<ChatFileSelection>>());
+            conversation.BindFileSelection(selection);
+            return selection;
+        });
         services.TryAddSingleton<IChatWindowSelection>(provider =>
         {
             var conversation = provider.GetRequiredService<ConversationViewModel>();
             var selection = new ChatWindowSelection(provider.GetRequiredService<FgoPet.Platform.WindowText.IWindowTextReader>(),
-                conversation.WindowContextScopeKey, () => conversation.CanChooseWindowContext);
+                conversation.WindowContextScopeKey, () => conversation.CanChooseWindowContext,
+                provider.GetRequiredService<IChatImageSelection>());
             conversation.BindWindowSelection(selection);
             return selection;
         });

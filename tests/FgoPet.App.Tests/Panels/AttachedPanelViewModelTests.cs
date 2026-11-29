@@ -352,7 +352,7 @@ public sealed class AttachedPanelViewModelTests
 
         Assert.True(vm.IsEditingCustomPreset);
         Assert.False(vm.CanStartFocus);
-        Assert.Equal("请检查专注时长（5–180 分钟）、休息时长（1–60 分钟）与轮数（1–12 轮）。", vm.StartFocusDisabledReason);
+        Assert.Equal("请检查专注时长（5–99 分钟）、休息时长（1–60 分钟）与轮数（1–12 轮）。", vm.StartFocusDisabledReason);
     }
 
     [Fact]

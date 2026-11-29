@@ -80,6 +80,10 @@ internal sealed class WindowFeedWatcher : IDisposable
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const int VkLButton = 0x01;
     private const int PortraitHitInflationPx = 16;
+    private const int TitleBarBandPx = 48;
+    private const int DwmwaCloaked = 14;
+    private const int GwlExStyle = -20;
+    private const long WsExTransparent = 0x00000020L;
 
     private static readonly HashSet<string> ExcludedProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -102,6 +106,8 @@ internal sealed class WindowFeedWatcher : IDisposable
 
     private IntPtr _hook;
     private IntPtr _activeHandle;
+    private IntPtr _portraitTargetHandle;
+    private bool _portraitDragging;
     private string? _activeAppName;
     private double _lastReportedProgress;
     private bool _disposed;
@@ -142,6 +148,48 @@ internal sealed class WindowFeedWatcher : IDisposable
             WineventOutOfContext | WineventSkipOwnProcess);
     }
 
+    public void BeginPortraitDrag()
+    {
+        if (_disposed) return;
+        _timer.Stop();
+        _activeHandle = IntPtr.Zero;
+        _portraitTargetHandle = IntPtr.Zero;
+        _portraitDragging = true;
+        _activeAppName = null;
+        _stateMachine.OnMoveStart();
+        if (_lastReportedProgress > 0.0)
+        {
+            _lastReportedProgress = 0.0;
+            ProgressChanged?.Invoke(0.0, null);
+        }
+        _timer.Start();
+    }
+
+    public void EndPortraitDrag()
+    {
+        if (_disposed || !_portraitDragging) return;
+        _portraitDragging = false;
+        _portraitTargetHandle = IntPtr.Zero;
+        StopTracking(resetOverlay: true);
+    }
+
+    internal static bool IsCursorInTitleBar(
+        int cursorX,
+        int cursorY,
+        int left,
+        int top,
+        int right,
+        int bottom,
+        int bandHeightPx = TitleBarBandPx)
+    {
+        if (right <= left || bottom <= top) return false;
+        var effectiveBand = Math.Min(bandHeightPx, bottom - top);
+        return cursorX >= left
+            && cursorX <= right
+            && cursorY >= top
+            && cursorY <= top + effectiveBand;
+    }
+
     private void OnWinEvent(
         IntPtr hWinEventHook,
         uint eventType,
@@ -158,7 +206,7 @@ internal sealed class WindowFeedWatcher : IDisposable
 
         if (eventType == EventSystemMoveSizeStart)
         {
-            if (hwnd == IntPtr.Zero || !TryDescribeWindow(hwnd, out var info))
+            if (_portraitDragging || hwnd == IntPtr.Zero || !TryDescribeWindow(hwnd, out var info))
             {
                 return;
             }
@@ -180,7 +228,19 @@ internal sealed class WindowFeedWatcher : IDisposable
 
     private void OnPollTick(object? sender, EventArgs e)
     {
-        if (_disposed || _activeHandle == IntPtr.Zero
+        if (_disposed)
+        {
+            StopTracking(resetOverlay: true);
+            return;
+        }
+
+        if (_portraitDragging)
+        {
+            PollPortraitOverExternalTitleBar();
+            return;
+        }
+
+        if (_activeHandle == IntPtr.Zero
             || !NativeMethods.IsWindow(_activeHandle)
             || (NativeMethods.GetAsyncKeyState(VkLButton) & 0x8000) == 0)
         {
@@ -210,10 +270,155 @@ internal sealed class WindowFeedWatcher : IDisposable
         }
     }
 
+    public static bool IsFullScreenRect(
+        int winLeft,
+        int winTop,
+        int winRight,
+        int winBottom,
+        int monLeft,
+        int monTop,
+        int monRight,
+        int monBottom)
+    {
+        var monW = monRight - monLeft;
+        var monH = monBottom - monTop;
+        if (monW <= 0 || monH <= 0) return false;
+        return winLeft <= monLeft
+            && winTop <= monTop
+            && winRight >= monRight
+            && winBottom >= monBottom;
+    }
+
+    public static bool IsExternalFullScreenAppActive()
+    {
+        var fg = NativeMethods.GetForegroundWindow();
+        if (fg == IntPtr.Zero || fg == NativeMethods.GetShellWindow()) return false;
+        if (!NativeMethods.IsWindowVisible(fg) || NativeMethods.IsIconic(fg)) return false;
+
+        NativeMethods.GetWindowThreadProcessId(fg, out var pid);
+        if (pid == 0 || pid == Environment.ProcessId) return false;
+        if (IsWindowCloaked(fg) || IsClickThroughOverlay(fg)) return false;
+
+        var classBuf = new StringBuilder(64);
+        if (NativeMethods.GetClassName(fg, classBuf, classBuf.Capacity) > 0)
+        {
+            var cls = classBuf.ToString();
+            if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            {
+                return false;
+            }
+        }
+
+        if (!NativeMethods.GetWindowRect(fg, out var winRect)) return false;
+        var hMon = NativeMethods.MonitorFromWindow(fg, 2);
+        if (hMon == IntPtr.Zero) return false;
+
+        var monInfo = new NativeMethods.MonitorInfoStruct
+        {
+            cbSize = Marshal.SizeOf<NativeMethods.MonitorInfoStruct>(),
+        };
+        if (!NativeMethods.GetMonitorInfo(hMon, ref monInfo)) return false;
+
+        return IsFullScreenRect(
+            winRect.Left,
+            winRect.Top,
+            winRect.Right,
+            winRect.Bottom,
+            monInfo.rcMonitor.Left,
+            monInfo.rcMonitor.Top,
+            monInfo.rcMonitor.Right,
+            monInfo.rcMonitor.Bottom);
+    }
+
+    private void PollPortraitOverExternalTitleBar()
+    {
+        if ((NativeMethods.GetAsyncKeyState(VkLButton) & 0x8000) == 0)
+        {
+            EndPortraitDrag();
+            return;
+        }
+
+        CaughtWindowInfo targetInfo = default;
+        var hasTarget = NativeMethods.GetCursorPos(out var cursor)
+            && TryFindTitleBarTargetAtCursor(cursor, out targetInfo);
+
+        if (!hasTarget)
+        {
+            _portraitTargetHandle = IntPtr.Zero;
+            _activeAppName = null;
+        }
+        else if (targetInfo.Handle != _portraitTargetHandle)
+        {
+            _portraitTargetHandle = targetInfo.Handle;
+            _activeAppName = targetInfo.ApplicationName;
+            _stateMachine.OnMoveStart();
+            if (_lastReportedProgress > 0.0)
+            {
+                _lastReportedProgress = 0.0;
+                ProgressChanged?.Invoke(0.0, null);
+            }
+        }
+
+        var tick = _stateMachine.OnTick(hasTarget, _time.GetUtcNow());
+        if (Math.Abs(tick.Progress - _lastReportedProgress) > 0.01)
+        {
+            _lastReportedProgress = tick.Progress;
+            ProgressChanged?.Invoke(tick.Progress, tick.Progress > 0 ? _activeAppName : null);
+        }
+
+        if (tick.JustLocked && hasTarget)
+        {
+            WindowCaught?.Invoke(targetInfo);
+        }
+    }
+
+    private static bool TryFindTitleBarTargetAtCursor(NativeMethods.PointStruct cursor, out CaughtWindowInfo info)
+    {
+        info = default;
+        CaughtWindowInfo found = default;
+        var matched = false;
+        var inspected = 0;
+
+        NativeMethods.EnumWindows((hwnd, _lParam) =>
+        {
+            if (++inspected > 256) return false;
+            if (!NativeMethods.IsWindowVisible(hwnd) || NativeMethods.IsIconic(hwnd)) return true;
+            NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == 0 || pid == Environment.ProcessId) return true;
+            if (IsWindowCloaked(hwnd) || IsClickThroughOverlay(hwnd)) return true;
+            if (!NativeMethods.GetWindowRect(hwnd, out var rect)) return true;
+            if (cursor.X < rect.Left || cursor.X > rect.Right || cursor.Y < rect.Top || cursor.Y > rect.Bottom)
+                return true;
+
+            if (IsCursorInTitleBar(cursor.X, cursor.Y, rect.Left, rect.Top, rect.Right, rect.Bottom)
+                && TryDescribeWindow(hwnd, out found))
+            {
+                matched = true;
+            }
+            return false;
+        }, IntPtr.Zero);
+
+        info = found;
+        return matched;
+    }
+
+    private static bool IsWindowCloaked(IntPtr hwnd) =>
+        NativeMethods.DwmGetWindowAttribute(hwnd, DwmwaCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    private static bool IsClickThroughOverlay(IntPtr hwnd)
+    {
+        var exStyle = IntPtr.Size == 8
+            ? NativeMethods.GetWindowLongPtr64(hwnd, GwlExStyle).ToInt64()
+            : NativeMethods.GetWindowLong32(hwnd, GwlExStyle);
+        return (exStyle & WsExTransparent) != 0;
+    }
+
     private void StopTracking(bool resetOverlay)
     {
         _timer.Stop();
         _activeHandle = IntPtr.Zero;
+        _portraitTargetHandle = IntPtr.Zero;
+        _portraitDragging = false;
         _activeAppName = null;
         _stateMachine.OnMoveEnd();
         if (resetOverlay && _lastReportedProgress > 0.0)
@@ -315,12 +520,44 @@ internal sealed class WindowFeedWatcher : IDisposable
             uint dwEventThread,
             uint dwmsEventTime);
 
+        internal delegate bool EnumWindowsProc(IntPtr handle, IntPtr parameter);
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct PointStruct
         {
             public int X;
             public int Y;
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct RectStruct
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetWindowRect(IntPtr hWnd, out RectStruct lpRect);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("dwmapi.dll")]
+        internal static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        internal static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+        internal static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
 
         [DllImport("user32.dll")]
         internal static extern IntPtr SetWinEventHook(
@@ -362,6 +599,28 @@ internal sealed class WindowFeedWatcher : IDisposable
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern int GetWindowText(IntPtr handle, StringBuilder text, int maximum);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfoStruct lpmi);
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct MonitorInfoStruct
+        {
+            public int cbSize;
+            public RectStruct rcMonitor;
+            public RectStruct rcWork;
+            public uint dwFlags;
+        }
 
         [DllImport("kernel32.dll", SetLastError = true)]
         internal static extern IntPtr OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);

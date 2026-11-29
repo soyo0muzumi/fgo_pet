@@ -5,7 +5,8 @@ using FgoPet.Platform.WindowText;
 namespace FgoPet.App.Dialogue;
 
 /// <summary>UI-thread owner. Parent clears on session, role, route, cancellation, and admitted send.</summary>
-public sealed class ChatWindowSelection(IWindowTextReader reader, Func<string> scopeKey, Func<bool>? canChoose = null)
+public sealed class ChatWindowSelection(IWindowTextReader reader, Func<string> scopeKey, Func<bool>? canChoose = null,
+    IChatImageSelection? images = null)
     : IChatWindowSelection, IDisposable
 {
     private WindowTextSnapshot? current, preview;
@@ -17,13 +18,24 @@ public sealed class ChatWindowSelection(IWindowTextReader reader, Func<string> s
     public bool CanChoose => !disposed && !IsReading && (canChoose?.Invoke() ?? true);
     public WindowTextSnapshot? Current { get { EnsureScope(); return current; } }
     public WindowTextSnapshot? Preview { get { EnsureScope(); return preview; } }
-    public SelectedWindowContent? CurrentContent => Current is { CanAttach: true } value
+    public SelectedWindowContent? CurrentContent => Current is { CanAttach: true, Status: not WindowTextReadStatus.Visual } value
         ? new(value.SourceTitle, value.Application, value.Text, value.ReadAtUtc, value.Status == WindowTextReadStatus.Partial) : null;
     public event EventHandler? Changed;
 
     public IReadOnlyList<WindowTextCandidate> ListCandidates() => CanChoose ? reader.ListCandidates() : [];
+    public WindowTextCandidate? IdentifyWindow(nint trustedHandle) => disposed ? null : reader.IdentifyWindow(trustedHandle);
+    public WindowTextCandidate? FindUniqueWindow(string title, string application) =>
+        disposed ? null : reader.FindUniqueWindow(title, application);
 
-    public async Task<WindowTextSnapshot?> PreviewAsync(string candidateToken, CancellationToken cancellationToken)
+    public Task<WindowTextSnapshot?> PreviewAsync(string candidateToken, CancellationToken cancellationToken) =>
+        PreviewCoreAsync(candidateToken, null, cancellationToken);
+
+    public Task<WindowTextSnapshot?> PreviewWithVisualFallbackAsync(string candidateToken,
+        Func<WindowTextSnapshot, string, bool> confirmCapture, CancellationToken cancellationToken) =>
+        PreviewCoreAsync(candidateToken, confirmCapture, cancellationToken);
+
+    private async Task<WindowTextSnapshot?> PreviewCoreAsync(string candidateToken,
+        Func<WindowTextSnapshot, string, bool>? confirmCapture, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!CanChoose) return null;
@@ -39,8 +51,21 @@ public sealed class ChatWindowSelection(IWindowTextReader reader, Func<string> s
         try
         {
             var result = await reader.ReadAsync(candidateToken, operation.Token);
-            if (disposed || operation.IsCancellationRequested || capturedEpoch != epoch || capturedScope != scopeKey()
-                || !(canChoose?.Invoke() ?? true)) return null;
+            if (!StillCurrent()) return null;
+            if (result.Status == WindowTextReadStatus.NoReadableText && confirmCapture is not null)
+            {
+                if (images is not { CanChoose: true })
+                    result = result with { Status = WindowTextReadStatus.VisualUnavailable };
+                else
+                {
+                    var approved = confirmCapture(result, images.Disclosure);
+                    if (!StillCurrent()) return null;
+                    result = approved && images.CanChoose
+                        ? await reader.CaptureAsync(candidateToken, operation.Token)
+                        : result with { Status = WindowTextReadStatus.PermissionDenied };
+                    if (!StillCurrent()) return null;
+                }
+            }
             preview = result;
             previewToken = candidateToken;
             return result;
@@ -55,6 +80,9 @@ public sealed class ChatWindowSelection(IWindowTextReader reader, Func<string> s
                 Changed?.Invoke(this, EventArgs.Empty);
             }
         }
+
+        bool StillCurrent() => !disposed && !operation.IsCancellationRequested && capturedEpoch == epoch
+            && capturedScope == scopeKey() && (canChoose?.Invoke() ?? true);
     }
 
     public Task<WindowTextSnapshot?> RereadAsync(CancellationToken cancellationToken)
@@ -69,13 +97,27 @@ public sealed class ChatWindowSelection(IWindowTextReader reader, Func<string> s
     public bool AttachPreview()
     {
         EnsureScope();
-        if (!CanChoose || preview?.CanAttach != true) return false;
+        if (!CanChoose || preview?.CanAttach != true || preview.Status == WindowTextReadStatus.Visual) return false;
         current = preview;
         currentToken = previewToken;
         preview = null;
         previewToken = null;
         Changed?.Invoke(this, EventArgs.Empty);
         return true;
+    }
+
+    public async Task<bool> AttachPreviewAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureScope();
+        if (preview is not { Status: WindowTextReadStatus.Visual, VisualPng: { Length: > 0 } png })
+            return AttachPreview();
+        if (!CanChoose || images is not { CanChoose: true }) return false;
+        var scope = scopeKey();
+        var previousEpoch = epoch;
+        Clear();
+        if (!CanChoose || epoch != previousEpoch + 1 || scope != scopeKey()) return false;
+        return await images.ImportAsync(png, "image/png", cancellationToken);
     }
 
     public void CancelPreview()

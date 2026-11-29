@@ -130,6 +130,7 @@
     <Compile Include="Desktop\CardDeckWindow.xaml.cs" />
     <Compile Include="Desktop\CardDeckWebSurfaceFactory.cs" />
     <Compile Include="Desktop\CardDeckCoordinator.cs" />
+    <Compile Include="Desktop\CardDeckScreenCaptureOverlay.cs" />
     <Compile Include="Desktop\CardDeckIconStore.cs" />
     <Compile Include="Desktop\WindowsShellIconExtractor.cs" />
     <Compile Include="Desktop\WindowFeedWatcher.cs" />

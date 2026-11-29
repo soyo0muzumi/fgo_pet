@@ -125,12 +125,16 @@ public partial class PortraitWindow : Window
 
     public event Action? ChatRequested;
     public event Action<IReadOnlyList<string>>? FilesDropped;
+    public event Action<string>? TextDropped;
+    public event Action<bool>? FileDragHoverChanged;
     internal Func<Point, bool>? ManagementHitTest { get; set; }
 
     internal void SetFileDropHighlight(bool active)
     {
+        var changed = _fileDropActive != active;
         _fileDropActive = active;
         UpdateDropChargeOverlay();
+        if (changed) FileDragHoverChanged?.Invoke(active);
     }
 
     internal void SetWindowCatchProgress(double progress, string? appName)
@@ -380,7 +384,7 @@ public partial class PortraitWindow : Window
 
     private void OnWindowPreviewDragOver(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (!WindowsShellIconExtractor.HasDroppablePayload(e.Data)) return;
         e.Effects = DragDropEffects.Copy;
         e.Handled = true;
         SetFileDropHighlight(true);
@@ -388,19 +392,25 @@ public partial class PortraitWindow : Window
 
     private void OnWindowPreviewDragLeave(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (!WindowsShellIconExtractor.HasDroppablePayload(e.Data)) return;
         SetFileDropHighlight(false);
     }
 
     private void OnWindowPreviewDrop(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (!WindowsShellIconExtractor.HasDroppablePayload(e.Data)) return;
         e.Handled = true;
         SetFileDropHighlight(false);
         var paths = WindowsShellIconExtractor.TryExtractDroppedLocalPaths(e.Data);
         if (paths.Count > 0)
         {
             FilesDropped?.Invoke(paths);
+            return;
+        }
+        var text = WindowsShellIconExtractor.TryExtractDroppedText(e.Data);
+        if (text is not null)
+        {
+            TextDropped?.Invoke(text);
         }
     }
 

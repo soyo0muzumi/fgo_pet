@@ -1,8 +1,10 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using FgoPet.App.Bootstrap;
 using FgoPet.App.CardDeck;
 using FgoPet.App.Main;
 using FgoPet.App.Panels;
@@ -19,6 +21,217 @@ namespace FgoPet.Windows.Tests.Shell;
 [Trait("Category", "WindowsIntegration")]
 public sealed class CardDeckWindowTests
 {
+    [Fact]
+    public async Task Focus_v_draws_and_moves_its_packaged_art_in_the_transparent_webview()
+    {
+        await StaRunner.RunAsync(async () =>
+        {
+            using var session = new CardDeckSession();
+            session.SetMode(CardDeckMode.Stack, "focus");
+            var factory = new CardDeckWebSurfaceFactory(session,
+                Path.Combine(Path.GetTempPath(), "focus-v-webview-" + Guid.NewGuid().ToString("N")));
+            using var surface = factory.CreateView();
+            var window = new CardDeckWindow
+            {
+                Left = -10000, Top = -10000, ShowInTaskbar = false,
+                Height = CardDeckWindow.ExpandedPropHeightDip,
+            };
+            window.AttachSurface(surface);
+            IReadOnlyList<CardDeckHitRect> hitRegions = [];
+            session.HitRegionsChanged += regions => Volatile.Write(ref hitRegions, regions);
+            try
+            {
+                window.Show();
+                var web = Assert.Single(surface.Children.OfType<WebView2CompositionControl>());
+
+                async Task WaitFor(string condition, Func<bool>? hostCondition = null)
+                {
+                    var deadline = DateTime.UtcNow.AddSeconds(15);
+                    while (DateTime.UtcNow < deadline)
+                    {
+                        if ((hostCondition?.Invoke() ?? true) && surface.State == WebSurfaceState.Ready &&
+                            await web.CoreWebView2.ExecuteScriptAsync(condition) == "true") return;
+                        await Task.Delay(30);
+                    }
+                    var geometry = await web.CoreWebView2.ExecuteScriptAsync("""
+                        JSON.stringify({
+                            viewport: [innerWidth, innerHeight],
+                            frame: document.querySelector('.focus-iv-frame')?.getBoundingClientRect(),
+                            shutterY: document.querySelector('[data-focus-v-part=shutter]')?.getBoundingClientRect().top,
+                            rubyY: document.querySelector('.focus-iv-ruby')?.getBoundingClientRect().top,
+                            closedShutterY: window.closedFocusY,
+                            closedRubyY: window.rubyY
+                        })
+                        """);
+                    Assert.Fail($"Focus-V WebView condition timed out ({surface.State}, {geometry}): {condition}");
+                }
+
+                const string renderCheck = """
+                    (() => {
+                        const images = [...document.querySelectorAll('[data-focus-v-part]')];
+                        return images.length === 30 && images.every(image =>
+                            image.complete && image.naturalWidth > 0 && image.src.includes('/focus-v/') &&
+                            !/(guide.pin|follower|drive|clevis)/.test(image.dataset.focusVPart)) &&
+                            !!document.querySelector('canvas.focus-v-drums');
+                    })()
+                    """;
+                await WaitFor(renderCheck);
+                await WaitFor("document.querySelector('[role=timer]')?.getAttribute('aria-label').endsWith('25:00')");
+                await WaitFor("Math.abs(document.querySelector('.focus-iv-frame').getBoundingClientRect().top - 30) < 0.1");
+                await WaitFor("""
+                    (() => {
+                        const stack = document.querySelector('.deck-stack-base').getBoundingClientRect();
+                        return Math.abs(stack.width / stack.height - 1.47) < .02;
+                    })()
+                    """);
+                var latchCenter = await Center(".focus-iv-latch");
+                await Pointer("mousePressed", latchCenter.X, latchCenter.Y, 1);
+                await Pointer("mouseMoved", latchCenter.X, latchCenter.Y + 7, 1);
+                await WaitFor("""
+                    (() => {
+                        const frame = document.querySelector('.focus-iv-frame').getBoundingClientRect();
+                        const shutter = document.querySelector('[data-focus-v-part=shutter]').getBoundingClientRect();
+                        return Math.abs(frame.width - 218) < 1
+                            && Math.abs(shutter.top - frame.top - frame.width * 233.5 / 825 - 42) < 1;
+                    })()
+                    """);
+                Assert.Equal(CardDeckMode.Stack, session.ReadSnapshot().Mode);
+                await Pointer("mouseReleased", latchCenter.X, latchCenter.Y + 7, 0);
+                const string fullyOpen = """
+                    (() => {
+                        const frame = document.querySelector('.deck-expanded-prop .focus-iv-frame')?.getBoundingClientRect();
+                        if (!frame) return false;
+                        const shutter = document.querySelector('[data-focus-v-part=shutter]').getBoundingClientRect();
+                        const ruby = document.querySelector('.focus-iv-ruby').getBoundingClientRect();
+                        return Math.abs(frame.width - 288) < 1
+                            && Math.abs((shutter.top - frame.top) * 825 / frame.width - 473.5) < 1
+                            && Math.abs((ruby.top - frame.top) * 825 / frame.width - 98) < 1
+                            && frame.bottom <= innerHeight;
+                    })()
+                    """;
+                await WaitFor(fullyOpen, () => Volatile.Read(ref hitRegions).Any(rect => rect.Height >= 270));
+                await WaitFor(renderCheck);
+                Assert.Equal(CardDeckMode.Expanded, session.ReadSnapshot().Mode);
+                var expandedRegions = Volatile.Read(ref hitRegions);
+                Assert.False(CardDeckWindow.IsPointInHitRegion(new Point(10, 10), expandedRegions,
+                    CardDeckMode.Expanded, "center", window.Width, window.Height));
+                Assert.Equal("true", await web.CoreWebView2.ExecuteScriptAsync(
+                    "document.querySelectorAll('.focus-iv button').length === 7 && !document.querySelector('.focus-iv-controls')"));
+                foreach (var (key, minutes) in new[] { ("Home", 10), ("End", 50), ("ArrowLeft", 25) })
+                {
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        $$"""
+                        document.querySelector('[role=slider]').dispatchEvent(
+                            new KeyboardEvent('keydown', { key: '{{key}}', bubbles: true, cancelable: true }));
+                        """);
+                    await WaitFor($"document.querySelector('[role=slider]').getAttribute('aria-valuetext') === '{minutes} 分钟'",
+                        () => Remaining() == minutes * 60);
+                }
+                await web.CoreWebView2.ExecuteScriptAsync("""
+                    document.querySelector('.focus-iv-set-wheel').dispatchEvent(
+                        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+                    """);
+                await WaitFor("document.querySelector('[role=timer]')?.getAttribute('aria-label').endsWith('15:00')");
+                async Task<(double X, double Y, double Height)> Center(string selector)
+                {
+                    using var bounds = JsonDocument.Parse(await web.CoreWebView2.ExecuteScriptAsync(
+                        $$"""
+                        (() => {
+                            const rect = document.querySelector({{JsonSerializer.Serialize(selector)}}).getBoundingClientRect();
+                            return [rect.x + rect.width / 2, rect.y + rect.height / 2, rect.height];
+                        })()
+                        """));
+                    return (bounds.RootElement[0].GetDouble(), bounds.RootElement[1].GetDouble(),
+                        bounds.RootElement[2].GetDouble());
+                }
+
+                async Task Pointer(string type, double x, double y, int buttons)
+                {
+                    await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                        JsonSerializer.Serialize(new { type, x, y, button = "left", buttons, clickCount = 1 }));
+                }
+
+                int Remaining() => session.ReadSnapshot().Cards.Single(card => card.Kind == CardKind.Focus).FocusDetail!.RemainingSeconds;
+
+                var wheel = await Center(".focus-iv-set-wheel:last-child");
+                var movedY = wheel.Y - wheel.Height * 0.95;
+                await Pointer("mousePressed", wheel.X, wheel.Y, 1);
+                await Pointer("mouseMoved", wheel.X, movedY, 1);
+                await WaitFor("document.querySelector('[role=timer]')?.getAttribute('aria-label').endsWith('17:00')");
+                Assert.Equal(900, Remaining());
+                await Pointer("mouseReleased", wheel.X, movedY, 0);
+                await WaitFor("document.querySelector('[role=timer]')?.getAttribute('aria-label').endsWith('17:00')",
+                    () => Remaining() == 1_020);
+
+                await web.CoreWebView2.ExecuteScriptAsync("""
+                    const wheel = document.querySelector('.focus-iv-set-wheel:last-child');
+                    for (let notch = 0; notch < 4; notch++) {
+                        wheel.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+                    }
+                    """);
+                await WaitFor("document.querySelector('[role=timer]')?.getAttribute('aria-label').endsWith('21:00')");
+                Assert.Equal(1_020, Remaining());
+                await WaitFor("document.querySelector('[role=timer]')?.getAttribute('aria-label').endsWith('21:00')",
+                    () => Remaining() == 1_260);
+
+                var lowerHalf = wheel.Y + wheel.Height / 4;
+                await Pointer("mousePressed", wheel.X, lowerHalf, 1);
+                await Pointer("mouseReleased", wheel.X, lowerHalf, 0);
+                await WaitFor("document.querySelector('[role=timer]')?.getAttribute('aria-label').endsWith('20:00')",
+                    () => Remaining() == 1_200);
+
+                var ready = session.ReadSnapshot();
+                var focusCard = ready.Cards.Single(card => card.Kind == CardKind.Focus);
+                var running = focusCard.FocusDetail! with { Status = "专注中", IsRunning = true, CanStop = true };
+                void PaintFocus(CardFocusDetail detail) => surface.PostEvent(new
+                {
+                    type = "deck.snapshot",
+                    payload = ready with { Cards = [focusCard with { FocusDetail = detail }] },
+                });
+                PaintFocus(running);
+                await WaitFor("document.querySelector('[role=slider]').getAttribute('aria-disabled') === 'true'");
+                await web.CoreWebView2.ExecuteScriptAsync("""
+                    window.focusDrumFrames = new Set();
+                    let n = 0;
+                    function sampleFocusDrum() {
+                        focusDrumFrames.add(document.querySelector('.focus-v-drums').toDataURL());
+                        if (++n < 31) requestAnimationFrame(sampleFocusDrum);
+                    }
+                    requestAnimationFrame(sampleFocusDrum);
+                    """);
+                PaintFocus(running with { RemainingSeconds = 1_199 });
+                await WaitFor("document.querySelector('[role=timer]').ariaLabel.endsWith('19:59') && focusDrumFrames.size > 6");
+                PaintFocus(running with { Status = "刚完成", RemainingSeconds = 0, IsRunning = false, CanStop = false });
+                await WaitFor("""
+                    document.querySelector('.focus-iv-cue')?.textContent === '刚完成' &&
+                        document.querySelector('[role=timer]').ariaLabel.endsWith('00:00') &&
+                        document.querySelector('button[aria-label="结束并复位"]').disabled === false
+                    """);
+                await WaitFor("""
+                    !document.querySelector('.focus-iv-cue') &&
+                        document.querySelector('button[aria-label="结束并复位"]').disabled === false
+                    """);
+                PaintFocus(focusCard.FocusDetail!);
+                await WaitFor("document.querySelector('[role=timer]').ariaLabel.endsWith('20:00')");
+
+                Assert.True(window.TryRequestCollapse());
+                await WaitFor("""
+                    (() => {
+                        const frame = document.querySelector('.deck-expanded-prop .focus-iv-frame')?.getBoundingClientRect();
+                        return frame && frame.height > 160 && frame.height < 260;
+                    })()
+                    """, () => session.ReadSnapshot().Mode == CardDeckMode.Expanded);
+                await WaitFor("document.querySelector('.deck-expanded-prop') === null && document.querySelector('.focus-iv-frame') !== null");
+                Assert.Equal(CardDeckMode.Stack, session.ReadSnapshot().Mode);
+                Assert.Equal(1_200, Remaining());
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public void WebView2SurfaceHost_uses_transparent_composition_only_when_requested()
     {
@@ -103,6 +316,16 @@ public sealed class CardDeckWindowTests
         Assert.Equal("center", clampedSide);
         Assert.True(clampedOffsetX < -50.0);
         AssertFullyInside(clampedBounds, workArea);
+
+        var nearBottom = new DeviceRect(leftEdgePortrait.Left, workArea.Bottom - leftEdgePortrait.Height,
+            leftEdgePortrait.Width, leftEdgePortrait.Height);
+        var expandedHeight = CardDeckWindow.ExpandedPropHeightDip;
+        var closed = CardDeckCoordinator.ComputePlacement(nearBottom, workArea, dpi, anchorHeightDip: expandedHeight);
+        var opened = CardDeckCoordinator.ComputePlacement(nearBottom, workArea, dpi,
+            heightDip: expandedHeight, anchorHeightDip: expandedHeight);
+        Assert.Equal(closed.WindowBounds.Top, opened.WindowBounds.Top);
+        Assert.True(opened.WindowBounds.Height > closed.WindowBounds.Height);
+        AssertFullyInside(opened.WindowBounds, workArea);
     }
 
     [Fact]
@@ -185,6 +408,15 @@ public sealed class CardDeckWindowTests
             var txtPath = Path.Combine(root, "notes.txt");
             File.WriteAllText(txtPath, "   第一行摘要内容\n第二行正文");
 
+            var rsPath = Path.Combine(root, "main.rs");
+            File.WriteAllText(rsPath, "fn main() {}\n");
+
+            var ps1Path = Path.Combine(root, "deploy.ps1");
+            File.WriteAllText(ps1Path, "Write-Host 'ok'\n");
+
+            var tsvPath = Path.Combine(root, "data.tsv");
+            File.WriteAllText(tsvPath, "col1\tcol2\n");
+
             var pngPath = Path.Combine(root, "preview.png");
             StaRunner.Run(() =>
             {
@@ -206,6 +438,24 @@ public sealed class CardDeckWindowTests
                 Assert.Equal("cobalt", txtReq.AccentToken);
                 Assert.Equal("第一行摘要内容", txtReq.PreviewNote);
                 Assert.NotNull(txtReq.IconAssetId);
+
+                var rsReq = WindowsShellIconExtractor.TryInspectDroppedPath(rsPath, store);
+                Assert.NotNull(rsReq);
+                Assert.Equal("RS", rsReq!.ExtensionBadge);
+                Assert.Equal("cobalt", rsReq.AccentToken);
+                Assert.Equal("fn main() {}", rsReq.PreviewNote);
+
+                var ps1Req = WindowsShellIconExtractor.TryInspectDroppedPath(ps1Path, store);
+                Assert.NotNull(ps1Req);
+                Assert.Equal("PS1", ps1Req!.ExtensionBadge);
+                Assert.Equal("cobalt", ps1Req.AccentToken);
+                Assert.Equal("Write-Host 'ok'", ps1Req.PreviewNote);
+
+                var tsvReq = WindowsShellIconExtractor.TryInspectDroppedPath(tsvPath, store);
+                Assert.NotNull(tsvReq);
+                Assert.Equal("TSV", tsvReq!.ExtensionBadge);
+                Assert.Equal("emerald", tsvReq.AccentToken);
+                Assert.Equal("col1 col2", tsvReq.PreviewNote);
 
                 var imgReq = WindowsShellIconExtractor.TryInspectDroppedPath(pngPath, store);
                 Assert.NotNull(imgReq);
@@ -267,6 +517,89 @@ public sealed class CardDeckWindowTests
 
         sm.OnMoveEnd();
         Assert.False(sm.IsLockedForCurrentDrag);
+    }
+
+    [Fact]
+    public void WindowFeedWatcher_title_bar_band_and_text_drop_extractor_enforce_boundaries()
+    {
+        Assert.True(WindowFeedWatcher.IsCursorInTitleBar(200, 120, left: 100, top: 100, right: 600, bottom: 500));
+        Assert.False(WindowFeedWatcher.IsCursorInTitleBar(200, 220, left: 100, top: 100, right: 600, bottom: 500));
+        Assert.False(WindowFeedWatcher.IsCursorInTitleBar(90, 120, left: 100, top: 100, right: 600, bottom: 500));
+
+        StaRunner.Run(() =>
+        {
+            var textObj = new DataObject(DataFormats.UnicodeText, "  https://example.com/guide  ");
+            Assert.True(WindowsShellIconExtractor.HasDroppablePayload(textObj));
+            Assert.Equal("https://example.com/guide", WindowsShellIconExtractor.TryExtractDroppedText(textObj));
+            Assert.Empty(WindowsShellIconExtractor.TryExtractDroppedLocalPaths(textObj));
+
+            var longText = new DataObject(DataFormats.UnicodeText, new string('x', 4200));
+            Assert.Equal(4000, WindowsShellIconExtractor.TryExtractDroppedText(longText)!.Length);
+        });
+    }
+
+    [Fact]
+    public void ScreenCaptureOverlayStateMachine_and_fullscreen_and_png_helpers_enforce_contracts()
+    {
+        Assert.True(WindowFeedWatcher.IsFullScreenRect(0, 0, 1920, 1080, 0, 0, 1920, 1080));
+        Assert.False(WindowFeedWatcher.IsFullScreenRect(100, 100, 1600, 900, 0, 0, 1920, 1080));
+
+        var sm = new ScreenCaptureOverlayStateMachine(1920, 1080);
+        Assert.Equal(ScreenCapturePhase.Idle, sm.Phase);
+        Assert.True(sm.IsMaskVisible);
+
+        // 1. Rubber-band selection -> releases into AdjustableBox (does not immediately send)
+        sm.OnPointerDown(new Point(100, 100));
+        sm.OnPointerMove(new Point(300, 250));
+        sm.OnPointerUp(new Point(300, 250));
+        Assert.Equal(ScreenCapturePhase.AdjustableBox, sm.Phase);
+        Assert.Equal(new Rect(100, 100, 200, 150), sm.SelectionRect);
+        Assert.True(sm.IsMaskVisible);
+
+        // 2. Resize East edge handle -> adjusts width while staying in AdjustableBox
+        Assert.Equal(ScreenCaptureHandle.East, sm.HitTestHandle(new Point(300, 175)));
+        sm.OnPointerDown(new Point(300, 175));
+        Assert.Equal(ScreenCapturePhase.Resizing, sm.Phase);
+        sm.OnPointerMove(new Point(360, 175));
+        sm.OnPointerUp(new Point(360, 175));
+        Assert.Equal(ScreenCapturePhase.AdjustableBox, sm.Phase);
+        Assert.Equal(new Rect(100, 100, 260, 150), sm.SelectionRect);
+
+        // 3. Drag center -> hides full-screen mask and morphs into DraggingPhotoCard;
+        //    releasing outside portrait reverts to AdjustableBox to prevent accidental send
+        Assert.Equal(ScreenCaptureHandle.Interior, sm.HitTestHandle(new Point(200, 175)));
+        sm.OnPointerDown(new Point(200, 175));
+        sm.OnPointerMove(new Point(240, 200), isOverPortrait: false);
+        Assert.Equal(ScreenCapturePhase.DraggingPhotoCard, sm.Phase);
+        Assert.False(sm.IsMaskVisible);
+        sm.OnPointerUp(new Point(240, 200), isOverPortrait: false);
+        Assert.Equal(ScreenCapturePhase.AdjustableBox, sm.Phase);
+        Assert.True(sm.IsMaskVisible);
+        Assert.Equal(new Rect(100, 100, 260, 150), sm.SelectionRect);
+
+        // 4. Drag center onto portrait -> completes immediately on release without 0.5s wait
+        sm.OnPointerDown(new Point(200, 175));
+        sm.OnPointerMove(new Point(500, 500), isOverPortrait: true);
+        Assert.Equal(ScreenCapturePhase.DraggingPhotoCard, sm.Phase);
+        Assert.True(sm.IsOverPortraitTarget);
+        sm.OnPointerUp(new Point(500, 500), isOverPortrait: true);
+        Assert.Equal(ScreenCapturePhase.Completed, sm.Phase);
+
+        StaRunner.Run(() =>
+        {
+            var wb = new WriteableBitmap(64, 48, 96, 96, PixelFormats.Bgra32, null);
+            var ok = WindowsShellIconExtractor.TryEncodeBitmapSourcePngAndThumbnail(
+                wb,
+                out var fullPng,
+                out var thumbDataUrl,
+                out var w,
+                out var h);
+            Assert.True(ok);
+            Assert.Equal(64, w);
+            Assert.Equal(48, h);
+            Assert.NotEmpty(fullPng);
+            Assert.StartsWith("data:image/png;base64,", thumbDataUrl);
+        });
     }
 
     private static void AssertFullyInside(DeviceRect bounds, DeviceRect workArea)

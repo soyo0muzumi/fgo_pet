@@ -72,13 +72,16 @@ export function ReplyImage({ src, alt, streaming, assetId }: { src?: string; alt
     {!canPreview && <span className="reply-image-note">此图片暂不支持预览。</span>}
     {source && <a className="reply-image-source" href={source} target="_blank" rel="noopener noreferrer">打开原图 · {url?.hostname}</a>}
     {expanded && data && createPortal(<dialog ref={dialog} className="reply-image-dialog" aria-label={label}
+      {...({ closedby: "any" } as React.DialogHTMLAttributes<HTMLDialogElement>)}
       onClose={() => setExpanded(false)}
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setExpanded(false); } }}
       onClick={event => { if (event.target === event.currentTarget) setExpanded(false); }}>
-      <button type="button" className="reply-image-close" autoFocus onClick={() => setExpanded(false)}>关闭大图</button>
-      <img src={data} alt={label} />
-      <span>{label}</span>
-      {source && <a href={source} target="_blank" rel="noopener noreferrer">打开原图出处</a>}
+      <div className="reply-image-surface">
+        <button type="button" className="reply-image-close" autoFocus onClick={() => setExpanded(false)}>关闭大图</button>
+        <img src={data} alt={label} />
+        <span>{label}</span>
+        {source && <a href={source} target="_blank" rel="noopener noreferrer">打开原图出处</a>}
+      </div>
     </dialog>, document.body)}
   </span>;
 }

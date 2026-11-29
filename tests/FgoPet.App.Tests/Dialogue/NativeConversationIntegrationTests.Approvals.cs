@@ -1,8 +1,13 @@
 using System.Text.Json;
+using FgoPet.App.Bootstrap;
+using FgoPet.App.CardDeck;
 using FgoPet.App.Dialogue;
+using FgoPet.App.Services;
 using FgoPet.Dialogue.Contracts;
 using FgoPet.Extensibility;
+using FgoPet.Infrastructure.Persistence;
 using FgoPet.Kernel.Agent;
+using FgoPet.Plugin.Todo;
 using FgoPet.UiSdk;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -12,9 +17,60 @@ namespace FgoPet.App.Tests.Dialogue;
 public sealed partial class NativeConversationIntegrationTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Todo_clarification_and_deck_navigation_cannot_write_until_native_review(bool allow) => RunInputChatTest(async () =>
+    {
+        var provider = new ScriptedProvider(QuestionTurn(),
+            ProviderTurn.Call("todo.create", "create", """{"title":"Synthetic clarified title","priority":"high"}"""),
+            ProviderTurn.Final("finished"));
+        await using var host = await TestHost.CreateAsync(provider, null, new RecordingObserver(), questions: true,
+            approvalPluginFactory: CreateTodoPlugin);
+        var repository = new SqliteTodoRepository(host.Database);
+        using var model = new ConversationViewModel(host.Orchestrator, host.Settings);
+        model.SetActiveServant(RoleId);
+        using var deck = new CardDeckSession(conversation: model);
+        var native = new ApprovalChatHost { Decision = allow ? ChatApprovalDecision.Allow : ChatApprovalDecision.Deny };
+        using var session = new ChatWebSession(model, native);
+        model.InputText = "Create a synthetic Todo with the details I clarify.";
+        await model.SendCommand.ExecuteAsync(null);
+        var question = Assert.Single(deck.ReadSnapshot().Cards.Where(card => card.Kind == CardKind.Knock));
+        Assert.Equal("待回答", question.Pill);
+        Assert.Empty(repository.List());
+
+        Assert.True((await session.HandleCommandAsync(InputCommand(session, "chat.input.answer", InputCard(session), InputAnswers()), default)).Success);
+        await AwaitInputCompletion(model);
+        var approval = ApprovalCard(session);
+        Assert.Contains("Synthetic clarified title", approval.GetProperty("plainTextSummary").GetString());
+        var knock = Assert.Single(deck.ReadSnapshot().Cards.Where(card => card.Kind == CardKind.Knock));
+        Assert.Equal("待确认", knock.Pill);
+        string? target = null;
+        deck.HostNavigationRequested += value => target = value;
+        var opened = await deck.HandleCommandAsync(new(CardDeckCommands.KnockAction, "open",
+            JsonSerializer.SerializeToElement(new { cardId = knock.Id })), default);
+        Assert.True(opened.Success);
+        Assert.Equal(CardDeckHostNavigationTargets.Dialogue, target);
+        Assert.Empty(repository.List());
+
+        Assert.True((await session.HandleCommandAsync(InputCommand(session, "chat.approval.review", approval), default)).Success);
+        await AwaitInputCompletion(model);
+        Assert.Equal(1, native.Reviews);
+        Assert.Equal(allow ? 1 : 0, repository.List().Count);
+
+        static TodoPlugin CreateTodoPlugin(RuntimeDatabase database)
+        {
+            var todoRepository = new SqliteTodoRepository(database);
+            var todos = new TodoApplicationService(todoRepository, TimeProvider.System);
+            var proposals = new TodoProposalService(todos);
+            return new(proposals, nativeTools: NativeTodoTools.Create(todos, todoRepository, proposals, TimeProvider.System));
+        }
+    });
+
+    [Theory]
     [InlineData("reminder.create", "reminders")]
     [InlineData("reminder.cancel", "reminders")]
     [InlineData("focus.resume", "firstparty.focus")]
+    [InlineData("todo.create", "firstparty.todo")]
     [InlineData("browser.click", "browser")]
     [InlineData("browser.fill", "browser")]
     public Task Native_approval_card_displays_frozen_owner_data_and_only_native_allow_executes_once(string toolName, string pluginId) => RunInputChatTest(async () =>
@@ -31,10 +87,10 @@ public sealed partial class NativeConversationIntegrationTests
         Assert.Equal(toolName, card.GetProperty("toolName").GetString());
         var details = card.GetProperty("plainTextDetails").GetString()!;
         Assert.Contains("synthetic-id", details); Assert.Contains("17", details);
-        if (pluginId is "reminders" or "browser") Assert.Contains(ApprovalFixtureTool.Summary, details);
+        if (pluginId is "reminders" or "browser" or "firstparty.todo") Assert.Contains(ApprovalFixtureTool.Summary, details);
         Assert.False(string.IsNullOrWhiteSpace(card.GetProperty("actionTitle").GetString()));
         var summary = card.GetProperty("plainTextSummary").GetString()!;
-        if (pluginId is "reminders" or "browser") Assert.Equal(ApprovalFixtureTool.Summary, summary);
+        if (pluginId is "reminders" or "browser" or "firstparty.todo") Assert.Equal(ApprovalFixtureTool.Summary, summary);
         else { Assert.Contains("synthetic-id", summary); Assert.Contains("17", summary); Assert.Contains("remaining time", summary); }
         Assert.Equal(0, tool.Invocations); Assert.False(model.CanSend);
         var review = InputCommand(session, "chat.approval.review", card);

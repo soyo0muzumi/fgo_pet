@@ -1,0 +1,391 @@
+{
+  "width": 825,
+  "height": 778,
+  "closedHeight": 542,
+  "travel": 240,
+  "drumRadius": 75.66666666666667,
+  "windows": [
+    {
+      "x": 156.0,
+      "y": 155,
+      "width": 84,
+      "height": 50.0,
+      "glyphHeight": 37.0
+    },
+    {
+      "x": 274.5,
+      "y": 155,
+      "width": 84,
+      "height": 48.33333,
+      "glyphHeight": 36.33333
+    },
+    {
+      "x": 428.0,
+      "y": 155,
+      "width": 98,
+      "height": 42.66667,
+      "glyphHeight": 33.66667
+    },
+    {
+      "x": 542.5,
+      "y": 155,
+      "width": 84,
+      "height": 48.33333,
+      "glyphHeight": 36.33333
+    }
+  ],
+  "layers": [
+    {
+      "id": "chassis-shell",
+      "file": "chassis-shell.png",
+      "rect": {
+        "x": 22.5,
+        "y": 6.5,
+        "width": 779.0,
+        "height": 534.0
+      },
+      "zIndex": 2
+    },
+    {
+      "id": "bay-floor",
+      "file": "bay-floor.png",
+      "rect": {
+        "x": 42.5,
+        "y": 206.5,
+        "width": 726.0,
+        "height": 324.0
+      },
+      "zIndex": 4
+    },
+    {
+      "id": "gear-bg-barrel",
+      "file": "gear-bg-barrel.png",
+      "rect": {
+        "x": 220,
+        "y": 251.5,
+        "width": 124,
+        "height": 125.5
+      },
+      "zIndex": 6
+    },
+    {
+      "id": "gear-g1p",
+      "file": "gear-g1p.png",
+      "rect": {
+        "x": 399.5,
+        "y": 361.5,
+        "width": 85.5,
+        "height": 87.5
+      },
+      "zIndex": 8
+    },
+    {
+      "id": "gear-g2",
+      "file": "gear-g2.png",
+      "rect": {
+        "x": 460,
+        "y": 269,
+        "width": 187,
+        "height": 189
+      },
+      "zIndex": 10
+    },
+    {
+      "id": "gear-g5",
+      "file": "gear-g5.png",
+      "rect": {
+        "x": 389,
+        "y": 255,
+        "width": 102,
+        "height": 103
+      },
+      "zIndex": 12
+    },
+    {
+      "id": "gear-g4",
+      "file": "gear-g4.png",
+      "rect": {
+        "x": 613,
+        "y": 376,
+        "width": 88,
+        "height": 89
+      },
+      "zIndex": 14
+    },
+    {
+      "id": "gear-g2p",
+      "file": "gear-g2p.png",
+      "rect": {
+        "x": 499.5,
+        "y": 308.5,
+        "width": 107.0,
+        "height": 107.5
+      },
+      "zIndex": 16
+    },
+    {
+      "id": "gear-g3",
+      "file": "gear-g3.png",
+      "rect": {
+        "x": 567,
+        "y": 239,
+        "width": 124,
+        "height": 124.5
+      },
+      "zIndex": 18
+    },
+    {
+      "id": "coil-and-emblem",
+      "file": "coil-and-emblem.png",
+      "rect": {
+        "x": 101.5,
+        "y": 332.5,
+        "width": 262.0,
+        "height": 121.0
+      },
+      "zIndex": 20
+    },
+    {
+      "id": "coil-plunger",
+      "file": "coil-plunger.png",
+      "rect": {
+        "x": 344.5,
+        "y": 377,
+        "width": 59.0,
+        "height": 37.5
+      },
+      "zIndex": 22
+    },
+    {
+      "id": "mid-bridge-r",
+      "file": "mid-bridge-r.png",
+      "rect": {
+        "x": 535.5,
+        "y": 274.5,
+        "width": 196.0,
+        "height": 183.0
+      },
+      "zIndex": 24
+    },
+    {
+      "id": "arm-fork",
+      "file": "arm-fork.png",
+      "rect": {
+        "x": 375.5,
+        "y": 314.5,
+        "width": 95.0,
+        "height": 92.0
+      },
+      "zIndex": 26
+    },
+    {
+      "id": "reset-key",
+      "file": "reset-key.png",
+      "rect": {
+        "x": 3.5,
+        "y": 126.5,
+        "width": 44.0,
+        "height": 49.0
+      },
+      "zIndex": 28
+    },
+    {
+      "id": "gear-g1-star",
+      "file": "gear-g1-star.png",
+      "rect": {
+        "x": 394.5,
+        "y": 355.5,
+        "width": 95.0,
+        "height": 99.0
+      },
+      "zIndex": 30
+    },
+    {
+      "id": "g1-hub-static",
+      "file": "g1-hub-static.png",
+      "rect": {
+        "x": 422.5,
+        "y": 385.5,
+        "width": 39.0,
+        "height": 39.0
+      },
+      "zIndex": 32
+    },
+    {
+      "id": "pawl-brake",
+      "file": "pawl-brake.png",
+      "rect": {
+        "x": 474.5,
+        "y": 278.5,
+        "width": 77.0,
+        "height": 43.0
+      },
+      "zIndex": 34
+    },
+    {
+      "id": "front-bridge-l",
+      "file": "front-bridge-l.png",
+      "rect": {
+        "x": 92.5,
+        "y": 274.5,
+        "width": 303.0,
+        "height": 93.0
+      },
+      "zIndex": 36
+    },
+    {
+      "id": "slider-interlock",
+      "file": "slider-interlock.png",
+      "rect": {
+        "x": 350,
+        "y": 279,
+        "width": 17,
+        "height": 20
+      },
+      "zIndex": 38
+    },
+    {
+      "id": "preset-slider",
+      "file": "preset-slider.png",
+      "rect": {
+        "x": 259.5,
+        "y": 283,
+        "width": 41.0,
+        "height": 32
+      },
+      "zIndex": 40
+    },
+    {
+      "id": "reset-comb",
+      "file": "reset-comb.png",
+      "rect": {
+        "x": 105,
+        "y": 233,
+        "width": 496,
+        "height": 23
+      },
+      "zIndex": 42
+    },
+    {
+      "id": "top-transfer-beam",
+      "file": "top-transfer-beam.png",
+      "rect": {
+        "x": 86.5,
+        "y": 233.5,
+        "width": 641.0,
+        "height": 36.0
+      },
+      "zIndex": 44
+    },
+    {
+      "id": "bottom-tie-bar",
+      "file": "bottom-tie-bar.png",
+      "rect": {
+        "x": 88.5,
+        "y": 445,
+        "width": 637.0,
+        "height": 34.5
+      },
+      "zIndex": 46
+    },
+    {
+      "id": "guide-rods",
+      "file": "guide-rods.png",
+      "rect": {
+        "x": 61.5,
+        "y": 206.5,
+        "width": 693.0,
+        "height": 315.0
+      },
+      "zIndex": 48
+    },
+    {
+      "id": "fixed-collars",
+      "file": "fixed-collars.png",
+      "rect": {
+        "x": 58,
+        "y": 291,
+        "width": 699,
+        "height": 185
+      },
+      "zIndex": 50
+    },
+    {
+      "id": "bezel",
+      "file": "bezel.png",
+      "rect": {
+        "x": 40,
+        "y": 24,
+        "width": 727,
+        "height": 216
+      },
+      "zIndex": 52
+    },
+    {
+      "id": "ruby",
+      "file": "ruby.png",
+      "rect": {
+        "x": 629,
+        "y": 96,
+        "width": 118.5,
+        "height": 118
+      },
+      "zIndex": 54
+    },
+    {
+      "id": "ruby-running",
+      "file": "ruby-running.png",
+      "rect": {
+        "x": 629,
+        "y": 96,
+        "width": 118.5,
+        "height": 118
+      },
+      "zIndex": 56
+    },
+    {
+      "id": "ruby-paused",
+      "file": "ruby-paused.png",
+      "rect": {
+        "x": 629,
+        "y": 96,
+        "width": 118.5,
+        "height": 118
+      },
+      "zIndex": 58
+    },
+    {
+      "id": "shutter",
+      "file": "shutter.png",
+      "rect": {
+        "x": 69.5,
+        "y": 233.5,
+        "width": 692.0,
+        "height": 301.0
+      },
+      "zIndex": 60
+    },
+    {
+      "id": "fixed-slot",
+      "file": "fixed-slot.png",
+      "rect": {
+        "x": 772.5,
+        "y": 224.5,
+        "width": 35.0,
+        "height": 181.0
+      },
+      "zIndex": 62
+    },
+    {
+      "id": "latch",
+      "file": "latch.png",
+      "rect": {
+        "x": 765,
+        "y": 261,
+        "width": 59,
+        "height": 75
+      },
+      "zIndex": 64
+    }
+  ]
+}

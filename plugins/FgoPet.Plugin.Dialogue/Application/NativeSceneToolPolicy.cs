@@ -14,6 +14,7 @@ public sealed class NativeSceneToolPolicy : IToolPolicy
         {
             ("firstparty.stickers", "sticker.add") => ToolPolicyDecision.Allow,
             ("reminders", "reminder.create" or "reminder.cancel") => ToolPolicyDecision.Ask,
+            ("firstparty.todo", "todo.create") => ToolPolicyDecision.Ask,
             ("firstparty.focus", "focus.resume") => ToolPolicyDecision.Ask,
             ("browser", "browser.click" or "browser.fill") => ToolPolicyDecision.Ask,
             _ => ToolPolicyDecision.Deny

@@ -1048,11 +1048,12 @@ public sealed partial class NativeConversationIntegrationTests
             Func<IAgentFinalDeliveryStore, IAgentFinalDeliveryStore>? deliveryDecorator,
             IConversationContentResolver? contentResolver, bool useNative, bool skills, IReadOnlyList<IToolProvider>? extraTools, IFgoPetPlugin? approvalPlugin,
             Action<ContextBudgetDiagnostic>? contextDiagnostics, PromptComposer? composer, IStickerCatalogSource? stickerCatalog,
-            IConversationRecall? recall)
+            IConversationRecall? recall, Func<RuntimeDatabase, IFgoPetPlugin>? approvalPluginFactory)
         {
             Directory.CreateDirectory(directory);
             Database = new(Path.Combine(directory, "runtime.db"), pooling: false);
             new RuntimeDatabaseMigrator(Database).Migrate();
+            approvalPlugin ??= approvalPluginFactory?.Invoke(Database);
             Conversations = new(Database, stickerCatalog);
             var clock = time ?? TimeProvider.System;
             Runs = new(Database, protector, clock);
@@ -1107,9 +1108,10 @@ public sealed partial class NativeConversationIntegrationTests
             IConversationContentResolver? contentResolver = null, bool useNative = true, bool skills = false,
             IReadOnlyList<IToolProvider>? extraTools = null, IFgoPetPlugin? approvalPlugin = null,
             Action<ContextBudgetDiagnostic>? contextDiagnostics = null, PromptComposer? composer = null,
-            IStickerCatalogSource? stickerCatalog = null, IConversationRecall? recall = null)
+            IStickerCatalogSource? stickerCatalog = null, IConversationRecall? recall = null,
+            Func<RuntimeDatabase, IFgoPetPlugin>? approvalPluginFactory = null)
         {
-            return Task.FromResult(new TestHost(provider, tool, observer, settings, enableSummary, summarizer, tokenMeter, context, logger, questions, time, deliveryDecorator, contentResolver, useNative, skills, extraTools, approvalPlugin, contextDiagnostics, composer, stickerCatalog, recall));
+            return Task.FromResult(new TestHost(provider, tool, observer, settings, enableSummary, summarizer, tokenMeter, context, logger, questions, time, deliveryDecorator, contentResolver, useNative, skills, extraTools, approvalPlugin, contextDiagnostics, composer, stickerCatalog, recall, approvalPluginFactory));
         }
 
         public long CountRows(string table)

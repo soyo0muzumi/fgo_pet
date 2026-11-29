@@ -13,6 +13,7 @@ public partial class SettingsWindow : Window, IDisposable
     private readonly SettingsViewModel _viewModel;
     private bool _disposed;
     private bool _syncingWebRoute;
+    private (string PageId, string ItemId)? _requestedItem;
 
     public SettingsWindow(SettingsViewModel viewModel, SettingsWebRootFactory webFactory)
     {
@@ -41,22 +42,31 @@ public partial class SettingsWindow : Window, IDisposable
         }
     }
 
-    private void OnWebReady(object? sender, EventArgs e) => NavigateToSelectedPage();
+    private void OnWebReady(object? sender, EventArgs e) => PostSelectedPage();
 
     private void OnWebNavigated(string pageId)
     {
         if (_disposed) return;
+        _requestedItem = null;
         _syncingWebRoute = true;
         try { _viewModel.Navigate(pageId); }
         finally { _syncingWebRoute = false; }
     }
 
-    internal void NavigateToSelectedPage() => _webSurface.PostEvent(new
+    internal void NavigateToSelectedPage(string? itemId = null)
+    {
+        _requestedItem = itemId is null ? null : (_viewModel.SelectedPageId, itemId);
+        PostSelectedPage();
+    }
+
+    private void PostSelectedPage() => _webSurface.PostEvent(new
     {
         type = "settings.openPage",
         pageId = _viewModel.SelectedPageId,
         itemId = _viewModel.SelectedSection == SettingsSection.RolePackages
-            ? _viewModel.PackageDetail?.PackageId : null,
+            ? _viewModel.PackageDetail?.PackageId
+            : _requestedItem is { } requested && requested.PageId == _viewModel.SelectedPageId
+                ? requested.ItemId : null,
     });
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -64,7 +74,7 @@ public partial class SettingsWindow : Window, IDisposable
         if (_syncingWebRoute || _disposed) return;
         if (e.PropertyName is nameof(SettingsViewModel.SelectedSection)
             or nameof(SettingsViewModel.SelectedPageId) or nameof(SettingsViewModel.PackageDetail))
-            NavigateToSelectedPage();
+            PostSelectedPage();
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)

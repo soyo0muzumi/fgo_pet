@@ -35,6 +35,7 @@ body,
 }
 
 .deck-stage-root {
+  --deck-card-width: min(218px, calc(100vw - 16px));
   position: relative;
   width: 100%;
   height: 100%;
@@ -47,10 +48,74 @@ body,
 }
 
 /* Figma / Aloa Card Shuffle Shell */
+.deck-stack-base {
+  position: relative;
+  width: var(--deck-card-width);
+  aspect-ratio: 1.47;
+}
+
+.deck-rear-ears {
+  position: absolute;
+  top: -22px;
+  right: 14px;
+  z-index: 2;
+  display: flex;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.deck-rear-ear {
+  width: 24px;
+  height: 22px;
+  border-radius: 6px 6px 2px 2px;
+  border: 1.8px solid #4e2640;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(42, 20, 36, 0.18);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.deck-rear-ear:hover {
+  transform: translateY(-3px);
+}
+
+.deck-rear-ear:focus-visible {
+  outline: 2px solid #4e2640;
+  outline-offset: 2px;
+}
+
+.deck-rear-ear.is-journal {
+  background: #4b4e73;
+  color: #f4dfad;
+}
+
+.deck-rear-ear.is-settings {
+  background: #d8c7af;
+  color: #4e2640;
+}
+
+.deck-expanded-prop {
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.deck-expanded-prop > .deck-prop {
+  --prop-offset-limit: max(0px, calc((100vw - var(--prop-live-width)) / 2 - 6px));
+  translate: clamp(calc(-1 * var(--prop-offset-limit)), var(--prop-anchor), var(--prop-offset-limit)) 0;
+}
+
 .deck-card {
   position: relative;
-  width: 176px;
-  height: 202px;
+  width: 100%;
+  height: 100%;
   border-radius: 22px;
   overflow: hidden;
   display: flex;
@@ -253,11 +318,16 @@ body,
 
 .icon-shell-hero-wrap {
   position: absolute;
-  inset: 16px 0 auto 0;
+  inset: 9px 0 auto 0;
   display: flex;
   justify-content: center;
   pointer-events: none;
   z-index: 1;
+}
+
+.icon-shell-hero-wrap > * {
+  max-width: 62px;
+  max-height: 62px;
 }
 
 .icon-shell-hero {
@@ -280,8 +350,8 @@ body,
 .icon-shell-frost {
   position: relative;
   z-index: 2;
-  height: 51%;
-  padding: 9px 12px 10px;
+  height: 49%;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -347,7 +417,7 @@ body,
   min-height: 0;
   margin: 0 10px 8px;
   border-radius: 16px;
-  padding: 10px;
+  padding: 9px 10px;
   background: rgba(255, 255, 255, 0.88);
   color: #19181f;
   backdrop-filter: blur(18px);
@@ -356,7 +426,7 @@ body,
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   overflow: hidden;
 }
 
@@ -405,4 +475,177 @@ body,
 .action-chip.primary:hover {
   background: #2b2938;
   border-color: #2b2938;
+}
+
+.action-chip:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.action-chip.primary:disabled {
+  background: #3d3b4a;
+  border-color: #3d3b4a;
+}
+
+.deck-feedback-banner {
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.deck-feedback-banner.is-error {
+  border-color: rgba(217, 83, 103, 0.38);
+  background: rgba(217, 83, 103, 0.08);
+  color: #9f2338;
+}
+
+.deck-inline-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-left: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.deck-card-error-text {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--danger);
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.deck-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(25, 24, 31, 0.1);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.deck-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7d67f6 0%, #4732d6 100%);
+  transition: width 280ms ease;
+}
+
+.deck-mini-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(25, 24, 31, 0.14);
+  background: rgba(25, 24, 31, 0.04);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.deck-mini-pill:hover {
+  border-color: rgba(108, 84, 238, 0.45);
+  color: var(--text);
+}
+
+.deck-mini-pill.is-selected {
+  background: rgba(108, 84, 238, 0.13);
+  border-color: rgba(108, 84, 238, 0.55);
+  color: #4631c8;
+}
+
+.deck-mini-pill.is-high {
+  background: rgba(217, 83, 103, 0.12);
+  border-color: rgba(217, 83, 103, 0.45);
+  color: #b42840;
+}
+
+.deck-step-row {
+  width: 100%;
+  text-align: left;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(25, 24, 31, 0.08);
+  background: var(--paper-sunk);
+  color: var(--text);
+  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.deck-step-row:hover {
+  border-color: rgba(108, 84, 238, 0.35);
+}
+
+.deck-step-row.is-done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.deck-topic-bubble {
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  max-width: 92%;
+  word-break: break-word;
+}
+
+.deck-topic-bubble.is-user {
+  align-self: flex-end;
+  background: rgba(108, 84, 238, 0.12);
+  border: 1px solid rgba(108, 84, 238, 0.24);
+  color: #241b5c;
+}
+
+.deck-topic-bubble.is-assistant {
+  align-self: flex-start;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+.deck-toggle-row {
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: var(--paper-sunk);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.deck-switch-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(25, 24, 31, 0.16);
+  background: var(--paper);
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.deck-switch-btn.is-on {
+  background: #1a1922;
+  border-color: #1a1922;
+  color: #ffffff;
 }

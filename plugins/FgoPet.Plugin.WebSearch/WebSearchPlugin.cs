@@ -19,6 +19,7 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
     private readonly IBoundedProcessRunner _runner;
     private readonly string _workerPath;
     private readonly Func<string?> _agentReachPythonPath;
+    private readonly DshSearchBridge? _dshBridge;
     private readonly Func<string?>? _configurationError;
     private readonly Action<WebSearchDiagnostic>? _diagnostics;
     private readonly TimeSpan _timeout;
@@ -31,13 +32,14 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
 
     public WebSearchPlugin(Func<WebSearchSettings?> settings, Func<ToolScope, bool> scopeCurrent,
         IBoundedProcessRunner runner, string workerPath, Action<WebSearchDiagnostic>? diagnostics = null,
-        Func<string?>? configurationError = null)
-        : this(settings, scopeCurrent, runner, workerPath, TimeSpan.FromSeconds(45), diagnostics, configurationError) { }
+        Func<string?>? configurationError = null, DshSearchBridge? dshBridge = null)
+        : this(settings, scopeCurrent, runner, workerPath, TimeSpan.FromSeconds(45), diagnostics, configurationError,
+            dshBridge: dshBridge) { }
 
     internal WebSearchPlugin(Func<WebSearchSettings?> settings, Func<ToolScope, bool> scopeCurrent,
         IBoundedProcessRunner runner, string workerPath, TimeSpan timeout,
         Action<WebSearchDiagnostic>? diagnostics = null, Func<string?>? configurationError = null,
-        Func<string?>? agentReachPythonPath = null)
+        Func<string?>? agentReachPythonPath = null, DshSearchBridge? dshBridge = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(scopeCurrent);
@@ -49,18 +51,25 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
         _runner = runner;
         _workerPath = workerPath;
         _agentReachPythonPath = agentReachPythonPath ?? AgentReachSearch.PythonPath;
+        _dshBridge = dshBridge;
         _configurationError = configurationError;
         _diagnostics = diagnostics;
         _timeout = timeout;
         _stopping = _lifetime.Token;
         Contributions = PluginContributions.Empty with { Tools = [new SearchTool(this)] };
-        DuckDuckGoOnly = new SearchTool(this, WebSearchSettings.DuckDuckGo);
+        DuckDuckGoOnly = ForRecipient(WebSearchSettings.DuckDuckGo);
     }
 
     public PluginManifest Manifest { get; } = new(PluginId, "1.1.0", 1, []);
     public PluginContributions Contributions { get; }
     /// <summary>For consumers whose separate permission names DuckDuckGo.</summary>
     public IToolProvider DuckDuckGoOnly { get; }
+
+    /// <summary>Binds a host consumer to one authorized search recipient without provider fallback.</summary>
+    public IToolProvider ForRecipient(string recipient) =>
+        WebSearchSettings.AllowsRecipient(recipient, recipient)
+            ? new SearchTool(this, recipient)
+            : throw new ArgumentException("Unsupported search recipient.", nameof(recipient));
 
     public ValueTask StartAsync(CancellationToken stoppingToken)
     {
@@ -84,7 +93,7 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
             if (Volatile.Read(ref _started) == 0 || Volatile.Read(ref _closed) != 0 || _stopping.IsCancellationRequested)
                 return new(false, "WEB_SEARCH_STOPPED");
             var grant = HostGrant();
-            if (requiredProvider is not null && !WebSearchSettings.AllowsDuckDuckGo(grant?.Provider))
+            if (requiredProvider is not null && !WebSearchSettings.AllowsRecipient(grant?.Provider, requiredProvider))
                 return new(false, "WEB_SEARCH_PROVIDER_CHANGED");
             var code = ConfigurationError(grant);
             return code is null ? new(true) : new(false, code);
@@ -144,7 +153,7 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
         try
         {
             var grant = HostGrant();
-            if (requiredProvider is not null && !WebSearchSettings.AllowsDuckDuckGo(grant?.Provider))
+            if (requiredProvider is not null && !WebSearchSettings.AllowsRecipient(grant?.Provider, requiredProvider))
                 return Failure("WEB_SEARCH_PROVIDER_CHANGED");
             var configurationCode = ConfigurationError(grant);
             if (configurationCode is not null) return Failure(configurationCode);
@@ -152,7 +161,19 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
             Log("queued");
             await _gate.WaitAsync(deadline.Token);
             entered = true;
-            if (grant!.Provider == WebSearchSettings.AgentReach)
+            if (grant!.Provider == WebSearchSettings.DshCodeBuddy)
+            {
+                deadline.Token.ThrowIfCancellationRequested();
+                if (!Current()) return Failure("WEB_SEARCH_AUTHORIZATION_CHANGED");
+                Log("dispatch");
+                if (scope is null) query = "Godot Engine official website";
+                var response = await _dshBridge!.SearchAsync(query, maxResults, MaxResponseBytes, deadline.Token);
+                Log("bridge_result", response.ErrorCode);
+                deadline.Token.ThrowIfCancellationRequested();
+                if (!Current()) return Failure("WEB_SEARCH_AUTHORIZATION_CHANGED");
+                return response.Bytes is { } body ? Interpret(body, 0) : Failure(response.ErrorCode!);
+            }
+            if (grant.Provider == WebSearchSettings.AgentReach)
             {
                 if (scope is null) query = "Godot Engine official website";
                 return await SearchAsync(_agentReachPythonPath(), agentReach: true);
@@ -195,7 +216,11 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
                 if (!response.Started || response.Exit != BoundedProcessExit.Completed) return Failure("WEB_SEARCH_RUNTIME_FAILED");
                 if (response.Truncated || Encoding.UTF8.GetByteCount(response.StandardOutput) > MaxResponseBytes)
                     return Failure("WEB_SEARCH_RESPONSE_TOO_LARGE");
-                var bytes = Encoding.UTF8.GetBytes(response.StandardOutput);
+                return Interpret(Encoding.UTF8.GetBytes(response.StandardOutput), response.ExitCode);
+            }
+
+            ToolResult Interpret(byte[] bytes, int? exitCode)
+            {
                 using var envelope = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
                 var root = envelope.RootElement;
                 if (root.ValueKind != JsonValueKind.Object || !UniqueProperties(root)
@@ -209,7 +234,7 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
                         or "WEB_SEARCH_RESPONSE_INVALID" or "WEB_SEARCH_RESPONSE_TOO_LARGE" or "WEB_SEARCH_RUNTIME_MISSING"
                         or "WEB_SEARCH_RUNTIME_INVALID" or "WEB_SEARCH_AGENT_REACH_UNSUPPORTED" ? code : "WEB_SEARCH_RUNTIME_FAILED");
                 }
-                if (response.ExitCode != 0) return Failure("WEB_SEARCH_RUNTIME_FAILED");
+                if (exitCode != 0) return Failure("WEB_SEARCH_RUNTIME_FAILED");
                 var sources = ParseSources(bytes, maxResults, out var truncated);
                 var capturedAtUtc = DateTimeOffset.UtcNow;
                 var sourceVersion = Convert.ToHexString(SHA256.HashData(bytes));
@@ -273,8 +298,12 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
             if (!WebSearchSettings.IsAuthorized(grant))
                 return _configurationError?.Invoke() ?? (grant is null ? "WEB_SEARCH_NOT_CONFIGURED"
                     : grant.Enabled ? "WEB_SEARCH_CONFIG_INVALID" : "WEB_SEARCH_NOT_ENABLED");
-            return grant!.Provider == WebSearchSettings.AgentReach ? AgentReachSearch.RuntimeError()
-                : File.Exists(_workerPath) ? null : "WEB_SEARCH_RUNTIME_MISSING";
+            return grant!.Provider switch
+            {
+                WebSearchSettings.AgentReach => AgentReachSearch.RuntimeError(),
+                WebSearchSettings.DshCodeBuddy => _dshBridge is null ? "WEB_SEARCH_DSH_BRIDGE_MISSING" : null,
+                _ => File.Exists(_workerPath) ? null : "WEB_SEARCH_RUNTIME_MISSING"
+            };
         }
         catch (Exception) { throw new SearchException("WEB_SEARCH_HOST_UNAVAILABLE"); }
     }
@@ -386,6 +415,7 @@ public sealed class WebSearchPlugin : IFgoPetPlugin, IDisposable
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
         Volatile.Write(ref _started, 0);
         _lifetime.Cancel();
+        _dshBridge?.Dispose();
         _shutdown.Dispose();
         _lifetime.Dispose();
     }

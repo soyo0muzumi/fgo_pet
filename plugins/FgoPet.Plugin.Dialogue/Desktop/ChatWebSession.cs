@@ -255,6 +255,8 @@ internal sealed class ChatWebSession : IChatWebSession
         if (action == "removeContextChip")
         {
             if (_conversation.IsStreaming || _conversation.HasPendingRun) return Failure("CHAT_NOT_AVAILABLE");
+            if (command.TargetId == ConversationViewModel.SelectedFileChipId)
+                return _conversation.RemoveSelectedFile() ? Success(BuildSnapshot()) : Failure("CHAT_TARGET_INVALID");
             var chip = _conversation.SessionContext.Chips.FirstOrDefault(item => item.Id == command.TargetId);
             if (chip is null || !_conversation.SessionContext.TryRemove(chip.Id)) return Failure("CHAT_TARGET_INVALID");
             return Success(BuildSnapshot());
@@ -422,7 +424,9 @@ internal sealed class ChatWebSession : IChatWebSession
             IsStopped = turn.IsStopped,
         }).ToArray();
         var chips = _conversation.SessionContext.Chips
-            .Select(chip => new ChatWebContextChip(Safe(chip.Id, 256), Safe(chip.Label, 320))).ToArray();
+            .Select(chip => new ChatWebContextChip(Safe(chip.Id, 256), Safe(chip.Label, 320))).ToList();
+        if (_conversation.SelectedFileLabel is { } selectedFile)
+            chips.Add(new ChatWebContextChip(ConversationViewModel.SelectedFileChipId, $"附件 · {Safe(selectedFile, 160)}"));
         var sources = CurrentSources().Select(source => new ChatWebSource(
             SourceId(source), Safe(source.Title, 160), Safe(source.Detail, 6_000))).ToArray();
         var pendingDelete = _conversation.PendingHistoryDeletion;

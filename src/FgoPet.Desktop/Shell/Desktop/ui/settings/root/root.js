@@ -3,6 +3,7 @@ import { sections, sectionFor, searchLinks, localizedPageName, shortcutDescripti
 
 (() => {
   "use strict";
+  if (location.hostname === "journal.fgopet.invalid") document.body.classList.add("journal-prop");
 
   const t = window.MarginSettingsI18n.t;
   const bridge = window.chrome && window.chrome.webview;
@@ -300,6 +301,8 @@ import { sections, sectionFor, searchLinks, localizedPageName, shortcutDescripti
       return;
     }
 
+    const turnPage = Boolean(activePage || overview)
+      && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     overview = null;
     pageContent.hidden = false;
     const navigationHadFocus = navigation.contains(document.activeElement) || shortcuts.contains(document.activeElement);
@@ -396,6 +399,20 @@ import { sections, sectionFor, searchLinks, localizedPageName, shortcutDescripti
       }
       activeCleanup = cleanup;
       pageContent.replaceChildren(stagingContent); pageContent.style.minHeight = "";
+      if (turnPage) {
+        const stage = document.createElement("div");
+        stage.className = "archival-settings-turn";
+        stage.setAttribute("aria-hidden", "true");
+        const leaf = document.createElement("div");
+        leaf.className = "archival-settings-leaf";
+        stage.append(leaf);
+        pageContent.append(stage);
+        const turn = leaf.animate([
+          { transform: "perspective(1000px) rotateY(0)", opacity: 0.85 },
+          { transform: "perspective(1000px) rotateY(-86deg)", opacity: 0 },
+        ], { duration: 230, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+        void turn.finished.then(() => stage.remove(), () => stage.remove());
+      }
       await mountInlineSettings(page, itemId, generation);
       if (closed || generation !== routeGeneration) return;
       setStatus("");

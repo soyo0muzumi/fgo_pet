@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using FgoPet.App.Dialogue;
 using FgoPet.Core.Dialogue;
 using FgoPet.Extensibility;
 using FgoPet.Understanding.Contracts;
@@ -114,12 +115,33 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
     private bool PreparedAllowed(ToolScope scope) => _prepared is not null && Allowed(scope)
         && _preparedScope?.Invoke(scope) == true && _prepared.IsEnabled();
 
+    /// <summary>Read a local candidate without creating a dialogue offer or starting research.</summary>
+    public string? ReadBackgroundMaterial(ToolScope scope, bool useResearch)
+    {
+        if (!Allowed(scope)) return null;
+        if (useResearch && SelectActiveMaterial(scope) is { } material)
+            return $"Dated external search excerpt ({material.FetchedAt:O}): {material.SourceTitle}\n{material.Summary}";
+
+        if (!PreparedAllowed(scope)) return null;
+        var snapshot = _prepared!.Read();
+        if (snapshot.ErrorCode is not null || !snapshot.Settings.Enabled || !PreparedAllowed(scope)) return null;
+        var groups = snapshot.Settings.Topics.Where(topic => topic.Enabled && string.IsNullOrEmpty(topic.Filter))
+            .Select(topic => topic.SourceGroup).ToHashSet(StringComparer.Ordinal);
+        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        var item = snapshot.Materials.FirstOrDefault(item => groups.Contains(item.Group) && item.IsAvailableOn(today));
+        return item is null ? null : $"Prepared reading ({item.SourceDate}): {item.Title}\n{item.Angle}\n{item.Summary}";
+    }
+
     private string? SelectContent(ToolScope scope, string userMessage)
     {
-        if (PreparedAllowed(scope) && _prepared!.Match(userMessage) is { } prepared && PreparedAllowed(scope))
+        if (PreparedAllowed(scope))
         {
-            ForgetOffer(scope);
-            return PreparedMaterialLibrary.Format(prepared);
+            var invitation = ConversationMaterialPolicy.IsOpenChatInvitation(userMessage);
+            if (_prepared!.Match(userMessage, invitation) is { } prepared && PreparedAllowed(scope))
+            {
+                ForgetOffer(scope);
+                return PreparedMaterialLibrary.Format(prepared, invitation);
+            }
         }
         var material = Select(scope, userMessage);
         return material is null ? null : Format(material);
@@ -161,9 +183,8 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
         return list.ToArray();
     }
 
-    private TopicMaterial? Select(ToolScope scope, string userMessage)
+    private TopicMaterial? SelectActiveMaterial(ToolScope scope)
     {
-        ForgetOffer(scope);
         var topics = ReadTopics(scope);
         if (topics.Length == 0) return null;
         var now = _clock.GetUtcNow();
@@ -171,7 +192,14 @@ public sealed class TopicMaterialPlugin : IFgoPetPlugin, IConversationPromptProv
             .Where(item => item.ExpiresAt > now && item.FetchedAt <= now && topics.Any(entry => Matches(entry, item)))
             .OrderBy(item => item.LastUsedAt is { } used && used > now.AddMinutes(-30))
             .ThenByDescending(item => item.FetchedAt).ThenBy(item => item.Id, StringComparer.Ordinal).FirstOrDefault();
-        if (material is null || !ReadTopics(scope).Any(entry => Matches(entry, material))) return null;
+        return material is not null && ReadTopics(scope).Any(entry => Matches(entry, material)) ? material : null;
+    }
+
+    private TopicMaterial? Select(ToolScope scope, string userMessage)
+    {
+        ForgetOffer(scope);
+        var material = SelectActiveMaterial(scope);
+        if (material is null) return null;
         lock (_gate)
         {
             // Never invoke host authority callbacks while holding the local offer-map lock.

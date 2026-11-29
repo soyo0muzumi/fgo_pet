@@ -6,6 +6,26 @@ namespace FgoPet.App.Dialogue;
 public sealed partial class ConversationViewModel
 {
     private IChatWindowSelection? _windowSelection;
+    private ChatFileSelection? _fileSelection;
+    internal const string SelectedFileChipId = "selected-file";
+    internal string? SelectedFileLabel => _fileSelection?.Label;
+
+    internal void BindFileSelection(ChatFileSelection selection)
+    {
+        if (_fileSelection is not null) throw new InvalidOperationException("FILE_SELECTION_ALREADY_BOUND");
+        _fileSelection = selection;
+        selection.Changed += () => OnPropertyChanged(nameof(SelectedFileLabel));
+        SessionChanged += selection.Clear;
+        RequestCancelled += () => { if (!IsExternalRequest) selection.Clear(); };
+        DesktopMessagePersisted += _ => selection.Clear();
+    }
+
+    internal bool RemoveSelectedFile()
+    {
+        if (SelectedFileLabel is null) return false;
+        _fileSelection!.Clear();
+        return true;
+    }
 
     public bool CanChooseWindowContext => !_disposed && !IsStreaming && !HasPendingRun
         && !string.IsNullOrWhiteSpace(ActiveServantId);

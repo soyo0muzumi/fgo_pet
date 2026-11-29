@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using FgoPet.App.Bootstrap;
 using FgoPet.App.CardDeck;
+using FgoPet.App.Dialogue;
 using FgoPet.App.Focus;
 using FgoPet.App.Runtime;
 using FgoPet.App.Services;
@@ -83,6 +84,9 @@ public sealed class CardDeckSessionTests
         Assert.True(completed.Success);
         Assert.Equal(2, session.ReadSnapshot().Cards.Single(c => c.Id == "todo").TodoDetail!.ActiveCount);
         Assert.Equal(ExpressionSemantic.Happy, presentation.Current?.Expression);
+        session.SetMode(CardDeckMode.Expanded, "todo");
+        var expandedTodo = session.ReadSnapshot().Cards.Single(c => c.Id == "todo").TodoDetail!;
+        Assert.Equal(earliest.Id, Assert.Single(expandedTodo.CompletedToday!).Id);
 
         var invalidBlank = await session.HandleCommandAsync(
             Cmd(CardDeckCommands.TodoQuickAdd, new { title = "   " }),
@@ -101,6 +105,24 @@ public sealed class CardDeckSessionTests
             CancellationToken.None);
         Assert.True(added.Success);
         Assert.Equal(3, session.ReadSnapshot().Cards.Single(c => c.Id == "todo").TodoDetail!.ActiveCount);
+    }
+
+    [Theory]
+    [InlineData(CardDeckHostNavigationTargets.SettingsMemory, CardDeckHostNavigationTargets.SettingsMemory)]
+    [InlineData(CardDeckHostNavigationTargets.SettingsAwareness, CardDeckHostNavigationTargets.SettingsAwareness)]
+    [InlineData(CardDeckHostNavigationTargets.SettingsTopics, CardDeckHostNavigationTargets.SettingsTopics)]
+    [InlineData("unsupported", CardDeckHostNavigationTargets.Settings)]
+    public async Task Journal_chapters_use_only_registered_settings_targets(string requested, string expected)
+    {
+        using var session = new CardDeckSession();
+        string? target = null;
+        session.HostNavigationRequested += value => target = value;
+
+        var result = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.ExpandSettings, new { target = requested }), CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(expected, target);
     }
 
     [Fact]
@@ -145,9 +167,13 @@ public sealed class CardDeckSessionTests
         Assert.False(badPresetLow.Success);
         Assert.Equal("FOCUS_PRESET_INVALID", badPresetLow.ErrorCode);
 
-        var badPresetHigh = await session.HandleCommandAsync(Cmd(CardDeckCommands.FocusPreset, new { minutes = 181 }), CancellationToken.None);
+        var badPresetHigh = await session.HandleCommandAsync(Cmd(CardDeckCommands.FocusPreset, new { minutes = 100 }), CancellationToken.None);
         Assert.False(badPresetHigh.Success);
         Assert.Equal("FOCUS_PRESET_INVALID", badPresetHigh.ErrorCode);
+
+        var maximumPreset = await session.HandleCommandAsync(Cmd(CardDeckCommands.FocusPreset, new { minutes = 99 }), CancellationToken.None);
+        Assert.True(maximumPreset.Success);
+        Assert.Equal(5_940, session.ReadSnapshot().Cards.Single(c => c.Id == "focus").FocusDetail!.RemainingSeconds);
 
         IReadOnlyList<CardDeckHitRect>? capturedRegions = null;
         session.HitRegionsChanged += rects => capturedRegions = rects;
@@ -299,6 +325,457 @@ public sealed class CardDeckSessionTests
             targets);
     }
 
+    [Fact]
+    public async Task Window_action_rejects_a_different_title_from_the_same_application()
+    {
+        var window = new FakeWindowSelection();
+        using var session = new CardDeckSession(windowSelection: window);
+        session.PresentFedWindow(new CardDeckFedWindowRequest("Different window", "Code", "violet", null));
+        var card = Assert.Single(session.ReadSnapshot().Cards.Where(item => item.IsTemporary));
+
+        var result = await session.HandleCommandAsync(Cmd(CardDeckCommands.FedAction, new { cardId = card.Id }), default);
+
+        Assert.False(result.Success);
+        Assert.Equal("WINDOW_TARGET_UNAVAILABLE", result.ErrorCode);
+        Assert.Null(window.PreviewedToken);
+    }
+
+    [Fact]
+    public async Task Native_handle_selects_one_window_even_when_legacy_metadata_is_ambiguous()
+    {
+        var window = new FakeWindowSelection { DuplicateTitle = true };
+        using var session = new CardDeckSession(windowSelection: window);
+        var request = new CardDeckFedWindowRequest("Program.cs - Code", "Code", "violet", null);
+        session.PresentFedWindow(request);
+        var legacyCard = session.ReadSnapshot().Cards[0];
+        var ambiguous = await session.HandleCommandAsync(Cmd(CardDeckCommands.FedAction, new { cardId = legacyCard.Id }), default);
+        Assert.Equal("WINDOW_TARGET_UNAVAILABLE", ambiguous.ErrorCode);
+        Assert.Null(window.PreviewedToken);
+
+        session.PresentFedWindow(request with { TrustedWindowHandle = 42 });
+        var exactCard = session.ReadSnapshot().Cards[0];
+        Assert.True((await session.HandleCommandAsync(Cmd(CardDeckCommands.FedAction, new { cardId = exactCard.Id }), default)).Success);
+        Assert.Equal("tok-exact", window.PreviewedToken);
+    }
+
+    [Fact]
+    public async Task A_file_drop_does_not_read_until_the_file_card_action()
+    {
+        var file = new FakeFileSelection();
+        using var session = new CardDeckSession(fileSelection: file);
+        const string path = @"C:\Repo\notes.md";
+        session.PresentFedFile(new CardDeckFedFileRequest(path, false, "notes.md", "MD", "12 B", null, "cobalt", null));
+        var card = session.ReadSnapshot().Cards[0];
+        Assert.Null(file.ChosenPath);
+        Assert.True((await session.HandleCommandAsync(Cmd(CardDeckCommands.FedAction, new { cardId = card.Id }), default)).Success);
+        Assert.Equal(path, file.ChosenPath);
+    }
+
+    [Fact]
+    public async Task A_textless_window_is_captured_only_on_the_disclosed_card_action()
+    {
+        var reader = new TextlessReader();
+        var images = new FakeImageSelection();
+        using var window = new ChatWindowSelection(reader, () => "fixture", images: images);
+        using var session = new CardDeckSession(windowSelection: window);
+        session.PresentFedWindow(new CardDeckFedWindowRequest("Fixture window", "Fixture", "violet", null));
+        var card = session.ReadSnapshot().Cards[0];
+        Assert.Null(reader.CapturedToken);
+
+        var result = await session.HandleCommandAsync(Cmd(CardDeckCommands.FedAction, new { cardId = card.Id }), default);
+
+        Assert.True(result.Success, result.ErrorCode);
+        Assert.Contains("截图", card.PrimaryActionLabel);
+        Assert.Equal("fixture-token", reader.CapturedToken);
+        Assert.Equal("image/png", images.ImportedMimeType);
+    }
+
+    [Fact]
+    public async Task Phase3_focus_stop_and_detail_fields_track_pause_stop_and_cycle()
+    {
+        var focus = new FakeFocusSessionService();
+        var runtime = new AppRuntime();
+        runtime.SetActiveRole(TestRole);
+        using var session = new CardDeckSession(focus: focus, runtime: runtime);
+
+        await session.HandleCommandAsync(Cmd(CardDeckCommands.FocusPreset, new { minutes = 15 }), CancellationToken.None);
+        await session.HandleCommandAsync(Cmd(CardDeckCommands.FocusToggle), CancellationToken.None);
+
+        var runningDetail = session.ReadSnapshot().Cards.Single(c => c.Id == "focus").FocusDetail!;
+        Assert.True(runningDetail.IsRunning);
+        Assert.False(runningDetail.IsPaused);
+        Assert.True(runningDetail.CanStop);
+        Assert.Equal(900, runningDetail.TotalSeconds);
+        Assert.Equal("专注阶段", runningDetail.PhaseLabel);
+        Assert.Equal(1, runningDetail.CurrentCycle);
+        Assert.Equal(1, runningDetail.TotalCycles);
+
+        await session.HandleCommandAsync(Cmd(CardDeckCommands.FocusToggle), CancellationToken.None);
+        var pausedCard = session.ReadSnapshot().Cards.Single(c => c.Id == "focus");
+        Assert.Equal("继续", pausedCard.PrimaryActionLabel);
+        Assert.True(pausedCard.FocusDetail!.IsPaused);
+        Assert.True(pausedCard.FocusDetail.CanStop);
+
+        var stopped = await session.HandleCommandAsync(Cmd(CardDeckCommands.FocusStop), CancellationToken.None);
+        Assert.True(stopped.Success);
+        var stoppedDetail = session.ReadSnapshot().Cards.Single(c => c.Id == "focus").FocusDetail!;
+        Assert.False(stoppedDetail.IsRunning);
+        Assert.False(stoppedDetail.IsPaused);
+        Assert.False(stoppedDetail.CanStop);
+        Assert.Equal(900, stoppedDetail.RemainingSeconds);
+    }
+
+    [Fact]
+    public async Task Phase3_todo_toggle_step_and_quick_add_priority_due_today()
+    {
+        var now = DateTimeOffset.Parse("2026-11-20T09:00:00Z");
+        var repo = new InMemoryTodoRepository();
+        var todos = new TodoApplicationService(repo, new FixedTimeProvider(now));
+        var runtime = new AppRuntime();
+        runtime.SetActiveRole(TestRole);
+        using var presentation = new CompanionPresentation(runtime);
+        using var session = new CardDeckSession(todos: todos, runtime: runtime, presentation: presentation, time: new FixedTimeProvider(now));
+
+        var stepped = todos.Create("Multi-step", null, TodoPriority.Normal, now.AddHours(2), ["Step A", "Step B"]);
+        var entry = session.ReadSnapshot().Cards.Single(c => c.Id == "todo").TodoDetail!.TopItems.Single();
+        Assert.Equal(2, entry.Steps!.Count);
+        Assert.Equal("normal", entry.Priority);
+
+        var step1Res = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.TodoToggleStep, new { todoId = stepped.Id, stepId = entry.Steps[0].Id }),
+            CancellationToken.None);
+        Assert.True(step1Res.Success);
+        Assert.Equal(ExpressionSemantic.Happy, presentation.Current?.Expression);
+        var afterStep1 = session.ReadSnapshot().Cards.Single(c => c.Id == "todo").TodoDetail!.TopItems.Single();
+        Assert.True(afterStep1.Steps![0].IsCompleted);
+        Assert.True(afterStep1.HasIncompleteSteps);
+
+        var step2Res = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.TodoToggleStep, new { todoId = stepped.Id, stepId = entry.Steps[1].Id }),
+            CancellationToken.None);
+        Assert.True(step2Res.Success);
+        var afterStep2 = session.ReadSnapshot().Cards.Single(c => c.Id == "todo").TodoDetail!.TopItems.Single();
+        Assert.False(afterStep2.HasIncompleteSteps);
+
+        var completeRes = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.TodoToggleComplete, new { id = stepped.Id }),
+            CancellationToken.None);
+        Assert.True(completeRes.Success);
+
+        var addRes = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.TodoQuickAdd, new { title = "Urgent fix", priority = "high", dueToday = true }),
+            CancellationToken.None);
+        Assert.True(addRes.Success);
+        var addedEntry = session.ReadSnapshot().Cards.Single(c => c.Id == "todo").TodoDetail!.TopItems.Single();
+        Assert.Equal("high", addedEntry.Priority);
+        var persisted = Assert.Single(todos.ListActive());
+        Assert.Equal(TodoPriority.High, persisted.Priority);
+        Assert.NotNull(persisted.DueAt);
+    }
+
+    [Fact]
+    public async Task Phase3_screen_configure_and_clear_windows_respect_approval()
+    {
+        var awareness = new FakeAwarenessControls(approved: false);
+        awareness.WindowsList.Add(new CompanionAwarenessWindow("tok-1", "Editor", "Code"));
+        using var session = new CardDeckSession(awareness: awareness);
+
+        string? requestedTarget = null;
+        session.HostNavigationRequested += target => requestedTarget = target;
+
+        var blocked = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.ScreenConfigure, new { backgroundEnabled = true }),
+            CancellationToken.None);
+        Assert.False(blocked.Success);
+        Assert.Equal("SCREEN_APPROVAL_REQUIRED", blocked.ErrorCode);
+        Assert.Equal(CardDeckHostNavigationTargets.SettingsAwareness, requestedTarget);
+
+        awareness.Approved = true;
+
+        var configured = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.ScreenConfigure, new { activityContextEnabled = false, backgroundEnabled = true }),
+            CancellationToken.None);
+        Assert.True(configured.Success);
+        var screenDetail = session.ReadSnapshot().Cards.Single(c => c.Id == "screen").ScreenDetail!;
+        Assert.False(screenDetail.ActivityContextEnabled);
+        Assert.True(screenDetail.BackgroundEnabled);
+        Assert.Single(screenDetail.AllowedWindows!);
+
+        var cleared = await session.HandleCommandAsync(Cmd(CardDeckCommands.ScreenClearWindows), CancellationToken.None);
+        Assert.True(cleared.Success);
+        Assert.Empty(session.ReadSnapshot().Cards.Single(c => c.Id == "screen").ScreenDetail!.AllowedWindows!);
+    }
+
+    [Fact]
+    public async Task Phase3_fed_preview_snippet_prompt_and_topic_quick_send_guards()
+    {
+        var file = new FakeFileSelection();
+        using var session = new CardDeckSession(fileSelection: file);
+
+        session.PresentFedFile(new CardDeckFedFileRequest(
+            @"C:\Repo\notes.md",
+            false,
+            "notes.md",
+            "MD",
+            "12 B",
+            "First line snippet",
+            "cobalt",
+            null));
+        var fedCard = session.ReadSnapshot().Cards[0];
+        Assert.Equal("First line snippet", fedCard.FedDetail!.PreviewSnippet);
+
+        var fedRes = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.FedAction, new { cardId = fedCard.Id, prompt = "总结文件重点" }),
+            CancellationToken.None);
+        Assert.True(fedRes.Success);
+        Assert.Equal(@"C:\Repo\notes.md", file.ChosenPath);
+
+        var blankTopic = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.TopicQuickSend, new { text = "   " }),
+            CancellationToken.None);
+        Assert.False(blankTopic.Success);
+        Assert.Equal("TOPIC_TEXT_INVALID", blankTopic.ErrorCode);
+
+        var offlineTopic = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.TopicQuickSend, new { text = "你好" }),
+            CancellationToken.None);
+        Assert.False(offlineTopic.Success);
+        Assert.Equal("TOPIC_MODEL_OFFLINE", offlineTopic.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Knock_ddl_reminders_respect_focus_dnd_and_complete_inline()
+    {
+        var now = DateTimeOffset.Parse("2026-11-20T09:00:00Z");
+        var repo = new InMemoryTodoRepository();
+        var todos = new TodoApplicationService(repo, new FixedTimeProvider(now));
+        var focus = new FakeFocusSessionService();
+        var runtime = new AppRuntime();
+        runtime.SetActiveRole(TestRole);
+        using var presentation = new CompanionPresentation(runtime);
+
+        using var session = new CardDeckSession(
+            focus: focus,
+            todos: todos,
+            runtime: runtime,
+            presentation: presentation,
+            time: new FixedTimeProvider(now));
+
+        // Start Focusing -> DND must prevent auto-opening the deck while still queuing the knock card
+        focus.Start(FocusPreset.Create(25, 5, 1), TestRole.ServantId);
+        var urgent = todos.Create("Submit report", null, TodoPriority.High, now.AddMinutes(15));
+
+        var duringFocus = session.ReadSnapshot();
+        Assert.Equal(CardDeckMode.IdlePeek, duringFocus.Mode);
+        Assert.Equal(1, duringFocus.UnreadCount);
+        var knockCard = Assert.Single(duringFocus.Cards.Where(c => c.Kind == CardKind.Knock));
+        Assert.Equal("DDL 临近", knockCard.Pill);
+        Assert.Equal("Submit report", knockCard.Title);
+
+        // Stop focus -> subsequent knock card opens stack automatically
+        focus.Stop();
+        session.PresentKnock(new CardDeckKnockRequest(
+            "manual-1",
+            "敲门",
+            "休息一下？",
+            "已经忙了一阵子了",
+            PrimaryActionLabel: "去聊聊",
+            RespectDoNotDisturb: true));
+        Assert.Equal(CardDeckMode.Stack, session.ReadSnapshot().Mode);
+        Assert.Equal(ExpressionSemantic.WantsToTalk, presentation.Current?.Expression);
+
+        // Clicking knock action on an inline-completable DDL todo completes it and removes the knock card
+        var knockRes = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.KnockAction, new { cardId = knockCard.Id }),
+            CancellationToken.None);
+        Assert.True(knockRes.Success);
+        Assert.Empty(todos.ListActive());
+        Assert.DoesNotContain(session.ReadSnapshot().Cards, c => c.Id == knockCard.Id);
+        Assert.Equal(ExpressionSemantic.Happy, presentation.Current?.Expression);
+    }
+
+    [Fact]
+    public async Task Fed_text_and_url_create_cards_and_route_to_dialogue()
+    {
+        using var session = new CardDeckSession();
+        var targets = new List<string>();
+        session.HostNavigationRequested += target => targets.Add(target);
+
+        session.PresentFedText("https://example.com/docs/guide");
+        var urlCard = session.ReadSnapshot().Cards[0];
+        Assert.Equal(CardKind.FedFile, urlCard.Kind);
+        Assert.Equal("URL", urlCard.Pill);
+        Assert.Equal("url", urlCard.FedDetail!.SourceKind);
+        Assert.Equal("example.com", urlCard.Title);
+
+        session.PresentFedText("First line of snippet\nSecond line of snippet");
+        var textCard = session.ReadSnapshot().Cards[0];
+        Assert.Equal(CardKind.FedFile, textCard.Kind);
+        Assert.Equal("TEXT", textCard.Pill);
+        Assert.Equal("text", textCard.FedDetail!.SourceKind);
+        Assert.Equal("First line of snippet", textCard.Title);
+
+        var actRes = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.FedAction, new { cardId = textCard.Id, prompt = "总结一下" }),
+            CancellationToken.None);
+        Assert.True(actRes.Success);
+        Assert.Equal(CardDeckMode.IdlePeek, session.ReadSnapshot().Mode);
+        Assert.Equal([CardDeckHostNavigationTargets.Dialogue], targets);
+    }
+
+    [Fact]
+    public async Task Screen_list_and_allow_windows_bind_candidate_when_approved()
+    {
+        var awareness = new FakeAwarenessControls(approved: true);
+        awareness.CandidateWindows.Add(new CompanionAwarenessWindow("cand-1", "Program.cs - Code", "Code"));
+        using var session = new CardDeckSession(awareness: awareness);
+
+        var listRes = await session.HandleCommandAsync(Cmd(CardDeckCommands.ScreenListWindows), CancellationToken.None);
+        Assert.True(listRes.Success);
+
+        var allowRes = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.ScreenAllowWindow, new { token = "cand-1" }),
+            CancellationToken.None);
+        Assert.True(allowRes.Success);
+
+        var bound = Assert.Single(session.ReadSnapshot().Cards.Single(c => c.Id == "screen").ScreenDetail!.AllowedWindows!);
+        Assert.Equal("cand-1", bound.Token);
+        Assert.Equal("Program.cs - Code", bound.Title);
+    }
+
+    [Fact]
+    public void Knock_auto_fades_after_timeout_and_respects_external_fullscreen_dnd()
+    {
+        var clock = new FixedTimeProvider(DateTimeOffset.Parse("2026-11-20T09:00:00Z"));
+        var runtime = new AppRuntime();
+        runtime.SetActiveRole(TestRole);
+        using var presentation = new CompanionPresentation(runtime);
+        using var session = new CardDeckSession(
+            runtime: runtime,
+            presentation: presentation,
+            time: clock);
+
+        // External fullscreen DND prevents knock from popping open the stack while queuing the unread card
+        session.SetExternalDoNotDisturb(true);
+        session.PresentKnock(new CardDeckKnockRequest(
+            "fullscreen-1",
+            "敲门",
+            "全屏免打扰测试",
+            "稍后再看",
+            RespectDoNotDisturb: true));
+        Assert.Equal(CardDeckMode.IdlePeek, session.ReadSnapshot().Mode);
+        Assert.Equal(1, session.ReadSnapshot().UnreadCount);
+
+        // Clear external DND -> knock auto-opens the stack, then auto-fades back to IdlePeek after 8s if untouched
+        session.SetExternalDoNotDisturb(false);
+        session.PresentKnock(new CardDeckKnockRequest(
+            "auto-fade-1",
+            "敲门",
+            "休息提醒",
+            "8 秒未点自动退回卡角",
+            RespectDoNotDisturb: true));
+        Assert.Equal(CardDeckMode.Stack, session.ReadSnapshot().Mode);
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.False(session.EvaluateKnockAutoFade());
+        Assert.Equal(CardDeckMode.Stack, session.ReadSnapshot().Mode);
+
+        clock.Advance(TimeSpan.FromSeconds(4));
+        Assert.True(session.EvaluateKnockAutoFade());
+        Assert.Equal(CardDeckMode.IdlePeek, session.ReadSnapshot().Mode);
+        Assert.Equal(2, session.ReadSnapshot().UnreadCount);
+
+        // Feed hover triggers WantsToTalk reaction with 3-second cooldown
+        presentation.Apply(TestRole, ExpressionSemantic.Neutral);
+        session.NotifyFeedHover(true);
+        Assert.Equal(ExpressionSemantic.WantsToTalk, presentation.Current?.Expression);
+        presentation.Apply(TestRole, ExpressionSemantic.Neutral);
+        session.NotifyFeedHover(true);
+        Assert.Equal(ExpressionSemantic.Neutral, presentation.Current?.Expression);
+        clock.Advance(TimeSpan.FromSeconds(4));
+        session.NotifyFeedHover(true);
+        Assert.Equal(ExpressionSemantic.WantsToTalk, presentation.Current?.Expression);
+    }
+
+    [Fact]
+    public async Task Clipboard_5s_prompt_and_in_memory_image_bytes_import_to_chat_image_selection()
+    {
+        var clock = new FixedTimeProvider(DateTimeOffset.Parse("2026-11-20T10:00:00Z"));
+        var imageSel = new FakeImageSelection();
+        var readerCallCount = 0;
+        using var session = new CardDeckSession(
+            time: clock,
+            imageSelection: imageSel);
+
+        session.RegisterClipboardImageReader(() =>
+        {
+            readerCallCount++;
+            return new CardDeckFedImageBytesRequest(
+                "剪贴板截图",
+                [0x89, 0x50, 0x4E, 0x47],
+                320,
+                180,
+                AccentToken: "cobalt",
+                SourceBadge: "CLIP");
+        });
+
+        // Detection must NOT invoke the pixel reader until user explicitly accepts
+        session.NotifyClipboardImageDetected();
+        Assert.Equal(0, readerCallCount);
+        Assert.True(session.ReadSnapshot().HasClipboardImagePrompt);
+
+        // Expiry after 5 seconds clears the prompt without reading pixels
+        clock.Advance(TimeSpan.FromSeconds(6));
+        Assert.True(session.EvaluateClipboardPromptExpiry());
+        Assert.False(session.ReadSnapshot().HasClipboardImagePrompt);
+        Assert.Equal(0, readerCallCount);
+
+        // Re-detect and accept -> reads pixels once, deals CLIP card, and imports into IChatImageSelection on FedAction
+        session.NotifyClipboardImageDetected();
+        var acceptRes = await session.HandleCommandAsync(Cmd(CardDeckCommands.ClipboardAccept), CancellationToken.None);
+        Assert.True(acceptRes.Success);
+        Assert.Equal(1, readerCallCount);
+        Assert.False(session.ReadSnapshot().HasClipboardImagePrompt);
+        var clipCard = session.ReadSnapshot().Cards[0];
+        Assert.Equal("CLIP", clipCard.Pill);
+        Assert.Equal("image", clipCard.FedDetail!.SourceKind);
+
+        var fedRes = await session.HandleCommandAsync(
+            Cmd(CardDeckCommands.FedAction, new { cardId = clipCard.Id, prompt = "看看报错" }),
+            CancellationToken.None);
+        Assert.True(fedRes.Success);
+        Assert.Equal("image/png", imageSel.ImportedMimeType);
+    }
+
+    private sealed class TextlessReader : IWindowTextReader
+    {
+        private static readonly WindowTextSnapshot Snapshot =
+            new("Fixture window", "Fixture", "", DateTimeOffset.UtcNow, WindowTextReadStatus.NoReadableText);
+
+        public string? CapturedToken { get; private set; }
+        public IReadOnlyList<WindowTextCandidate> ListCandidates() => [new("fixture-token", "Fixture window", "Fixture")];
+        public Task<WindowTextSnapshot> ReadAsync(string candidateToken, CancellationToken cancellationToken) =>
+            Task.FromResult(Snapshot);
+        public Task<WindowTextSnapshot> CaptureAsync(string candidateToken, CancellationToken cancellationToken)
+        {
+            CapturedToken = candidateToken;
+            return Task.FromResult(Snapshot with { Status = WindowTextReadStatus.Visual, VisualPng = [1] });
+        }
+    }
+
+    private sealed class FakeFileSelection : IChatFileSelection
+    {
+        public string? ChosenPath { get; private set; }
+        public bool CanChoose => true;
+        public string? Label => ChosenPath;
+        public Task<ChatFileSelectionResult> AttachAsync(string trustedLocalPath, CancellationToken cancellationToken)
+        {
+            ChosenPath = trustedLocalPath;
+            return Task.FromResult(new ChatFileSelectionResult(true));
+        }
+        public void Clear() => ChosenPath = null;
+    }
+
     private sealed class FakeWorkspaceSelection : IChatWorkspaceSelection
     {
         public string? ChosenPath { get; private set; }
@@ -316,6 +793,7 @@ public sealed class CardDeckSessionTests
     private sealed class FakeImageSelection : IChatImageSelection
     {
         public string? ChosenPath { get; private set; }
+        public string? ImportedMimeType { get; private set; }
         public bool CanChoose => true;
         public string? Label => ChosenPath;
         public string Disclosure => "test";
@@ -325,11 +803,17 @@ public sealed class CardDeckSessionTests
             ChosenPath = nativePicker();
             return Task.FromResult(ChosenPath is not null);
         }
+        public Task<bool> ImportAsync(byte[] bytes, string mimeType, CancellationToken token)
+        {
+            ImportedMimeType = mimeType;
+            return Task.FromResult(bytes.Length > 0);
+        }
         public void Clear() => ChosenPath = null;
     }
 
     private sealed class FakeWindowSelection : IChatWindowSelection
     {
+        public bool DuplicateTitle { get; init; }
         public string? PreviewedToken { get; private set; }
         public bool Attached { get; private set; }
         public bool CanChoose => true;
@@ -339,7 +823,11 @@ public sealed class CardDeckSessionTests
         public SelectedWindowContent? CurrentContent => null;
         public event EventHandler? Changed { add { } remove { } }
         public IReadOnlyList<WindowTextCandidate> ListCandidates() =>
-            [new WindowTextCandidate("tok-code", "Program.cs - Code", "Code")];
+            DuplicateTitle
+                ? [new("tok-code", "Program.cs - Code", "Code"), new("tok-exact", "Program.cs - Code", "Code")]
+                : [new("tok-code", "Program.cs - Code", "Code")];
+        public WindowTextCandidate? IdentifyWindow(nint trustedHandle) =>
+            trustedHandle == 42 ? new("tok-exact", "Program.cs - Code", "Code") : null;
         public Task<WindowTextSnapshot?> PreviewAsync(string candidateToken, CancellationToken cancellationToken)
         {
             PreviewedToken = candidateToken;
@@ -362,7 +850,9 @@ public sealed class CardDeckSessionTests
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private DateTimeOffset _now = now;
+        public void Advance(TimeSpan delta) => _now += delta;
+        public override DateTimeOffset GetUtcNow() => _now;
     }
 
     private sealed class FakeFocusSessionService : IFocusSessionService
@@ -424,6 +914,8 @@ public sealed class CardDeckSessionTests
         private CompanionAwarenessOptions _options = new();
         private long _revision = 1;
         public bool Approved { get; set; } = approved;
+        public List<CompanionAwarenessWindow> WindowsList { get; } = [];
+        public List<CompanionAwarenessWindow> CandidateWindows { get; } = [];
 
         public CompanionAwarenessStatus GetStatus() => new(
             "ctx-1",
@@ -433,7 +925,7 @@ public sealed class CardDeckSessionTests
             ModelApprovalCurrent: Approved,
             Options: _options,
             RequestsUsed: 0,
-            Windows: [],
+            Windows: WindowsList.ToArray(),
             ActivityStatus: "ready");
 
         public ValueTask<CompanionAwarenessStatus> ConfigureAsync(
@@ -448,17 +940,32 @@ public sealed class CardDeckSessionTests
         }
 
         public ValueTask<IReadOnlyList<CompanionAwarenessWindow>> ListWindowsAsync(string contextToken, CancellationToken token) =>
-            ValueTask.FromResult<IReadOnlyList<CompanionAwarenessWindow>>([]);
+            ValueTask.FromResult<IReadOnlyList<CompanionAwarenessWindow>>(
+                (CandidateWindows.Count > 0 ? CandidateWindows : WindowsList).ToArray());
 
         public ValueTask<CompanionAwarenessStatus> AllowWindowAsync(
             string contextToken,
             long expectedRevision,
             string candidateToken,
-            CancellationToken token) => ValueTask.FromResult(GetStatus());
+            CancellationToken token)
+        {
+            var match = (CandidateWindows.Count > 0 ? CandidateWindows : WindowsList)
+                .FirstOrDefault(w => w.Token == candidateToken)
+                ?? throw new InvalidOperationException("AWARENESS_STALE_OR_UNAVAILABLE");
+            WindowsList.Clear();
+            WindowsList.Add(match);
+            _revision++;
+            return ValueTask.FromResult(GetStatus());
+        }
 
         public ValueTask<CompanionAwarenessStatus> ClearWindowsAsync(
             string contextToken,
             long expectedRevision,
-            CancellationToken token) => ValueTask.FromResult(GetStatus());
+            CancellationToken token)
+        {
+            WindowsList.Clear();
+            _revision++;
+            return ValueTask.FromResult(GetStatus());
+        }
     }
 }

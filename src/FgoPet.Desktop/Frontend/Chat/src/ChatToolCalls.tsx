@@ -175,7 +175,11 @@ export function ChatToolCalls({
             aria-hidden="true"
           />
         </button>
-        <div className="tool-calls-collapse" aria-hidden={!expanded}>
+        <div
+          className="tool-calls-collapse"
+          aria-hidden={!expanded}
+          inert={!expanded}
+        >
           <div className="tool-calls-list">
             <div className="tool-calls-items">
               {calls.map((call, index) => (

@@ -1,12 +1,14 @@
 # Web Search Plugin
 
-`CaptureAuthorization(scope)` returns a host-only revocation callback for the opt-in Dialogue sticker collector's existing DuckDuckGo grant. It becomes false on settings changes, scope loss, unavailable runtime or plugin stop. The separately authorized background material researcher uses `DuckDuckGoOnly`, which rejects any other provider at invocation. Agent Reach grants only foreground public search.
+`CaptureAuthorization(scope)` returns a host-only revocation callback for the opt-in Dialogue sticker collector's DuckDuckGo grant. It becomes false on settings changes, scope loss, unavailable runtime or plugin stop. The background material researcher uses `ForRecipient` to bind each query to its separately authorized search provider. The tool checks the active Web Search grant at dispatch and skips cross-provider fallback.
 
 `WebSearchPlugin` contributes the read-only `web.search` tool to the Native runtime. It uses the bundled DDGS DuckDuckGo helper first. If DuckDuckGo reports a rate limit or block, the host may send the same query once to Exa through the installed Agent Reach 1.6.1 adapter. Full-page reading remains the separately authorized Browser capability.
 
 General research does not require a browser connection. The tool description guides focused follow-up searches for missing facts, candidate names and relevant source domains, then comparison of supported findings. A returned link or snippet does not attest that the destination page was read or that current availability was verified.
 
 ## Host and configuration
+
+The optional [CodeBuddy connector](../../tools/integrations/codebuddy-search/README.md) runs independently and is distributed separately for local use. Its launcher starts the authenticated loopback search bridge and desktop with one temporary process credential. Account tokens are held in Windows Credential Manager and refreshed by the connector. A desktop process started with that credential offers CodeBuddy when enabling search. Existing grants retain their stored provider. CodeBuddy grants authorize foreground public searches through Tencent. The legacy `dsh-codebuddy` identifier and launch environment variable remain compatible with existing local integrations.
 
 The host supplies the current grant, current role/conversation/project scope, the existing `IBoundedProcessRunner`, and the absolute path `WebSearch/FgoPet.WebSearch.exe` beneath the application directory. The public constructor is:
 

@@ -1,12 +1,14 @@
 import React from "react";
 import {
   AppWindow,
+  Bell,
   Check,
   Eye,
   EyeOff,
   FileText,
   Folder,
   Image as ImageIcon,
+  Link2,
   Maximize2,
   MessageCircle,
   Pause,
@@ -14,6 +16,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { CardDeckItem } from "../types";
+import type { FocusPresetControls } from "../useFocusPreset";
+import { ChatEnvelopeV } from "./ChatEnvelopeV";
+import { FocusIv } from "./FocusIv";
+import { TodoV } from "./TodoV";
 
 export function cardGradientClass(kind: CardDeckItem["kind"]): string {
   switch (kind) {
@@ -47,17 +53,20 @@ function accentShellClass(accentToken?: string | null): string {
   }
 }
 
-function FedFallbackIcon({ card }: { card: CardDeckItem }) {
+export function FedFallbackIcon({ card, size = 38 }: { card: CardDeckItem; size?: number }) {
   if (card.kind === "fedWindow") {
-    return <AppWindow size={38} color="#262033" />;
+    return <AppWindow size={size} color="#262033" />;
   }
   if (card.fedDetail?.sourceKind === "folder") {
-    return <Folder size={38} color="#6e4500" />;
+    return <Folder size={size} color="#6e4500" />;
   }
   if (card.fedDetail?.sourceKind === "image") {
-    return <ImageIcon size={38} color="#47257d" />;
+    return <ImageIcon size={size} color="#47257d" />;
   }
-  return <FileText size={38} color="#27378a" />;
+  if (card.fedDetail?.sourceKind === "url") {
+    return <Link2 size={size} color="#27378a" />;
+  }
+  return <FileText size={size} color="#27378a" />;
 }
 
 function MedallionGlyph({ card }: { card: CardDeckItem }) {
@@ -67,8 +76,9 @@ function MedallionGlyph({ card }: { card: CardDeckItem }) {
     case "todo":
       return <Check size={19} strokeWidth={2.4} />;
     case "topic":
-    case "knock":
       return <MessageCircle size={18} />;
+    case "knock":
+      return <Bell size={18} />;
     case "screen":
       return card.primaryActive ? <Eye size={18} /> : <EyeOff size={18} />;
     case "fedFile":
@@ -80,24 +90,122 @@ function MedallionGlyph({ card }: { card: CardDeckItem }) {
 interface DeckCardProps {
   card: CardDeckItem;
   iconDataUrl?: string | null;
+  busy?: boolean;
+  interactive?: boolean;
+  errorText?: string | null;
+  isOfflineModel?: boolean;
+  fedWindowCard?: CardDeckItem | null;
+  fedFileCard?: CardDeckItem | null;
   onPrimaryAction: (card: CardDeckItem) => void;
-  onExpand: (card: CardDeckItem) => void;
+  onExpand: (card: CardDeckItem, progress?: number) => Promise<void>;
+  onFocusStop: () => void;
+  onTodoToggleComplete?: (id: string) => Promise<boolean>;
+  onOpenHostDialogue?: () => void;
+  showFocusCompletion: boolean;
+  focusPreset: FocusPresetControls;
+  onLayoutSettled: () => void;
 }
 
 export const DeckCard: React.FC<DeckCardProps> = ({
   card,
   iconDataUrl,
+  busy = false,
+  interactive = true,
+  errorText,
+  isOfflineModel = true,
+  fedWindowCard = null,
+  fedFileCard = null,
   onPrimaryAction,
   onExpand,
+  onFocusStop,
+  onTodoToggleComplete,
+  onOpenHostDialogue,
+  showFocusCompletion,
+  focusPreset,
+  onLayoutSettled,
 }) => {
   const isIconShell = Boolean(card.visualShell?.preferBlurTextPane);
 
+  if (card.kind === "focus" && card.focusDetail) {
+    return (
+      <FocusIv
+        focus={card.focusDetail}
+        interactive={interactive}
+        busy={busy}
+        errorText={errorText}
+        onToggle={() => onPrimaryAction(card)}
+        onOpen={(progress) => onExpand(card, progress)}
+        onStop={onFocusStop}
+        showFocusCompletion={showFocusCompletion}
+        preset={focusPreset}
+        onLayoutSettled={onLayoutSettled}
+      />
+    );
+  }
+
+  if (card.kind === "todo" && card.todoDetail) {
+    return (
+      <TodoV
+        todo={card.todoDetail}
+        interactive={interactive}
+        busy={busy}
+        errorText={errorText}
+        onOpen={(progress) => onExpand(card, progress)}
+        onToggleComplete={onTodoToggleComplete}
+        onLayoutSettled={onLayoutSettled}
+      />
+    );
+  }
+
+  if (card.kind === "topic" && card.topicDetail) {
+    return (
+      <ChatEnvelopeV
+        topic={card.topicDetail}
+        isOfflineModel={isOfflineModel}
+        fedWindowCard={fedWindowCard}
+        fedFileCard={fedFileCard}
+        interactive={interactive}
+        errorText={errorText}
+        onOpen={(progress) => onExpand(card, progress)}
+        onOpenHostDialogue={onOpenHostDialogue}
+        onLayoutSettled={onLayoutSettled}
+      />
+    );
+  }
+
   if (isIconShell) {
+    const topMeta = card.fedDetail?.displayMeta;
+    const showTopMeta = Boolean(topMeta && topMeta !== card.pill);
+    const busyLabel = card.kind === "fedWindow" ? "读取中…" : "挂载中…";
+
     return (
       <div
         className={`deck-card icon-shell-card ${accentShellClass(card.visualShell?.accentToken)}`}
         style={{ padding: 0 }}
       >
+        {showTopMeta && (
+          <span
+            className="frosted-pill"
+            style={{
+              position: "absolute",
+              top: 11,
+              left: 12,
+              zIndex: 4,
+              fontSize: "10.5px",
+              fontWeight: 600,
+              fontFamily: "\"Cascadia Mono\", \"Consolas\", monospace",
+              padding: "2px 7px",
+              borderRadius: "999px",
+              maxWidth: 74,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              pointerEvents: "none",
+            }}
+          >
+            {topMeta}
+          </span>
+        )}
         <span
           className="frosted-pill"
           style={{
@@ -109,7 +217,7 @@ export const DeckCard: React.FC<DeckCardProps> = ({
             fontWeight: 600,
             padding: "2px 9px",
             borderRadius: "999px",
-            maxWidth: 88,
+            maxWidth: 68,
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -177,63 +285,62 @@ export const DeckCard: React.FC<DeckCardProps> = ({
             >
               {card.title}
             </div>
-            <div
-              style={{
-                fontSize: "11.5px",
-                color: "rgba(25, 24, 31, 0.74)",
-                marginTop: 2,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-              }}
-            >
-              {card.subtitle}
-            </div>
+            {errorText ? (
+              <div className="deck-card-error-text" title={errorText}>
+                {errorText}
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontSize: "11.5px",
+                  color: "rgba(25, 24, 31, 0.74)",
+                  marginTop: 2,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {card.subtitle}
+              </div>
+            )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-            <span
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button
+              type="button"
+              data-no-drag="true"
+              disabled={busy}
+              className="action-chip primary"
               style={{
                 flex: 1,
                 minWidth: 0,
+                padding: "5px 8px",
                 fontSize: "11px",
-                fontFamily: "\"Cascadia Mono\", \"Consolas\", monospace",
-                color: "rgba(25, 24, 31, 0.64)",
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
               }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPrimaryAction(card);
+              }}
             >
-              {card.fedDetail?.displayMeta ?? card.pill}
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+              {busy ? busyLabel : card.primaryActionLabel}
+            </button>
+            {card.canExpand && (
               <button
                 type="button"
                 data-no-drag="true"
-                className="action-chip primary"
-                style={{ padding: "5px 9px", fontSize: "11px", whiteSpace: "nowrap" }}
+                className="corner-btn frosted-pill"
+                aria-label={`展开 ${card.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onPrimaryAction(card);
+                  onExpand(card);
                 }}
               >
-                {card.primaryActionLabel}
+                <Maximize2 size={12} />
               </button>
-              {card.canExpand && (
-                <button
-                  type="button"
-                  data-no-drag="true"
-                  className="corner-btn frosted-pill"
-                  aria-label={`展开 ${card.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onExpand(card);
-                  }}
-                >
-                  <Maximize2 size={12} />
-                </button>
-              )}
-            </div>
+            )}
           </div>
         </div>
       </div>
@@ -241,12 +348,12 @@ export const DeckCard: React.FC<DeckCardProps> = ({
   }
 
   return (
-    <div className={`deck-card ${cardGradientClass(card.kind)}`} style={{ padding: "14px 14px 13px" }}>
+    <div className={`deck-card ${cardGradientClass(card.kind)}`} style={{ padding: "10px 12px" }}>
       {/* Top Row: Large Light Editorial Index + Frosted Pill */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 6 }}>
         <span
           style={{
-            fontSize: "38px",
+            fontSize: "28px",
             fontWeight: 300,
             letterSpacing: "-0.04em",
             lineHeight: 0.92,
@@ -277,6 +384,7 @@ export const DeckCard: React.FC<DeckCardProps> = ({
         <button
           type="button"
           data-no-drag="true"
+          disabled={busy}
           className={`medallion-btn ${card.primaryActive ? "is-active" : ""}`}
           title={card.primaryActionLabel}
           aria-label={card.primaryActionLabel}
@@ -309,15 +417,16 @@ export const DeckCard: React.FC<DeckCardProps> = ({
           <div
             style={{
               fontSize: "11.5px",
-              fontWeight: 500,
-              color: "var(--card-sub)",
+              fontWeight: errorText ? 600 : 500,
+              color: errorText ? "var(--card-ink)" : "var(--card-sub)",
               marginTop: 3,
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis",
             }}
+            title={errorText ?? undefined}
           >
-            {card.subtitle}
+            {errorText ?? card.subtitle}
           </div>
         </div>
         {card.canExpand && (

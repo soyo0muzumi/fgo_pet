@@ -306,6 +306,7 @@
   line-height: 1.5;
   color: var(--error);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .compact-conversation .tool-calls {

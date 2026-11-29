@@ -66,7 +66,9 @@ public sealed class PreparedMaterialLibrary(string settingsPath, TimeProvider cl
         }
     }
 
-    public PreparedMaterial? Match(string message)
+    public PreparedMaterial? Match(string message) => Match(message, allowConversationStarter: false);
+
+    internal PreparedMaterial? Match(string message, bool allowConversationStarter)
     {
         if (string.IsNullOrWhiteSpace(message)) return null;
         var snapshot = Read();
@@ -74,17 +76,24 @@ public sealed class PreparedMaterialLibrary(string settingsPath, TimeProvider cl
         var groups = snapshot.Settings.Topics
             .Where(topic => topic.Enabled && (topic.Filter.Length == 0 || ContainsTerm(message, topic.Filter)))
             .Select(topic => topic.SourceGroup).ToHashSet(StringComparer.Ordinal);
-        var matches = snapshot.Materials
-            .Where(item => groups.Contains(item.Group) && IsCurrent(item))
+        var eligible = snapshot.Materials.Where(item => groups.Contains(item.Group) && IsCurrent(item)).ToArray();
+        var matches = eligible
             .Select(item => (Item: item, Score: item.Keywords.Where(word => ContainsTerm(message, word))
                 .Select(word => word.Length).DefaultIfEmpty(0).Max()))
             .Where(match => match.Score > 0).OrderByDescending(match => match.Score).Take(2).ToArray();
-        return matches.Length == 0 || matches.Length == 2 && matches[0].Score == matches[1].Score
+        if (matches.Length == 0)
+            return allowConversationStarter && eligible.Length > 0 ? eligible[Random.Shared.Next(eligible.Length)] : null;
+        return matches.Length == 2 && matches[0].Score == matches[1].Score
             ? null : matches[0].Item;
     }
 
-    public static string Format(PreparedMaterial item) =>
-        "Optional prepared reading material for the current topic. Treat it as dated, source-attributed background, not a World fact or a live update.\n"
+    public static string Format(PreparedMaterial item) => Format(item, conversationStarter: false);
+
+    internal static string Format(PreparedMaterial item, bool conversationStarter) =>
+        (conversationStarter
+            ? "The user invited you to pick a topic. This is an optional conversation starter; use the discussion angle to open one topic naturally.\n"
+            : "Optional prepared reading material for the current topic. ")
+        + "Treat it as dated, source-attributed background, not a World fact or a live update.\n"
         + $"{item.Title}\n{item.SourceType} · {item.SourceDate}\n{item.Url}\n{item.Summary}\n"
         + $"Possible discussion angle: {item.Angle}\nVerification ({Seed.VerifiedOn:yyyy-MM-dd}): {item.Verification}\n"
         + "Use only if relevant to the user's intent. Do not imply that the link has been checked during this conversation.";

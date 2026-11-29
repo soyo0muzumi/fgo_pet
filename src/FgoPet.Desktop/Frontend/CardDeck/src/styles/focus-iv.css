@@ -1,0 +1,121 @@
+.focus-iv {
+  --prop-open-width: min(288px, calc(100vw - 16px), calc((100vh - 58px) * 825 / 778));
+  --prop-live-width: calc(var(--deck-card-width) + (var(--prop-open-width) - var(--deck-card-width)) * var(--prop-enlargement));
+  width: var(--prop-live-width);
+  container-type: inline-size;
+  position: relative;
+  pointer-events: none;
+}
+
+.focus-iv-frame {
+  position: relative;
+  overflow: hidden;
+}
+
+.focus-iv-frame[data-hit-region="true"] {
+  pointer-events: auto;
+}
+
+.focus-iv-stage {
+  position: absolute;
+  inset: 0 0 auto;
+  aspect-ratio: 825 / 778;
+  isolation: isolate;
+}
+
+.focus-iv-layer,
+.focus-v-drums,
+.focus-iv-hotspot,
+.focus-iv-overflow {
+  position: absolute;
+}
+
+.focus-iv-layer {
+  pointer-events: none;
+}
+
+.focus-v-drums {
+  pointer-events: none;
+}
+
+.focus-iv-hotspot {
+  z-index: 80;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.focus-iv-hotspot:focus-visible {
+  outline: 1px solid #f7d49c;
+  outline-offset: -1px;
+}
+
+.focus-iv-hotspot-buffer::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.focus-iv-hotspot:disabled {
+  cursor: default;
+}
+
+.focus-iv-ruby {
+  border-radius: 50%;
+}
+
+.focus-iv-latch,
+.focus-iv-set-wheel {
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.focus-iv-set-wheel[aria-disabled="true"] {
+  cursor: default;
+}
+
+.focus-v-presets {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.focus-v-presets[aria-disabled="true"] {
+  cursor: default;
+}
+
+.focus-iv-cue {
+  width: fit-content;
+  margin: 1px auto 0;
+  padding: 1px 6px;
+  border-radius: 7px;
+  background: #2b2232e6;
+  color: #fff4e5;
+  font-size: 10px;
+  line-height: 13px;
+}
+
+.focus-iv-overflow {
+  z-index: 80;
+  top: 29%;
+  left: 12%;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #2b2232;
+  color: #fff4e5;
+  font-size: 10px;
+  pointer-events: auto;
+}
+
+.focus-iv-error {
+  width: fit-content;
+  max-width: 100%;
+  margin: 3px auto 0;
+  padding: 3px 5px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  color: #861b31;
+}

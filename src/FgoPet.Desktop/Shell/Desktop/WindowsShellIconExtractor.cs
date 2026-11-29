@@ -23,6 +23,13 @@ internal static class WindowsShellIconExtractor
     private const uint WmGetIcon = 0x007F;
     private const uint SmtoAbortIfHung = 0x0002;
     private const int GclpHIcon = -14;
+    private const uint CfBitmap = 2;
+    private const uint CfDib = 8;
+    private const uint CfDibV5 = 17;
+    private const int Srccopy = 0x00CC0020;
+    private const int MaxCapturedImageDimension = 4096;
+    private const long MaxCapturedImagePixels = 4_194_304;
+    private const int MaxCapturedImageBytes = 8 * 1024 * 1024;
 
     private static readonly Guid ShellItemImageFactoryIid = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
 
@@ -33,8 +40,9 @@ internal static class WindowsShellIconExtractor
 
     private static readonly HashSet<string> SnippetExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".txt", ".md", ".json", ".cs", ".ts", ".tsx", ".js", ".jsx",
-        ".py", ".xml", ".xaml", ".yml", ".yaml", ".csv", ".log",
+        ".txt", ".md", ".rst", ".adoc", ".csv", ".tsv", ".json", ".xml", ".xaml", ".yaml", ".yml", ".toml",
+        ".cs", ".csproj", ".py", ".js", ".jsx", ".ts", ".tsx", ".html", ".css", ".sql", ".rs", ".go",
+        ".java", ".kt", ".c", ".cpp", ".h", ".hpp", ".swift", ".rb", ".sh", ".ps1", ".log",
     };
 
     public static bool IsSafeLocalPath(string? path)
@@ -68,10 +76,33 @@ internal static class WindowsShellIconExtractor
     public static bool IsImageExtension(string? extension) =>
         !string.IsNullOrEmpty(extension) && ImageExtensions.Contains(extension);
 
+    public static bool HasDroppablePayload(IDataObject? data) =>
+        data is not null
+        && (data.GetDataPresent(DataFormats.FileDrop)
+            || data.GetDataPresent(DataFormats.UnicodeText)
+            || data.GetDataPresent(DataFormats.Text));
+
     public static IReadOnlyList<string> TryExtractDroppedLocalPaths(IDataObject? data, int maxCount = 5)
     {
-        if (data is null || !data.GetDataPresent(DataFormats.FileDrop))
+        if (data is null)
         {
+            return [];
+        }
+
+        if (!data.GetDataPresent(DataFormats.FileDrop))
+        {
+            var rawText = ReadRawDroppedText(data)?.Trim();
+            if (!string.IsNullOrWhiteSpace(rawText)
+                && !rawText.Contains('\n')
+                && !rawText.Contains('\r')
+                && IsSafeLocalPath(rawText))
+            {
+                var full = Path.GetFullPath(rawText);
+                if (File.Exists(full) || Directory.Exists(full))
+                {
+                    return [full];
+                }
+            }
             return [];
         }
 
@@ -102,6 +133,54 @@ internal static class WindowsShellIconExtractor
         return result;
     }
 
+    public static string? TryExtractDroppedText(IDataObject? data, int maxChars = 4000)
+    {
+        if (data is null || data.GetDataPresent(DataFormats.FileDrop))
+        {
+            return null;
+        }
+
+        var raw = ReadRawDroppedText(data);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        if (!trimmed.Contains('\n') && !trimmed.Contains('\r') && IsSafeLocalPath(trimmed))
+        {
+            try
+            {
+                var full = Path.GetFullPath(trimmed);
+                if (File.Exists(full) || Directory.Exists(full))
+                {
+                    return null;
+                }
+            }
+            catch (Exception)
+            {
+                // Treat non-resolvable strings as plain text
+            }
+        }
+
+        return trimmed.Length <= maxChars ? trimmed : trimmed[..maxChars];
+    }
+
+    private static string? ReadRawDroppedText(IDataObject data)
+    {
+        if (data.GetDataPresent(DataFormats.UnicodeText)
+            && data.GetData(DataFormats.UnicodeText) is string unicode)
+        {
+            return unicode;
+        }
+        if (data.GetDataPresent(DataFormats.Text)
+            && data.GetData(DataFormats.Text) is string plain)
+        {
+            return plain;
+        }
+        return null;
+    }
+
     public static string FormatFileSize(long bytes)
     {
         if (bytes < 0) return "0 B";
@@ -122,13 +201,11 @@ internal static class WindowsShellIconExtractor
         {
             return "rose";
         }
-        if (ext is ".xls" or ".xlsx" or ".csv")
+        if (ext is ".xls" or ".xlsx" or ".csv" or ".tsv")
         {
             return "emerald";
         }
-        if (ext is ".cs" or ".ts" or ".tsx" or ".js" or ".jsx" or ".py" or ".json"
-            or ".xml" or ".xaml" or ".html" or ".css" or ".doc" or ".docx"
-            or ".md" or ".txt" or ".yml" or ".yaml" or ".log")
+        if (ext is ".doc" or ".docx" || (!string.IsNullOrEmpty(ext) && SnippetExtensions.Contains(ext)))
         {
             return "cobalt";
         }
@@ -507,6 +584,172 @@ internal static class WindowsShellIconExtractor
         return "data:image/png;base64," + Convert.ToBase64String(output.ToArray());
     }
 
+    /// <summary>
+    /// Checks Win32 clipboard format metadata for an image without opening or reading any pixel data.
+    /// </summary>
+    public static bool HasClipboardImageFormat() =>
+        NativeMethods.IsClipboardFormatAvailable(CfDib)
+        || NativeMethods.IsClipboardFormatAvailable(CfDibV5)
+        || NativeMethods.IsClipboardFormatAvailable(CfBitmap);
+
+    public static bool TryEncodeBitmapSourcePngAndThumbnail(
+        BitmapSource? source,
+        out byte[] fullPngBytes,
+        out string? thumbDataUrl,
+        out int width,
+        out int height)
+    {
+        fullPngBytes = [];
+        thumbDataUrl = null;
+        width = 0;
+        height = 0;
+
+        if (source is null) return false;
+        width = source.PixelWidth;
+        height = source.PixelHeight;
+        if (width <= 0
+            || height <= 0
+            || width > MaxCapturedImageDimension
+            || height > MaxCapturedImageDimension
+            || (long)width * height > MaxCapturedImagePixels)
+        {
+            return false;
+        }
+
+        try
+        {
+            var fullEncoder = new PngBitmapEncoder();
+            fullEncoder.Frames.Add(BitmapFrame.Create(source));
+            using var fullStream = new MemoryStream();
+            fullEncoder.Save(fullStream);
+            if (fullStream.Length is <= 0 or > MaxCapturedImageBytes)
+            {
+                return false;
+            }
+            fullPngBytes = fullStream.ToArray();
+
+            BitmapSource thumbSource = source;
+            var maxEdge = Math.Max(width, height);
+            if (maxEdge > 256)
+            {
+                var scale = 256.0 / maxEdge;
+                var transformed = new TransformedBitmap(source, new ScaleTransform(scale, scale));
+                transformed.Freeze();
+                thumbSource = transformed;
+            }
+            thumbDataUrl = EncodeBitmapSourceToPngDataUrl(thumbSource);
+            return true;
+        }
+        catch (Exception)
+        {
+            fullPngBytes = [];
+            thumbDataUrl = null;
+            return false;
+        }
+    }
+
+    public static CardDeckFedImageBytesRequest? TryReadClipboardImage(CardDeckIconStore? iconStore)
+    {
+        if (!HasClipboardImageFormat()) return null;
+
+        try
+        {
+            if (!Clipboard.ContainsImage()) return null;
+            var image = Clipboard.GetImage();
+            if (!TryEncodeBitmapSourcePngAndThumbnail(image, out var fullPng, out var thumbDataUrl, out var w, out var h))
+            {
+                return null;
+            }
+
+            var iconId = thumbDataUrl is not null ? iconStore?.RegisterPngDataUrl(thumbDataUrl) : null;
+            return new CardDeckFedImageBytesRequest(
+                "剪贴板截图",
+                fullPng,
+                w,
+                h,
+                iconId,
+                "cobalt",
+                "CLIP");
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    public static CardDeckFedImageBytesRequest? TryCaptureScreenRegion(
+        int leftPx,
+        int topPx,
+        int widthPx,
+        int heightPx,
+        CardDeckIconStore? iconStore)
+    {
+        if (widthPx < 16
+            || heightPx < 16
+            || widthPx > MaxCapturedImageDimension
+            || heightPx > MaxCapturedImageDimension
+            || (long)widthPx * heightPx > MaxCapturedImagePixels)
+        {
+            return null;
+        }
+
+        var screenDc = NativeMethods.GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero) return null;
+
+        var memDc = IntPtr.Zero;
+        var hBitmap = IntPtr.Zero;
+        var oldObj = IntPtr.Zero;
+        try
+        {
+            memDc = NativeMethods.CreateCompatibleDC(screenDc);
+            if (memDc == IntPtr.Zero) return null;
+
+            hBitmap = NativeMethods.CreateCompatibleBitmap(screenDc, widthPx, heightPx);
+            if (hBitmap == IntPtr.Zero) return null;
+
+            oldObj = NativeMethods.SelectObject(memDc, hBitmap);
+            if (!NativeMethods.BitBlt(memDc, 0, 0, widthPx, heightPx, screenDc, leftPx, topPx, Srccopy))
+            {
+                return null;
+            }
+
+            NativeMethods.SelectObject(memDc, oldObj);
+            oldObj = IntPtr.Zero;
+
+            var source = Imaging.CreateBitmapSourceFromHBitmap(
+                hBitmap,
+                IntPtr.Zero,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
+            source.Freeze();
+            if (!TryEncodeBitmapSourcePngAndThumbnail(source, out var fullPng, out var thumbDataUrl, out var w, out var h))
+            {
+                return null;
+            }
+
+            var iconId = thumbDataUrl is not null ? iconStore?.RegisterPngDataUrl(thumbDataUrl) : null;
+            return new CardDeckFedImageBytesRequest(
+                "框选截图",
+                fullPng,
+                w,
+                h,
+                iconId,
+                "emerald",
+                "SNAP");
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            if (oldObj != IntPtr.Zero && memDc != IntPtr.Zero) NativeMethods.SelectObject(memDc, oldObj);
+            if (hBitmap != IntPtr.Zero) NativeMethods.DeleteObject(hBitmap);
+            if (memDc != IntPtr.Zero) NativeMethods.DeleteDC(memDc);
+            _ = NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
     private static IntPtr? QueryWindowIconHandle(IntPtr hwnd, int iconKind)
     {
         var sent = NativeMethods.SendMessageTimeout(
@@ -647,6 +890,36 @@ internal static class WindowsShellIconExtractor
 
         [DllImport("user32.dll")]
         internal static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool IsClipboardFormatAvailable(uint format);
+
+        [DllImport("gdi32.dll")]
+        internal static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        internal static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+
+        [DllImport("gdi32.dll")]
+        internal static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+
+        [DllImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool BitBlt(
+            IntPtr hdcDest,
+            int nXDest,
+            int nYDest,
+            int nWidth,
+            int nHeight,
+            IntPtr hdcSrc,
+            int nXSrc,
+            int nYSrc,
+            int dwRop);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern IntPtr SendMessageTimeout(

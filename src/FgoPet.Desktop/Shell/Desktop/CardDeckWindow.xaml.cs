@@ -13,6 +13,7 @@ public partial class CardDeckWindow : Window
 {
     public const double DefaultWidthDip = 540;
     public const double DefaultHeightDip = 300;
+    public const double ExpandedPropHeightDip = 348;
 
     private const int WmNcHitTest = 0x0084;
     private const int WmDpiChanged = 0x02E0;
@@ -53,6 +54,7 @@ public partial class CardDeckWindow : Window
 
     public event Action? EscapePressed;
     public event Action<IReadOnlyList<string>>? FilesDropped;
+    public event Action<string>? TextDropped;
     public event Action<bool>? FileDragHoverChanged;
 
     public Dpi2 CurrentDpi => _dpi;
@@ -78,6 +80,13 @@ public partial class CardDeckWindow : Window
         _mode = mode;
         _side = NormalizeSide(side);
         if (mode == CardDeckMode.IdlePeek) EndPointerDrag();
+    }
+
+    internal bool TryRequestCollapse()
+    {
+        if (_surface is not { State: WebSurfaceState.Ready }) return false;
+        _surface.PostEvent(new { type = "deck.collapseRequested" });
+        return true;
     }
 
     private static string NormalizeSide(string side) => side switch
@@ -194,12 +203,12 @@ public partial class CardDeckWindow : Window
     {
         if (e.Key != Key.Escape) return;
         e.Handled = true;
-        EscapePressed?.Invoke();
+        if (!e.IsRepeat) EscapePressed?.Invoke();
     }
 
     private void OnWindowPreviewDragOver(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (!WindowsShellIconExtractor.HasDroppablePayload(e.Data)) return;
         e.Effects = DragDropEffects.Copy;
         e.Handled = true;
         FileDragHoverChanged?.Invoke(true);
@@ -207,19 +216,25 @@ public partial class CardDeckWindow : Window
 
     private void OnWindowPreviewDragLeave(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (!WindowsShellIconExtractor.HasDroppablePayload(e.Data)) return;
         FileDragHoverChanged?.Invoke(false);
     }
 
     private void OnWindowPreviewDrop(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (!WindowsShellIconExtractor.HasDroppablePayload(e.Data)) return;
         e.Handled = true;
         FileDragHoverChanged?.Invoke(false);
         var paths = WindowsShellIconExtractor.TryExtractDroppedLocalPaths(e.Data);
         if (paths.Count > 0)
         {
             FilesDropped?.Invoke(paths);
+            return;
+        }
+        var text = WindowsShellIconExtractor.TryExtractDroppedText(e.Data);
+        if (text is not null)
+        {
+            TextDropped?.Invoke(text);
         }
     }
 

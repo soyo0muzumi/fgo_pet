@@ -25,6 +25,7 @@ public sealed class TopicMaterialPromptTests
     [InlineData("帮我写一段说明")]
     [InlineData("打开浏览器")]
     [InlineData("分析这个架构")]
+    [InlineData("查一下韦布望远镜的资料")]
     public void Topic_material_is_not_offered_during_closure_or_explicit_tasks(string user)
     {
         var prompt = new PromptComposer().Compose(Context(user), Route, Budget);
@@ -34,8 +35,10 @@ public sealed class TopicMaterialPromptTests
 
     [Theory]
     [InlineData("今天来随便聊聊吧")]
+    [InlineData("你有什么想聊的话题？")]
     [InlineData("最近感觉研究越做越复杂")]
     [InlineData("继续")]
+    [InlineData("我对韦布望远镜的红外观测挺好奇的")]
     public void Topic_material_is_a_single_candidate_during_open_chat_or_discussion(string user)
     {
         var prompt = new PromptComposer().Compose(Context(user), Route, Budget);

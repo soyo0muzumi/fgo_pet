@@ -334,6 +334,9 @@ public sealed class MashExpressionV02Tests
     [InlineData("中午好，周末放假了，好开心")]
     [InlineData("来聊聊天吧")]
     [InlineData("随便聊聊，你来找个话题")]
+    [InlineData("你有什么想聊的话题？")]
+    [InlineData("玛修，今天想聊点什么？")]
+    [InlineData("帮我找个话题")]
     public void Open_chat_invitations_allow_one_topic_without_turning_into_a_service_request(string user)
     {
         var plan = MashExpressionV02.Select(Context(user));

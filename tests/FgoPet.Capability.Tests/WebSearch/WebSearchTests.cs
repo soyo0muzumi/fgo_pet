@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using FgoPet.Extensibility;
@@ -9,6 +10,100 @@ namespace FgoPet.Capability.Tests.WebSearch;
 
 public sealed class WebSearchTests
 {
+    [Fact]
+    public async Task Dsh_grant_without_a_configured_bridge_fails_closed_without_running_another_provider()
+    {
+        using var runner = new Runner();
+        await using var plugin = Create(runner, () => Grant with { Provider = "dsh-codebuddy" });
+        await plugin.StartAsync(default);
+
+        var result = await Invoke(plugin, new { query = "public fixture" });
+
+        Assert.Equal("WEB_SEARCH_DSH_BRIDGE_MISSING", result.ErrorCode);
+        Assert.Equal(0, runner.Calls);
+    }
+
+    [Fact]
+    public async Task Dsh_bridge_requires_its_own_grant_and_returns_the_existing_source_contract()
+    {
+        const string token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        using var runner = new Runner((_, _) => Task.FromResult(Response(Fixture)));
+        var grant = Grant;
+        var calls = 0;
+        var bridge = DshSearchBridge.Create(token, new SearchHttpHandler(async (request, cancellation) =>
+        {
+            calls++;
+            Assert.Equal("http://127.0.0.1:8327/v1/search", request.RequestUri?.AbsoluteUri);
+            Assert.Equal(token, request.Headers.Authorization?.Parameter);
+            using var input = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellation));
+            Assert.Equal(1, input.RootElement.GetProperty("protocolVersion").GetInt32());
+            Assert.Equal("public fixture", input.RootElement.GetProperty("query").GetString());
+            Assert.Equal(3, input.RootElement.EnumerateObject().Count());
+            return new(HttpStatusCode.OK) { Content = new StringContent(Fixture, Encoding.UTF8, "application/json") };
+        }));
+        await using var plugin = new WebSearchPlugin(() => grant, _ => true, runner, runner.WorkerPath, dshBridge: bridge);
+        await plugin.StartAsync(default);
+        var boundSearch = plugin.ForRecipient(WebSearchSettings.DshCodeBuddy);
+        var invocation = new ToolInvocation(Scope, JsonSerializer.SerializeToElement(new { query = "public fixture" }));
+        Assert.Equal("WEB_SEARCH_PROVIDER_CHANGED", (await boundSearch.InvokeAsync(invocation, default)).ErrorCode);
+        Assert.True((await Invoke(plugin, new { query = "public fixture" })).Success);
+        Assert.Equal(0, calls);
+
+        grant = grant with { Provider = WebSearchSettings.DshCodeBuddy, AuthorizationVersion = 2 };
+        var result = await boundSearch.InvokeAsync(invocation, default);
+        Assert.True(result.Success);
+        Assert.True(result.Payload.GetProperty("results").GetArrayLength() > 0);
+        Assert.Equal(1, calls);
+        Assert.Equal(1, runner.Calls);
+        Assert.Null(plugin.CaptureAuthorization(Scope));
+        Assert.Equal("WEB_SEARCH_PROVIDER_CHANGED", (await plugin.DuckDuckGoOnly.InvokeAsync(new(Scope,
+            JsonSerializer.SerializeToElement(new { query = "public fixture" })), default)).ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "WEB_SEARCH_DSH_SCOPE_UNAVAILABLE")]
+    [InlineData(HttpStatusCode.GatewayTimeout, "WEB_SEARCH_TIMEOUT")]
+    public async Task Dsh_failure_has_a_specific_result_and_does_not_retry_with_other_sources(HttpStatusCode status, string error)
+    {
+        using var runner = new Runner();
+        var bridge = DshSearchBridge.Create(new string('A', 43), new SearchHttpHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(status))));
+        await using var plugin = new WebSearchPlugin(() => Grant with { Provider = WebSearchSettings.DshCodeBuddy },
+            _ => true, runner, runner.WorkerPath, dshBridge: bridge);
+        await plugin.StartAsync(default);
+
+        Assert.Equal(error, (await Invoke(plugin, new { query = "public fixture" })).ErrorCode);
+        Assert.Equal(0, runner.Calls);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "WEB_SEARCH_ACCOUNT_REQUIRED", "WEB_SEARCH_ACCOUNT_REQUIRED")]
+    [InlineData(HttpStatusCode.BadGateway, "WEB_SEARCH_CREDENTIAL_STORE_FAILED", "WEB_SEARCH_CREDENTIAL_STORE_FAILED")]
+    [InlineData(HttpStatusCode.BadGateway, "UNTRUSTED_PRIVATE_ERROR", "WEB_SEARCH_NETWORK_FAILED")]
+    public async Task Standalone_bridge_returns_allowlisted_account_errors_only(HttpStatusCode status, string code, string expected)
+    {
+        using var runner = new Runner();
+        var bridge = DshSearchBridge.Create(new string('A', 43), new SearchHttpHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { protocolVersion = 1, success = false, errorCode = code }),
+                    Encoding.UTF8, "application/json")
+            })));
+        await using var plugin = new WebSearchPlugin(() => Grant with { Provider = WebSearchSettings.DshCodeBuddy },
+            _ => true, runner, runner.WorkerPath, dshBridge: bridge);
+        await plugin.StartAsync(default);
+
+        Assert.Equal(expected, (await Invoke(plugin, new { query = "public fixture" })).ErrorCode);
+        Assert.Equal(0, runner.Calls);
+    }
+
+    private sealed class SearchHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            send(request, cancellationToken);
+    }
+
     [Theory]
     [InlineData("duckduckgo-with-exa-fallback", "WEB_SEARCH_RATE_LIMITED", true)]
     [InlineData("duckduckgo-with-exa-fallback", "WEB_SEARCH_BLOCKED", true)]

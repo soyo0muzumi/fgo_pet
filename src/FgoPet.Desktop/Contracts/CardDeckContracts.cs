@@ -30,28 +30,69 @@ public sealed record CardFocusDetail(
     int RemainingSeconds,
     int FocusMinutes,
     bool IsRunning,
-    bool CanStart);
+    bool CanStart,
+    bool IsPaused = false,
+    bool CanStop = false,
+    int TotalSeconds = 1500,
+    string PhaseLabel = "专注阶段",
+    int CurrentCycle = 1,
+    int TotalCycles = 1);
+
+public sealed record CardTodoStepEntry(
+    string Id,
+    string Title,
+    bool IsCompleted);
 
 public sealed record CardTodoEntry(
     string Id,
     string Title,
     string Meta,
-    bool HasIncompleteSteps);
+    bool HasIncompleteSteps,
+    string Priority = "normal",
+    bool IsOverdue = false,
+    IReadOnlyList<CardTodoStepEntry>? Steps = null,
+    bool IsDueToday = false);
 
 public sealed record CardTodoDetail(
     int ActiveCount,
-    IReadOnlyList<CardTodoEntry> TopItems);
+    IReadOnlyList<CardTodoEntry> TopItems,
+    IReadOnlyList<CardTodoEntry>? CompletedToday = null);
+
+public sealed record CardTopicTurn(
+    string Id,
+    string Role,
+    string Text);
+
+public sealed record CardTopicDetail(
+    bool CanQuickSend,
+    bool IsStreaming,
+    string ModelLabel,
+    string? StatusText,
+    IReadOnlyList<CardTopicTurn> RecentTurns,
+    bool CanStartNew = false);
+
+public sealed record CardScreenWindowEntry(
+    string Token,
+    string Title,
+    string Application);
 
 public sealed record CardScreenDetail(
     bool Available,
     bool ApplicationsEnabled,
     bool ModelApprovalCurrent,
-    string Summary);
+    string Summary,
+    bool ActivityContextEnabled = true,
+    bool BackgroundEnabled = false,
+    int RequestsUsed = 0,
+    int DailyRequestLimit = 6,
+    string ModelRecipient = "",
+    IReadOnlyList<CardScreenWindowEntry>? AllowedWindows = null);
 
 public sealed record CardFedDetail(
     string SourceKind,
     string DisplayMeta,
-    string? SecondaryLabel = null);
+    string? SecondaryLabel = null,
+    string? PreviewSnippet = null);
 
 public sealed record CardDeckFedFileRequest(
     string FullPath,
@@ -68,7 +109,37 @@ public sealed record CardDeckFedWindowRequest(
     string WindowTitle,
     string ApplicationName,
     string AccentToken,
-    string? IconAssetId);
+    string? IconAssetId)
+{
+    /// <summary>Native observer only. A supplied handle must resolve to this window or the action fails.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public nint TrustedWindowHandle { get; init; }
+}
+
+public sealed record CardDeckFedImageBytesRequest(
+    string DisplayName,
+    byte[] PngBytes,
+    int Width,
+    int Height,
+    string? IconAssetId = null,
+    string AccentToken = "emerald",
+    string SourceBadge = "SNAP",
+    string? DedupeKey = null);
+
+public sealed record CardDeckKnockRequest(
+    string DedupeKey,
+    string Pill,
+    string Title,
+    string Subtitle,
+    string PrimaryActionLabel = "打开查看",
+    string TargetNavigation = CardDeckHostNavigationTargets.Dialogue,
+    string? SuggestedPrompt = null,
+    string? TodoId = null,
+    bool RespectDoNotDisturb = true)
+{
+    public DateTimeOffset? ExpiresAtUtc { get; init; }
+    public string? TargetConversationId { get; init; }
+}
 
 public sealed record CardDeckItem(
     string Id,
@@ -85,7 +156,8 @@ public sealed record CardDeckItem(
     CardFocusDetail? FocusDetail = null,
     CardTodoDetail? TodoDetail = null,
     CardScreenDetail? ScreenDetail = null,
-    CardFedDetail? FedDetail = null);
+    CardFedDetail? FedDetail = null,
+    CardTopicDetail? TopicDetail = null);
 
 public sealed record CardDeckSnapshot(
     CardDeckMode Mode,
@@ -96,7 +168,8 @@ public sealed record CardDeckSnapshot(
     string ScreenWatchLabel,
     bool IsOfflineModel,
     string Side,
-    double AnchorOffsetX = 0);
+    double AnchorOffsetX = 0,
+    bool HasClipboardImagePrompt = false);
 
 public sealed record CardDeckHitRect(
     double X,
@@ -123,9 +196,21 @@ public static class CardDeckCommands
     public const string Dismiss = "deck.dismiss";
     public const string FocusToggle = "deck.focus.toggle";
     public const string FocusPreset = "deck.focus.preset";
+    public const string FocusStop = "deck.focus.stop";
     public const string TodoToggleComplete = "deck.todo.toggleComplete";
+    public const string TodoToggleStep = "deck.todo.toggleStep";
     public const string TodoQuickAdd = "deck.todo.quickAdd";
+    public const string TopicQuickSend = "deck.topic.quickSend";
+    public const string TopicNewConversation = "deck.topic.newConversation";
     public const string ScreenToggle = "deck.screen.toggle";
+    public const string ScreenConfigure = "deck.screen.configure";
+    public const string ScreenListWindows = "deck.screen.listWindows";
+    public const string ScreenAllowWindow = "deck.screen.allowWindow";
+    public const string ScreenClearWindows = "deck.screen.clearWindows";
+    public const string ScreenStartCapture = "deck.screen.startCapture";
+    public const string ClipboardAccept = "deck.clipboard.accept";
+    public const string ClipboardDismiss = "deck.clipboard.dismiss";
+    public const string KnockAction = "deck.knock.action";
     public const string FedAction = "deck.fed.action";
     public const string ExpandDialogue = "deck.expand.dialogue";
     public const string ExpandTodoWorkspace = "deck.expand.todoWorkspace";
@@ -141,9 +226,21 @@ public static class CardDeckCommands
         Dismiss,
         FocusToggle,
         FocusPreset,
+        FocusStop,
         TodoToggleComplete,
+        TodoToggleStep,
         TodoQuickAdd,
+        TopicQuickSend,
+        TopicNewConversation,
         ScreenToggle,
+        ScreenConfigure,
+        ScreenListWindows,
+        ScreenAllowWindow,
+        ScreenClearWindows,
+        ScreenStartCapture,
+        ClipboardAccept,
+        ClipboardDismiss,
+        KnockAction,
         FedAction,
         ExpandDialogue,
         ExpandTodoWorkspace,
@@ -157,6 +254,8 @@ public static class CardDeckHostNavigationTargets
     public const string Dialogue = "dialogue";
     public const string TodoWorkspace = "todo.workspace";
     public const string SettingsAwareness = "settings.awareness";
+    public const string SettingsMemory = "settings.memory";
+    public const string SettingsTopics = "settings.topics";
     public const string Settings = "settings";
 }
 
@@ -173,5 +272,14 @@ public interface ICardDeckSession : IDisposable
     void SetAnchorOffset(double offsetDip);
     void PresentFedFile(CardDeckFedFileRequest request);
     void PresentFedWindow(CardDeckFedWindowRequest request);
+    void PresentFedText(string text) { }
+    void PresentFedImageBytes(CardDeckFedImageBytesRequest request) { }
+    void PresentKnock(CardDeckKnockRequest request) { }
+    void NotifyClipboardImageDetected() { }
+    void RegisterClipboardImageReader(Func<CardDeckFedImageBytesRequest?>? reader) { }
+    void RegisterScreenCaptureStarter(Action? starter) { }
+    void SetExternalDoNotDisturb(bool active) { }
+    void RegisterExternalDndProbe(Func<bool>? probe) { }
+    void NotifyFeedHover(bool active) { }
     ValueTask<CardDeckCommandResult> HandleCommandAsync(CardDeckCommand command, CancellationToken cancellationToken);
 }

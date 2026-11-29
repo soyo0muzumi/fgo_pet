@@ -46,6 +46,15 @@ public sealed class TopicMaterialContextTests
             Assert.Equal(ordinary.Text, native.Content);
             Assert.Contains("physics-operation", ordinary.Text);
             Assert.Equal(AgentContextKind.Data, native.Kind);
+            foreach (var invitation in new[] { "随便聊聊", "你有什么想聊的话题？", "玛修，今天想聊点什么？" })
+            {
+                resolver.Text = invitation;
+                Assert.Contains("conversation starter", Assert.Single(plugin.BuildPrompt(Scope, invitation, false)).Text);
+                Assert.Contains("conversation starter", Assert.Single(await plugin.BuildAsync(Request(), default)).Content);
+            }
+            resolver.Text = query;
+            Assert.Empty(plugin.BuildPrompt(Scope, "「随便聊聊」是什么意思？", false));
+            Assert.Empty(plugin.BuildPrompt(Scope, "随便聊聊，先帮我写一段说明", false));
             Assert.Empty(plugin.BuildPrompt(Scope, "今天想早一点睡。", false));
             Assert.Empty(plugin.BuildPrompt(Scope, "A trap is not an acronym.", false));
             Assert.Contains("https://home.cern/", Assert.Single(plugin.BuildPrompt(Scope, "希格斯玻色子怎么发现的？", false)).Text);
@@ -62,7 +71,12 @@ public sealed class TopicMaterialContextTests
             var removed = library.Save(enabled.Settings with { Removed = ["cubism-physics"] }, default);
             Assert.Equal(23, new PreparedMaterialLibrary(path, clock).Read().AvailableCount);
             Assert.Empty(plugin.BuildPrompt(Scope, query, false));
-            library.Save(removed.Settings with { Enabled = false }, default);
+            var filtered = library.Save(removed.Settings with
+            {
+                Topics = removed.Settings.Topics.Select(topic => topic with { Filter = "仅匹配这个附加词" }).ToArray()
+            }, default);
+            Assert.Empty(plugin.BuildPrompt(Scope, "随便聊聊", false));
+            library.Save(filtered.Settings with { Enabled = false }, default);
             Assert.Empty(plugin.BuildPrompt(Scope, "希格斯玻色子怎么发现的？", false));
         }
         finally { File.Delete(path); }

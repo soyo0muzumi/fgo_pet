@@ -21,6 +21,18 @@ export interface CardFocusDetail {
   focusMinutes: number;
   isRunning: boolean;
   canStart: boolean;
+  isPaused?: boolean;
+  canStop?: boolean;
+  totalSeconds?: number;
+  phaseLabel?: string;
+  currentCycle?: number;
+  totalCycles?: number;
+}
+
+export interface CardTodoStepEntry {
+  id: string;
+  title: string;
+  isCompleted: boolean;
 }
 
 export interface CardTodoEntry {
@@ -28,11 +40,37 @@ export interface CardTodoEntry {
   title: string;
   meta: string;
   hasIncompleteSteps: boolean;
+  priority?: "high" | "normal" | "low" | string;
+  isOverdue?: boolean;
+  isDueToday?: boolean;
+  steps?: CardTodoStepEntry[] | null;
 }
 
 export interface CardTodoDetail {
   activeCount: number;
   topItems: CardTodoEntry[];
+  completedToday?: CardTodoEntry[];
+}
+
+export interface CardTopicTurn {
+  id: string;
+  role: "user" | "assistant" | string;
+  text: string;
+}
+
+export interface CardTopicDetail {
+  canQuickSend: boolean;
+  isStreaming: boolean;
+  modelLabel: string;
+  statusText?: string | null;
+  recentTurns: CardTopicTurn[];
+  canStartNew?: boolean;
+}
+
+export interface CardScreenWindowEntry {
+  token: string;
+  title: string;
+  application: string;
 }
 
 export interface CardScreenDetail {
@@ -40,12 +78,19 @@ export interface CardScreenDetail {
   applicationsEnabled: boolean;
   modelApprovalCurrent: boolean;
   summary: string;
+  activityContextEnabled?: boolean;
+  backgroundEnabled?: boolean;
+  requestsUsed?: number;
+  dailyRequestLimit?: number;
+  modelRecipient?: string;
+  allowedWindows?: CardScreenWindowEntry[] | null;
 }
 
 export interface CardFedDetail {
   sourceKind: string;
   displayMeta: string;
   secondaryLabel?: string | null;
+  previewSnippet?: string | null;
 }
 
 export interface CardDeckItem {
@@ -64,6 +109,7 @@ export interface CardDeckItem {
   todoDetail?: CardTodoDetail | null;
   screenDetail?: CardScreenDetail | null;
   fedDetail?: CardFedDetail | null;
+  topicDetail?: CardTopicDetail | null;
 }
 
 export interface CardDeckSnapshot {
@@ -76,6 +122,7 @@ export interface CardDeckSnapshot {
   isOfflineModel: boolean;
   side: "left" | "right" | "center";
   anchorOffsetX?: number;
+  hasClipboardImagePrompt?: boolean;
 }
 
 export interface CardDeckHitRect {

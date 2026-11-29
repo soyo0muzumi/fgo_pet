@@ -658,7 +658,8 @@ public sealed class FullConversationTopicPilotTests : IDisposable
     {
         public int Calls;
         public string? LastQuery;
-        public Task<IReadOnlyList<MaterialSearchResult>> SearchAsync(ToolScope scope, string query, CancellationToken token, string? activityId = null)
+        public Task<IReadOnlyList<MaterialSearchResult>> SearchAsync(ToolScope scope, string query, CancellationToken token,
+            string? activityId = null, string searchRecipient = "duckduckgo")
         {
             Calls++;
             LastQuery = query;
