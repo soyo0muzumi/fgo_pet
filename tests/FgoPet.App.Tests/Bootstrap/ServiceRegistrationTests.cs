@@ -38,7 +38,7 @@ public sealed class ServiceRegistrationTests
         Assert.Same(provider.GetRequiredService<IWorkspaceAuthorizationSource>(),
             provider.GetRequiredService<IWorkspaceAuthorizationManager>());
         Assert.False(provider.GetRequiredService<FgoPet.Dialogue.Contracts.IChatWorkspaceSelection>().CanChoose);
-        Assert.Equal(new[] { "browser", "companion-awareness", "desktop-context", "documents", "experience", "firstparty.content", "firstparty.expression-inbox", "firstparty.material-research", "firstparty.native-agent", "firstparty.portrait-live2d", "firstparty.portrait-static", "firstparty.skills", "firstparty.social-sources", "firstparty.stickers", "firstparty.topic-material", "firstparty.understanding", "firstparty.web-search", "image", "qq", "reminders", "shell", "workspace" },
+        Assert.Equal(new[] { "browser", "companion-awareness", "desktop-context", "documents", "experience", "firstparty.content", "firstparty.expression-inbox", "firstparty.material-research", "firstparty.native-agent", "firstparty.portrait-live2d", "firstparty.portrait-static", "firstparty.skills", "firstparty.social-sources", "firstparty.stickers", "firstparty.topic-material", "firstparty.understanding", "firstparty.web-search", "image", "reminders", "shell", "workspace" },
             provider.GetRequiredService<PluginCatalog>().Plugins.Select(plugin => plugin.Manifest.Id));
         foreach (var materialPluginId in new[] { "firstparty.topic-material", "firstparty.material-research" })
             Assert.Empty(Assert.Single(provider.GetRequiredService<PluginCatalog>().Plugins,
@@ -61,9 +61,8 @@ public sealed class ServiceRegistrationTests
         var settings = provider.GetRequiredService<SettingsPageCatalog>();
         Assert.True(settings.Contains("Privacy"));
         Assert.True(settings.Contains("ModelConnection"));
-        Assert.True(settings.Contains("Qq"));
+        Assert.False(settings.Contains("Qq"));
         Assert.True(settings.Contains("WebAccess"));
-        Assert.False((await provider.GetRequiredService<FgoPet.Plugin.Qq.QqChatPlugin>().GetSnapshotAsync(default)).Enabled);
         Assert.False(settings.Contains("Speech"));
         Assert.False(settings.Contains("ConversationMemory"));
         Assert.False(settings.Contains("AgentConnection"));
@@ -111,9 +110,9 @@ public sealed class ServiceRegistrationTests
     }
 
     [Fact]
-    public async Task Removing_IndexTts_keeps_other_speech_providers_and_capabilities_available()
+    public async Task Production_does_not_register_IndexTts_and_keeps_the_existing_speech_capability()
     {
-        await using var provider = new ServiceCollection().AddFgoPet([], includeIndexTts: false).BuildServiceProvider();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
         var providers = provider.GetServices<FgoPet.Core.Speech.ISpeechProvider>().ToArray();
         Assert.Single(providers);
         Assert.DoesNotContain(providers, item => item.Provider == FgoPet.Core.Speech.SpeechProviderKind.IndexTts);

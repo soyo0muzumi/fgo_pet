@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "projects": [
     {
+      "path": "src/FgoPet.StageRpc/FgoPet.StageRpc.csproj",
+      "module": "stage-rpc",
+      "layer": "application",
+      "role": "production"
+    },
+    {
+      "path": "tests/FgoPet.StageRpc.Tests/FgoPet.StageRpc.Tests.csproj",
+      "module": "tests",
+      "layer": "test",
+      "role": "test"
+    },
+    {
+      "path": "tests/FgoPet.StageRpc.Conformance/FgoPet.StageRpc.Conformance.csproj",
+      "module": "stage-conformance",
+      "layer": "host",
+      "role": "host"
+    },
+    {
       "path": "plugins/FgoPet.Plugin.Reminders/FgoPet.Plugin.Reminders.csproj",
       "module": "reminders",
       "layer": "application",
@@ -448,6 +466,22 @@
   ],
   "dependencyRules": [
     {
+      "id": "stage-conformance-to-rpc",
+      "fromModules": ["stage-conformance"],
+      "fromLayers": ["host"],
+      "toModules": ["stage-rpc"],
+      "toLayers": ["application"],
+      "kinds": ["compile"]
+    },
+    {
+      "id": "stage-rpc-to-companion-contracts",
+      "fromModules": ["stage-rpc"],
+      "fromLayers": ["application"],
+      "toModules": ["kernel"],
+      "toLayers": ["application"],
+      "kinds": ["compile"]
+    },
+    {
       "id": "todo-ui-to-owned-application",
       "fromModules": [
         "todo"
@@ -625,6 +659,7 @@
         "qq",
         "desktop",
         "kernel",
+        "stage-rpc",
         "extensibility",
         "platform",
         "ui",

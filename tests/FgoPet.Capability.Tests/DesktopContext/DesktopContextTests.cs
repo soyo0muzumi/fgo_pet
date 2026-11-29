@@ -10,6 +10,28 @@ public sealed class DesktopContextTests
     private static readonly ToolScope Scope = new("conversation", "role", null);
 
     [Fact]
+    public void Stage_sensor_denies_default_overview_and_discards_an_inflight_observation_on_revocation()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var calls = 0;
+        DesktopSensor sensor = null!;
+        sensor = new DesktopSensor(() => new(true, false, TimeSpan.FromMinutes(6)),
+            _ =>
+            {
+                calls++;
+                sensor.SetOverviewConsent(false);
+                return new([new("synthetic", 1, true)], false, true, now, now);
+            });
+        Assert.Null(sensor.ReadAuthorizedOverview(default));
+        Assert.Equal(0, calls);
+        sensor.SetOverviewConsent(true);
+        Assert.Null(sensor.ReadAuthorizedOverview(default));
+        Assert.Equal(1, calls);
+        Assert.True(sensor.Sample().Available);
+        Assert.False(sensor.Sample().RecentInput);
+    }
+
+    [Fact]
     public async Task Clock_samples_real_provider_once_and_preserves_zone_and_offset()
     {
         var clock = new Clock();

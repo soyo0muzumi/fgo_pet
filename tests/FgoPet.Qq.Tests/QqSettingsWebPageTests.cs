@@ -4,7 +4,7 @@ using FgoPet.Plugin.Qq.Desktop;
 using FgoPet.UiSdk;
 using Xunit;
 
-namespace FgoPet.App.Tests.Qq;
+namespace FgoPet.Qq.Tests;
 
 public sealed class QqSettingsWebPageTests
 {

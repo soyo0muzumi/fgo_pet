@@ -18,6 +18,7 @@ public sealed class NativeApprovalDialogTests
         Assert.Equal(summary, dialog.Summary.Text);
         Assert.False(dialog.DetailsSection.IsExpanded);
         Assert.True(dialog.DenyButton.IsDefault); Assert.False(dialog.AllowButton.IsDefault);
+        Assert.Same(dialog.DenyButton, System.Windows.Input.FocusManager.GetFocusedElement(dialog));
         Assert.True(dialog.CancelButton.IsCancel); Assert.Equal(ChatApprovalDecision.Cancel, dialog.Decision);
         var evidence = Environment.GetEnvironmentVariable("FGO_PET_UI_EVIDENCE_ROOT");
         if (!string.IsNullOrWhiteSpace(evidence))
@@ -30,6 +31,33 @@ public sealed class NativeApprovalDialogTests
             using var stream = File.Create(Path.Combine(evidence, "native-approval-synthetic.png")); encoder.Save(stream);
         }
         dialog.Close(); Assert.Equal(ChatApprovalDecision.Cancel, dialog.Decision);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Expired_approval_cannot_allow_once() => StaRunner.RunAsync(() =>
+    {
+        var dialog = new NativeApprovalDialog(new("run", "request", 3, DateTimeOffset.UtcNow.AddSeconds(-1),
+            "unknown", "Synthetic frozen details", false, ""));
+        dialog.AllowButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Assert.Equal(ChatApprovalDecision.Cancel, dialog.Decision);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Hiding_a_visible_approval_cancels_and_closes_it() => StaRunner.RunAsync(() =>
+    {
+        var dialog = new NativeApprovalDialog(new("run", "request", 3, DateTimeOffset.UtcNow.AddMinutes(1),
+            "unknown", "Synthetic frozen details", false, ""));
+        dialog.ShowActivated = false;
+        dialog.Left = -10000;
+        dialog.Top = -10000;
+        var closed = false;
+        dialog.Closed += (_, _) => closed = true;
+        dialog.Show();
+        dialog.Hide();
+        Assert.True(closed);
+        Assert.Equal(ChatApprovalDecision.Cancel, dialog.Decision);
         return Task.CompletedTask;
     });
 

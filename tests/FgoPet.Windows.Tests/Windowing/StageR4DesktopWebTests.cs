@@ -1,0 +1,720 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Threading;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Input;
+using Xunit.Abstractions;
+using System.Text.Json;
+using FgoPet.App.Bootstrap;
+using FgoPet.App.Focus;
+using FgoPet.Core.Focus;
+using FgoPet.App.Runtime;
+using FgoPet.App.Stage;
+using FgoPet.App.Windowing;
+using FgoPet.Plugin.DesktopContext;
+using FgoPet.Plugin.Focus.Desktop;
+using FgoPet.StageRpc;
+using FgoPet.UiSdk;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Web.WebView2.Wpf;
+using Xunit;
+
+namespace FgoPet.Windows.Tests.Windowing;
+
+public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
+{
+    private const string Role = "official.mash";
+    private const string Channel = "main:official.mash";
+
+    private static string LocalMashPack => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "FgoPet", "Packages", Role, "1.2.0");
+
+    private sealed class LocalMashPackFactAttribute : FactAttribute
+    {
+        public LocalMashPackFactAttribute()
+        {
+            if (!File.Exists(Path.Combine(LocalMashPack, "stage", "chibi.json")))
+                Skip = "Requires the local official.mash 1.2.0 Stage pack.";
+        }
+    }
+
+    [LocalMashPackFact]
+    public Task Stage_switches_to_local_1_2_0_renders_pixels_and_returns_prop() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        var runtime = provider.GetRequiredService<AppRuntime>();
+        runtime.SetActiveRole(new(Role, "casual", "1.0.0", "mash_kyrielight"));
+        desktop.ShowPortrait();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        Assert.True(await Bool(desk, "!document.querySelector('#pet')"));
+        var stage = await Web(() => desktop.PetStageWindow, "pet-stage-r4");
+        var petWindow = Assert.IsType<TransparentPropWindow>(desktop.PetStageWindow);
+        await Js(desk, "document.querySelector('#ear').click()");
+        await Until(() => Bool(desk, "document.querySelector('#drawer').hidden"), "collapsed drawer");
+        Assert.True(petWindow.IsVisible);
+        await Js(desk, "document.querySelector('#ear').click()");
+
+        await Until(() => Bool(stage, """
+            !document.querySelector('#pet').hidden && !document.querySelector('#pet').classList.contains('chibi-live') &&
+                document.querySelector('#portrait').naturalWidth > 0
+            """), "static portrait without a bundle");
+        var archive = Path.Combine(state.Root, "mash.fgopetpack");
+        System.IO.Compression.ZipFile.CreateFromDirectory(LocalMashPack, archive);
+        var installation = await provider.GetRequiredService<FgoPet.Core.Packs.IPackInstaller>()
+            .InstallAsync(archive, CancellationToken.None);
+        Assert.True(installation.Installed, installation.Failure?.Code.ToString());
+        await provider.GetRequiredService<FgoPet.Core.Packs.IArtPackageRepository>().ScanAsync(CancellationToken.None);
+
+        await Open(desk, "settings");
+        var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
+        await Command(settings, "settings.pack.activate", new { id = Role, appearanceId = "casual", version = "1.2.0" });
+        await Until(() => Bool(stage, """
+            (() => {
+                const pet = document.querySelector('#pet');
+                if (!pet.classList.contains('chibi-live') || pet.hidden) return false;
+                const canvas = pet.querySelector('canvas');
+                return canvas.toDataURL().startsWith('data:image/png') &&
+                    canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+                        .data.some((alpha, i) => i % 4 === 3 && alpha > 0);
+            })()
+            """), "verified 1.2.0 canvas pixels");
+
+        var timing = await Js(stage, "performance.getEntriesByName('character.bundle').at(-1)?.duration");
+        Assert.InRange(double.Parse(timing, System.Globalization.CultureInfo.InvariantCulture), 0, 2000);
+        output.WriteLine($"Verified bundle to WebView2 round trip: {timing} ms");
+        await MeasureBundleTransport(stage);
+        await Js(stage, """
+            fetch('character.bundle', { method: 'POST' }).then(r => window.bundlePost = r.status)
+            """);
+        await Until(() => Bool(stage, "window.bundlePost === 403"), "bundle endpoint rejects writes");
+        await Js(desk, """
+            fetch('https://pet-stage-r4.fgopet.invalid/pet-stage-r4/character.bundle')
+                .then(r => window.bundleDenied = !r.ok, () => window.bundleDenied = true)
+            """);
+        await Until(() => Bool(desk, "window.bundleDenied === true"), "drawer cannot fetch character bundle");
+        await Js(stage, """
+            (() => {
+                const render = ChibiCanvasPlayer.prototype.render;
+                const started = performance.now();
+                let frames = 0;
+                ChibiCanvasPlayer.prototype.render = function (...args) {
+                    render.apply(this, args);
+                    frames++;
+                };
+                setTimeout(() => {
+                    ChibiCanvasPlayer.prototype.render = render;
+                    window.observedFps = frames * 1000 / (performance.now() - started);
+                }, 2000);
+            })()
+            """);
+        await Until(() => Bool(stage, "Number.isFinite(window.observedFps)"), "render cadence");
+        var fps = await Js(stage, "window.observedFps");
+        Assert.InRange(double.Parse(fps, System.Globalization.CultureInfo.InvariantCulture), 10, 13);
+        output.WriteLine($"Canvas renderer cadence: {fps} fps");
+
+        Assert.True(TransientSurfacePlacement.TryReadNativeBounds(petWindow, out var home));
+        await Open(desk, "focus");
+        var focus = await Web(() => desktop.PropWindow(DeskPropKind.Focus), "focus-timer-r4");
+        await Until(() => Bool(desk, "document.querySelector('[data-kind=focus]').classList.contains('taken')"), "occupied slot");
+        await Command(focus, "prop.stow");
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'catch'"), "pet catches prop");
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'sit'"), "pet back at rest");
+        await Until(() => Bool(desk, "!document.querySelector('[data-kind=focus]').classList.contains('taken')"), "restored slot");
+        Assert.False(desktop.PropWindow(DeskPropKind.Focus)!.IsVisible);
+        Assert.True(TransientSurfacePlacement.TryReadNativeBounds(petWindow, out var returned));
+        Assert.Equal(home, returned);
+
+        await Open(desk, "focus");
+        await Until(() => Bool(desk, "document.querySelector('[data-kind=focus]').classList.contains('taken')"), "reopened focus");
+        await Command(focus, "prop.stow");
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'run'"), "pet runs to prop");
+        await Command(stage, "character.grab");
+        await Command(stage, "character.release");
+        Assert.False(desktop.PropWindow(DeskPropKind.Focus)!.IsVisible);
+        Assert.True(TransientSurfacePlacement.TryReadNativeBounds(petWindow, out returned));
+        Assert.Equal(home, returned);
+        await Until(() => Bool(desk, "!document.querySelector('[data-kind=focus]').classList.contains('taken')"), "restored slot after interrupt");
+    }, TimeSpan.FromSeconds(75));
+
+    private async Task MeasureBundleTransport(WebView2CompositionControl stage)
+    {
+        var hooks = stage.Dispatcher.Hooks;
+        var operations = new Dictionary<DispatcherOperation, long>();
+        var longest = 0d;
+        void Started(object? sender, DispatcherHookEventArgs e) => operations[e.Operation] = Stopwatch.GetTimestamp();
+        void Completed(object? sender, DispatcherHookEventArgs e)
+        {
+            if (operations.Remove(e.Operation, out var started))
+                longest = Math.Max(longest, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        hooks.OperationStarted += Started;
+        hooks.OperationCompleted += Completed;
+        try
+        {
+            await Js(stage, """
+                (async () => {
+                    window.bundleTransport = [];
+                    for (let i = 0; i < 3; i++) {
+                        const start = performance.now();
+                        const response = await fetch('character.bundle', { mode:'same-origin', cache:'no-store' });
+                        const bundle = await response.json();
+                        window.bundleTransport.push({
+                            ms: performance.now() - start,
+                            ok: response.ok && response.headers.get('Cache-Control') === 'no-store' &&
+                                Object.keys(bundle?.clipPngUris || {}).length === 7
+                        });
+                    }
+                })().catch(() => { window.bundleTransportFailed = true; })
+                """);
+            await Until(() => Bool(stage, "window.bundleTransport?.length === 3 || window.bundleTransportFailed"), "repeated bundle transport");
+            Assert.True(await Bool(stage, "window.bundleTransport.length === 3 && window.bundleTransport.every(x => x.ok)"));
+            output.WriteLine($"Verified cached bundle round trips: {await Js(stage, "window.bundleTransport.map(x => x.ms)")} ms");
+        }
+        finally
+        {
+            hooks.OperationStarted -= Started;
+            hooks.OperationCompleted -= Completed;
+        }
+        output.WriteLine($"Longest WPF dispatcher operation during bundle transfers: {longest:F1} ms");
+    }
+
+    [Theory]
+    [InlineData(DeskPropKind.Settings, "settings-folio-r4", ".tabrail")]
+    [InlineData(DeskPropKind.Todo, "todo-clipboard-r4", ".tabrail", ".pencil", ".clip")]
+    [InlineData(DeskPropKind.Journal, "journal-book-r4", "#tabs", "#ribbon")]
+    [InlineData(DeskPropKind.Letter, "chat-envelope-r4", "#latch")]
+    public Task Stage_native_hit_test_accepts_visible_prop_controls(
+        DeskPropKind kind, string folder, params string[] selectors) => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, kind.ToString().ToLowerInvariant());
+        var web = await Web(() => desktop.PropWindow(kind), folder);
+        var window = Assert.IsType<TransparentPropWindow>(desktop.PropWindow(kind));
+
+        foreach (var selector in selectors)
+        {
+            await Until(async () =>
+            {
+                var result = await Js(web, $$"""
+                    (() => {
+                        const rect = document.querySelector({{JsonSerializer.Serialize(selector)}})?.getBoundingClientRect();
+                        return rect?.width > 0 && rect.height > 0 ? [rect.x + rect.width / 2, rect.y + rect.height / 2] : null;
+                    })()
+                    """);
+                var center = JsonSerializer.Deserialize<double[]>(result);
+                return center is [var x, var y] && window.HitTestLocal(new System.Windows.Point(x, y));
+            }, $"{folder} native hit for {selector}");
+        }
+    }, TimeSpan.FromSeconds(45));
+
+    [Fact]
+    public Task Stage_focus_hit_test_follows_shutter_and_accepts_ruby() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "focus");
+        var web = await Web(() => desktop.PropWindow(DeskPropKind.Focus), "focus-timer-r4");
+        var window = Assert.IsType<TransparentPropWindow>(desktop.PropWindow(DeskPropKind.Focus));
+        var ruby = new System.Windows.Point(385, 87);
+        var closedEdge = new System.Windows.Point(230, 304);
+        var belowClosedShutter = new System.Windows.Point(230, 365);
+        await provider.GetRequiredService<FocusDesktopPlugin>().StartAsync(CancellationToken.None);
+
+        await Until(() => Task.FromResult(window.HitTestLocal(ruby)), "ruby native hit");
+        Assert.False(window.HitTestLocal(closedEdge));
+        Assert.False(window.HitTestLocal(belowClosedShutter));
+        Assert.True(await Bool(web, "!document.querySelector('#rigBar')"));
+        await Until(() => Bool(web, """
+            (() => {
+                const layers = [...document.querySelectorAll('[data-layer] img')];
+                return layers.length === 26 && layers.every(image => image.complete && image.naturalWidth === 825);
+            })()
+            """), "all 26 cel layers decoded");
+
+        Task Mouse(object input) => web.CoreWebView2.CallDevToolsProtocolMethodAsync(
+            "Input.dispatchMouseEvent", JsonSerializer.Serialize(input));
+        await Mouse(new { type = "mousePressed", x = 445, y = 165, button = "left", buttons = 1, clickCount = 1 });
+        await Mouse(new { type = "mouseMoved", x = 445, y = 232.2, button = "left", buttons = 1 });
+        await Until(() => Bool(web, """
+            Math.abs(document.querySelector('[data-layer="13-shutter"]').getBoundingClientRect().top - 198.8) < 1
+            """), "shutter follows 67.2 DIP drag over 120 logical pixels");
+        await Until(() => Task.FromResult(window.HitTestLocal(closedEdge)), "dragged shutter native hit");
+        await Mouse(new { type = "mouseReleased", x = 445, y = 232.2, button = "left", clickCount = 1 });
+
+        await Js(web, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+        await Until(() => Task.FromResult(!window.HitTestLocal(closedEdge)), "closed shutter click-through");
+        await Js(web, "document.querySelector('#shutterLatch').click()");
+        await Until(() => Task.FromResult(window.HitTestLocal(belowClosedShutter)), "open shutter native hit");
+        Assert.True(window.HitTestLocal(ruby));
+
+        await Until(() => Bool(web, "!document.querySelector('#ruby').disabled"), "focus state ready");
+        await Mouse(new { type = "mouseWheel", x = 154, y = 84, deltaX = 0, deltaY = -48 });
+        await Until(() => Bool(web, "document.querySelector('#M1').getAttribute('aria-valuenow') === '6'"), "minute wheel");
+        await Js(web, "document.querySelector('#ruby').click()");
+        await Until(() => Bool(web, "document.querySelector('#ruby').getAttribute('aria-label') === '暂停专注'"), "start");
+        Assert.Equal(26, (await Command(web, "focus.state")).GetProperty("presetMinutes").GetInt32());
+        await Until(() => Bool(web, "document.querySelector('#M1').getAttribute('aria-valuenow') === '5'"), "countdown borrows a minute");
+        await Js(web, "document.querySelector('#ruby').click()");
+        await Until(() => Bool(web, "document.querySelector('#ruby').getAttribute('aria-label') === '继续专注'"), "pause");
+        await Until(() => Bool(web, """
+            new DOMMatrix(getComputedStyle(document.querySelector('[data-layer="07b-pawl-brake"]')).transform).b > .069
+            """), "paused pawl locks at four degrees");
+        await Js(web, "document.querySelector('#ruby').click()");
+        await Until(() => Bool(web, "document.querySelector('#ruby').getAttribute('aria-label') === '暂停专注'"), "resume");
+        await Js(web, "document.querySelector('#reset').click()");
+        await Until(() => Bool(web, "document.querySelector('#ruby').getAttribute('aria-label') === '开始专注'"), "reset");
+        Assert.Equal("idle", (await Command(web, "focus.state")).GetProperty("status").GetString());
+        await Until(() => Bool(web, "document.querySelector('#M1').textContent === '6'"), "reset settles on preset");
+
+        await Js(web, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+        await Until(() => Bool(web, "!document.querySelector('#stow').hidden"), "closed bottom catch");
+        await Js(web, "document.querySelector('#stow').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+        await Until(() => Task.FromResult(!window.IsVisible), "stow from bottom catch");
+    }, TimeSpan.FromSeconds(75));
+
+    [Fact]
+    public Task Stage_slot_click_places_folded_props_and_wpf_double_click_stows_them() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        (DeskPropKind Kind, string Folder, string Shell, string Folded)[] props =
+        [
+            (DeskPropKind.Focus, "focus-timer-r4", "#stage", "document.querySelector('#stage').getBoundingClientRect().width <= 265"),
+            (DeskPropKind.Todo, "todo-clipboard-r4", ".board-grip", "document.querySelector('#frame').dataset.state === 'folded'"),
+            (DeskPropKind.Letter, "chat-envelope-r4", "#closedFootprint", "document.querySelector('#envelope').dataset.state === 'folded'"),
+            (DeskPropKind.Journal, "journal-book-r4", "#closed-book", "document.querySelector('#table').dataset.state === 'folded'"),
+            (DeskPropKind.Settings, "settings-folio-r4", "#closed-folio", "document.querySelector('#desk').dataset.state === 'folded'"),
+        ];
+        foreach (var (kind, folder, shell, folded) in props)
+        {
+            var slot = $"document.querySelector('[data-kind={kind.ToString().ToLowerInvariant()}]')";
+            await Js(desk, slot + ".click()");
+            var web = await Web(() => desktop.PropWindow(kind), folder);
+            var window = desktop.PropWindow(kind)!;
+            await Until(() => Bool(web, folded), $"folded {kind}");
+            var point = JsonSerializer.Deserialize<double[]>(await Js(web, $$"""
+                (() => {
+                    const r = document.querySelector({{JsonSerializer.Serialize(shell)}}).getBoundingClientRect();
+                    return [r.x + .28 * r.width, r.y + .65 * r.height];
+                })()
+                """))!;
+            await Until(() => Task.FromResult(window.HitTestLocal(new Point(point[0], point[1]))), $"{kind} native shell hit");
+
+            // Invoke the same callbacks as WPF without moving the user's cursor. CDP bypasses the duplicate native forwarding.
+            var adapter = typeof(WebView2CompositionControl);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var toDevice = PresentationSource.FromVisual(web).CompositionTarget.TransformToDevice;
+            adapter.GetField("_mouselocation", flags)!.SetValue(web,
+                new System.Drawing.Point((int)(point[0] * toDevice.M11), (int)(point[1] * toDevice.M22)));
+            void Forward(string method, RoutedEvent route)
+            {
+                var input = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = route,
+                    Source = web,
+                };
+                adapter.GetMethod(method, flags)!.Invoke(web, [input]);
+            }
+            Forward("OnMouseDown", Mouse.MouseDownEvent);
+            Forward("OnMouseUp", Mouse.MouseUpEvent);
+            await Task.Delay(80);
+            Forward("OnMouseDoubleClick", System.Windows.Controls.Control.MouseDoubleClickEvent);
+            Forward("OnMouseDown", Mouse.MouseDownEvent);
+            Forward("OnMouseUp", Mouse.MouseUpEvent);
+
+            await Until(() => Task.FromResult(!window.IsVisible), $"stowed {kind}");
+            await Until(() => Bool(desk, $"!{slot}.classList.contains('taken')"), $"restored {kind} slot");
+        }
+    }, TimeSpan.FromSeconds(100));
+
+    [Fact]
+    public Task Stage_prop_state_preserves_occupancy_until_stowed_and_open_sources_send_initial_state() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "settings");
+        var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
+        var window = Assert.IsType<TransparentPropWindow>(desktop.PropWindow(DeskPropKind.Settings));
+        const string taken = "document.querySelector('[data-kind=settings]').classList.contains('taken')";
+        await Until(() => Bool(desk, taken), "occupied settings slot");
+        await Js(settings, "StageHost.on('prop.open', event => window.lastInitialState = event.initialState)");
+
+        await Command(settings, "prop.state", new { state = "folded" });
+        Assert.True(window.IsVisible);
+        Assert.True(await Bool(desk, taken));
+        await Open(desk, "settings");
+        await Until(() => Bool(settings, "window.lastInitialState === 'open'"), "initial state from explicit open command");
+
+        await Command(settings, "prop.stow");
+        await Until(() => Task.FromResult(!window.IsVisible), "stowed settings window");
+        await Until(() => Bool(desk, $"!({taken})"), "available settings slot");
+
+        var previous = System.Windows.Forms.Cursor.Position;
+        try
+        {
+            var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+            Assert.True(SetCursorPos(area.Left + area.Width / 2, area.Top + area.Height / 2));
+            await Command(desk, "drawer.drag.start", new { kind = "settings" });
+            await Until(() => Bool(desk, taken), "occupied slot while dragging");
+            await Command(desk, "drawer.drag.end", new { kind = "settings", outside = false });
+            await Until(() => Bool(desk, $"!({taken})"), "restored slot after drag cancel");
+            await Command(desk, "drawer.drag.start", new { kind = "settings" });
+            await Command(desk, "drawer.drag.end", new { kind = "settings", outside = true });
+            await Until(() => Bool(settings, "window.lastInitialState === 'folded'"), "folded initial state from drawer drag");
+            await Until(() => Bool(desk, taken), "occupied folded settings slot");
+            Assert.True(window.IsVisible);
+
+            var native = ((TransparentPropWindow)desktop.DrawerWindow!).PointToScreen(new Point(25, 75));
+            Assert.True(SetCursorPos((int)native.X, (int)native.Y));
+            await Command(settings, "window.drop", new { cancelled = true });
+            Assert.True(window.IsVisible);
+            await Command(settings, "window.drop", new { cancelled = false });
+            await Until(() => Task.FromResult(!window.IsVisible), "manual return hides prop");
+            await Until(() => Bool(desk, $"!({taken})"), "manual return restores slot");
+        }
+        finally { SetCursorPos(previous.X, previous.Y); }
+    }, TimeSpan.FromSeconds(45));
+
+    [Fact]
+    public Task Stage_desktop_opens_all_five_production_surfaces_and_preserves_local_data() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var mirrors = new StageOfflineMirrors(state.Root);
+        var now = DateTimeOffset.UtcNow;
+        mirrors.UpdateJournal(Role, JsonSerializer.SerializeToElement(new
+        {
+            id = "memo_r4", roleId = Role, chapter = "memo", title = "R4 memo",
+            bodyMarkdown = "Original fixture fact", createdAtUtc = now, updatedAtUtc = now,
+        }));
+        Assert.True(mirrors.ReplaceLetters(Role, new("fixture", Channel, 1,
+            [new("ltr_r4", "R4 archived letter", "Fixture", "sealed", now, 1, Turns:
+                [JsonSerializer.SerializeToElement(new { turnId = "turn_r4", role = "assistant", text = "R4 cached reply" })])])));
+
+        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        provider.GetRequiredService<FgoPet.App.Bootstrap.IRuntimeDatabaseMigrator>().Migrate();
+        desktop.ShowLibrary();
+        var drawer = Assert.IsType<DeskDrawerWindow>(desktop.DrawerWindow);
+        var desk = await Web(() => drawer, "desk-drawer-r4");
+        Assert.True(TransientSurfacePlacement.TryReadNativeBounds(drawer, out var left));
+        Assert.Equal(System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea.Left, left.Left);
+        await Js(desk, "document.querySelector('#ear').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))");
+        await Until(async () => await Bool(desk, "document.documentElement.dataset.side === 'right'"), "right dock");
+        Assert.True(TransientSurfacePlacement.TryReadNativeBounds(drawer, out var right));
+        Assert.Equal(System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea.Right, right.Right);
+        Assert.False(await Bool(desk, "!!document.querySelector('iframe, #whisper')"));
+        await Until(() => Bool(desk, "document.querySelectorAll('.layer').length === 11 && [...document.querySelectorAll('.layer')].every(i => i.complete && i.naturalWidth > 0)"),
+            "all eleven V-Design layers");
+
+        await Open(desk, "settings");
+        var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
+        await Until(() => Bool(settings, "document.querySelectorAll('.tabrail .tab').length === 5"), "five folio tabs");
+        await Js(settings, "document.querySelector('[data-page=WindowSenses]').click()");
+        await Js(settings, "document.querySelector('[data-field-name=proactiveRemind][data-value=silent]').click()");
+        await Until(() => Task.FromResult(new StageR4PreferenceStore(state.Root).Current.ProactiveRemind == "silent"),
+            "persisted silent setting");
+
+        await Open(desk, "letter");
+        var letter = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
+        var letterWindow = desktop.PropWindow(DeskPropKind.Letter);
+        Assert.NotNull(letterWindow);
+        Assert.True(TransientSurfacePlacement.TryReadNativeBounds(drawer, out var drawerBounds));
+        Assert.True(TransientSurfacePlacement.TryReadNativeBounds(letterWindow, out var letterBounds));
+        Assert.True(drawerBounds.Left >= letterBounds.Right || drawerBounds.Right <= letterBounds.Left ||
+            drawerBounds.Top >= letterBounds.Bottom || drawerBounds.Bottom <= letterBounds.Top);
+        await Until(() => Bool(letter, "document.querySelector('#send').disabled"), "offline send gate");
+        Assert.False(await Bool(letter, "!!document.querySelector('#tear,#paperhead,#whisper,pre')"));
+        await Js(letter, "document.querySelector('#latch').click()");
+        await Until(() => Bool(letter, "document.querySelector('#threads').textContent.includes('R4 archived letter')"), "offline letter list");
+        await Js(letter, "document.querySelector('#threads [data-act=openBook]').click()");
+        await Until(() => Bool(letter, "!document.querySelector('#sealedBar').hidden"), "sealed letter");
+        Assert.True(await Bool(letter, "document.querySelector('#continueLetterBtn').disabled"));
+        await Js(letter, "document.querySelector('#flap').click()");
+        await Until(() => Bool(letter, "document.querySelector('#envelope').dataset.state === 'folded'"), "folded envelope on desk");
+        Assert.True(letterWindow.IsVisible);
+        await Js(letter, "document.querySelector('#backClasp').click()");
+        await Until(() => Task.FromResult(letterWindow?.IsVisible == false), "stowed envelope hide");
+
+        await Open(desk, "journal");
+        var journal = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-book-r4");
+        Assert.Equal("3", await Js(journal, "document.querySelectorAll('#tabs button').length"));
+        await Js(journal, "document.querySelector('#tabs [data-chapter=memo]').click()");
+        await Until(() => Bool(journal, "document.querySelector('#book').textContent.includes('R4 memo')"), "offline memo");
+        var entries = await Command(journal, "journal.correct", new { id = "memo_r4", correctedFact = "Revised fixture fact" });
+        Assert.Contains(entries.EnumerateArray(), item => item.GetProperty("bodyMarkdown").GetString() == "Revised fixture fact");
+        Assert.Equal("pending_sync", Assert.Single(provider.GetRequiredService<CompanionStageBridge>().GetViewState()
+            .Profile.MemoryCorrections).SyncState);
+
+        await Open(desk, "todo");
+        var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
+        await Js(todo, "document.querySelector('button[data-act=new]').click()");
+        await Until(() => Bool(todo, "!!document.querySelector('.title-input')"), "Todo editor");
+        await Js(todo, """
+            (() => {
+                const title = document.querySelector('.title-input');
+                title.value = 'R4 Todo';
+                title.dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector('[data-act=priority][data-value=高]').click();
+                document.querySelector('[data-act=due][data-i="0"]').click();
+                document.querySelector('[data-act=write]').click();
+            })()
+            """);
+        await Until(() => Bool(todo, "document.querySelector('#content').textContent.includes('R4 Todo')"), "saved Todo display");
+        var item = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
+        Assert.Equal("high", item.GetProperty("priority").GetString());
+        Assert.NotEqual(JsonValueKind.Null, item.GetProperty("dueAtUtc").ValueKind);
+        var completed = await Command(todo, "todo.completion", new
+        {
+            id = item.GetProperty("id").GetString(), expectedEtag = item.GetProperty("etag").GetString(), completed = true,
+        });
+        Assert.Equal("completed", completed.GetProperty("status").GetString());
+        var focus = await Command(desk, "focus.state");
+        Assert.Equal("idle", focus.GetProperty("status").GetString());
+    }, TimeSpan.FromSeconds(75));
+
+    [Fact]
+    public Task Stage_rpc_proposal_queues_during_dnd_and_click_and_dismiss_cross_the_real_web_bridge() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(65));
+        var token = timeout.Token;
+        DesktopActivity activity = new(true, false, false, true);
+        var services = new ServiceCollection().AddFgoPet([], useStageDesktop: true);
+        services.AddSingleton<Func<DesktopActivity>>(() => activity);
+        await using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new(Role, "casual", "1.0.0", "mash_kyrielight"));
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowPortrait();
+        var stage = await Web(() => desktop.PetStageWindow, "pet-stage-r4");
+        var application = provider.GetRequiredService<CompanionStageBridge>();
+        await using var rpc = await StageRpcHost.StartAsync(state.Root, application, token);
+        using var endpoint = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(state.Root, "runtime", "stage-endpoint.json"), token));
+        var bearer = new AuthenticationHeaderValue("Bearer", endpoint.RootElement.GetProperty("token").GetString());
+        using var http = new HttpClient { BaseAddress = rpc.BaseUri, DefaultRequestHeaders = { Authorization = bearer } };
+        using var hello = await http.PostAsJsonAsync("v1/adapter/hello", new
+        {
+            adapterId = "r4-fixture", adapterName = "Fixture", adapterVersion = "1.0.0", harnessKind = "fixture",
+            supportedProtocolVersions = new[] { "1.0" }, adapterTier = "L1", capabilities = new { stageControl = true },
+        }, token);
+        hello.EnsureSuccessStatusCode();
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Authorization", bearer.ToString());
+        await socket.ConnectAsync(rpc.EventsUri, token);
+        await Until(() => Task.FromResult(application.IsConnected), "adapter connected");
+
+        async Task<string?> Propose(string id, string text)
+        {
+            using var result = await http.PostAsJsonAsync("v1/stage/propose-proactive",
+                new { proactiveId = id, roleId = Role, text, ttlSeconds = 60 }, token);
+            result.EnsureSuccessStatusCode();
+            using var reply = await result.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: token);
+            return reply!.RootElement.GetProperty("data").GetProperty("outcome").GetString();
+        }
+
+        Assert.Equal("queued_cue", await Propose("pro_r4_1", "R4 queued cue"));
+        Assert.Equal("queued_cue", (await Event(socket, "ambient.proactive_ack", token)).GetProperty("outcome").GetString());
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'pending_cue'"), "pending cue");
+        Assert.True(await Bool(stage, "document.querySelector('#proactiveBubble').hidden"));
+        Assert.Null(desktop.PropWindow(DeskPropKind.Letter));
+
+        activity = new(false, true, false, true);
+        await Command(stage, "proactive.click");
+        Assert.Equal("cue_clicked", (await Event(socket, "ambient.pulse", token)).GetProperty("trigger").GetString());
+        Assert.Equal("spoken", (await Event(socket, "ambient.proactive_ack", token)).GetProperty("outcome").GetString());
+        await Until(() => Bool(stage, "!document.querySelector('#proactiveBubble').hidden && document.querySelector('#bubbleOpen').textContent === 'R4 queued cue'"),
+            "visible proactive bubble");
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'holding_letter'"), "letter held for delivery");
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "focus");
+        var focus = await Web(() => desktop.PropWindow(DeskPropKind.Focus), "focus-timer-r4");
+        await Command(focus, "prop.stow");
+        Assert.True(desktop.PropWindow(DeskPropKind.Focus)!.IsVisible);
+        Assert.True(await Bool(stage, "document.querySelector('#pet').dataset.state === 'holding_letter'"));
+        Assert.False(await Bool(stage, "!!document.querySelector('#proactiveBubble input,#proactiveBubble textarea')"));
+        await Js(stage, "document.querySelector('#bubbleOpen').click()");
+        var letter = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
+        await Until(() => Bool(letter, "state.books.get(state.id)?.turns.some(t => t.text === 'R4 queued cue')"), "proactive letter expanded");
+        await Until(() => Task.FromResult(!desktop.PropWindow(DeskPropKind.Focus)!.IsVisible), "stow after accepting report");
+
+        Assert.Equal("queued_cue", await Propose("pro_r4_2", "R4 dismiss cue"));
+        Assert.Equal("queued_cue", (await Event(socket, "ambient.proactive_ack", token)).GetProperty("outcome").GetString());
+        await Command(stage, "proactive.click");
+        await Event(socket, "ambient.pulse", token);
+        await Event(socket, "ambient.proactive_ack", token);
+        await Until(() => Bool(stage, "!document.querySelector('#proactiveBubble').hidden && document.querySelector('#bubbleOpen').textContent === 'R4 dismiss cue'"),
+            "dismissable bubble");
+        await Js(stage, "document.querySelector('#bubbleDismiss').click()");
+        var ignored = await Event(socket, "ambient.proactive_ack", token);
+        Assert.Equal("pro_r4_2", ignored.GetProperty("proactiveId").GetString());
+        Assert.Equal("ignored", ignored.GetProperty("outcome").GetString());
+        await Until(() => Bool(stage, "document.querySelector('#proactiveBubble').hidden"), "bubble dismissed");
+    }, TimeSpan.FromSeconds(80));
+
+    [Fact]
+    public Task Stage_publishes_focus_completion_and_idle_resume_without_a_pending_cue() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        var clock = new PulseClock();
+        DesktopActivity activity = new(false, false, false, true);
+        var services = new ServiceCollection().AddFgoPet([], useStageDesktop: true);
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddSingleton<Func<DesktopActivity>>(() => activity);
+        await using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new(Role, "casual", "1.0.0", "mash_kyrielight"));
+        var bridge = provider.GetRequiredService<CompanionStageBridge>();
+        var routes = provider.GetRequiredService<StageProactiveRoutes>();
+        var focus = provider.GetRequiredService<IFocusSessionService>();
+        await using var rpc = await StageRpcHost.StartAsync(state.Root, bridge, token);
+        using var endpoint = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(state.Root, "runtime", "stage-endpoint.json"), token));
+        var bearer = new AuthenticationHeaderValue("Bearer", endpoint.RootElement.GetProperty("token").GetString());
+        using var http = new HttpClient { BaseAddress = rpc.BaseUri, DefaultRequestHeaders = { Authorization = bearer } };
+        using var hello = await http.PostAsJsonAsync("v1/adapter/hello", new
+        {
+            adapterId = "pulse-fixture", adapterName = "Pulse fixture", adapterVersion = "1.0.0", harnessKind = "fixture",
+            supportedProtocolVersions = new[] { "1.0" }, adapterTier = "L1", capabilities = new { stageControl = true },
+        }, token);
+        hello.EnsureSuccessStatusCode();
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Authorization", bearer.ToString());
+        await socket.ConnectAsync(rpc.EventsUri, token);
+        await Until(() => Task.FromResult(bridge.IsConnected), "pulse adapter connected");
+
+        await provider.GetRequiredService<FocusDesktopPlugin>().StartAsync(token);
+        focus.Start(FocusPreset.Create(5, 1, 1), "mash_kyrielight");
+        routes.Tick();
+        clock.Advance(TimeSpan.FromMinutes(5));
+        focus.Tick();
+        routes.Tick();
+        routes.Tick();
+        var completed = await Event(socket, "ambient.pulse", token);
+        Assert.Equal("focus_done", completed.GetProperty("trigger").GetString());
+        Assert.Equal(5, completed.GetProperty("context").GetProperty("focusMinutesCompleted").GetInt32());
+
+        activity = new(false, true, true, true);
+        routes.Tick();
+        routes.Tick();
+        var resumed = await Event(socket, "ambient.pulse", token);
+        Assert.Equal("idle_resumed", resumed.GetProperty("trigger").GetString());
+        Assert.Empty(resumed.GetProperty("context").EnumerateObject());
+    }, TimeSpan.FromSeconds(20));
+
+    private sealed class PulseClock : TimeProvider
+    {
+        private TimeSpan elapsed;
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch + elapsed;
+        public override long GetTimestamp() => elapsed.Ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        internal void Advance(TimeSpan amount) => elapsed += amount;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    private static Task Open(WebView2CompositionControl desk, string kind) =>
+        Command(desk, "drawer.open", new { kind });
+
+    private static async Task<WebView2CompositionControl> Web(Func<TransparentPropWindow?> readWindow, string folder)
+    {
+        await Until(() => Task.FromResult(readWindow() is not null), folder + " window");
+        var window = readWindow();
+        Assert.NotNull(window);
+        var host = Assert.IsType<WebView2SurfaceHost>(window.Content);
+        await Until(() => Task.FromResult(host.State == WebSurfaceState.Ready), folder);
+        var web = Assert.Single(host.Children.OfType<WebView2CompositionControl>());
+        var origin = folder == "pet-stage-r4" ? "pet-stage-r4.fgopet.invalid" : "stage-r4.fgopet.invalid";
+        Assert.Equal($"https://{origin}/{folder}/index.html", web.CoreWebView2.Source);
+        return web;
+    }
+
+    private static Task<string> Js(WebView2CompositionControl web, string script) =>
+        web.CoreWebView2.ExecuteScriptAsync(script);
+    private static async Task<bool> Bool(WebView2CompositionControl web, string script) => await Js(web, $"Boolean({script})") == "true";
+
+    private static async Task<JsonElement> Command(WebView2CompositionControl web, string command, object? payload = null)
+    {
+        var key = "r4_" + Guid.NewGuid().ToString("N");
+        await Js(web, $"StageHost.call({JsonSerializer.Serialize(command)}, {JsonSerializer.Serialize(payload ?? new { })})" +
+            $".then(payload => window.{key} = {{ ok: true, payload }}, error => window.{key} = {{ ok: false, error: error.message }})");
+        await Until(() => Bool(web, $"window.{key}"), command);
+        using var json = JsonDocument.Parse(await Js(web, $"window.{key}"));
+        Assert.True(json.RootElement.GetProperty("ok").GetBoolean(), json.RootElement.GetRawText());
+        return json.RootElement.TryGetProperty("payload", out var result) ? result.Clone() : default;
+    }
+
+    private static async Task Until(Func<Task<bool>> condition, string stage)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        while (!limit.IsCancellationRequested)
+        {
+            if (await condition()) return;
+            await Task.Delay(40);
+        }
+        Assert.Fail($"Stage R4 acceptance did not reach {stage}.");
+    }
+
+    private static async Task<JsonElement> Event(ClientWebSocket socket, string type, CancellationToken token)
+    {
+        var buffer = new byte[16384];
+        while (true)
+        {
+            var result = await socket.ReceiveAsync(buffer.AsMemory(), token);
+            Assert.Equal(WebSocketMessageType.Text, result.MessageType);
+            Assert.True(result.EndOfMessage);
+            using var message = JsonDocument.Parse(buffer.AsMemory(0, result.Count));
+            if (message.RootElement.GetProperty("type").GetString() == type)
+                return message.RootElement.GetProperty("payload").Clone();
+        }
+    }
+
+    private sealed class TestState : IDisposable
+    {
+        private readonly string? oldState = Environment.GetEnvironmentVariable("FGO_PET_STATE_ROOT");
+        private readonly string? oldStage = Environment.GetEnvironmentVariable("FGO_PET_STAGE_ROOT");
+        internal string Root { get; } = Directory.CreateTempSubdirectory("fgopet-stage-r4-test-").FullName;
+
+        public TestState()
+        {
+            Environment.SetEnvironmentVariable("FGO_PET_STATE_ROOT", Root);
+            Environment.SetEnvironmentVariable("FGO_PET_STAGE_ROOT", Root);
+        }
+
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable("FGO_PET_STATE_ROOT", oldState);
+            Environment.SetEnvironmentVariable("FGO_PET_STAGE_ROOT", oldStage);
+            try { Directory.Delete(Root, recursive: true); }
+            catch (IOException) { } // The WebView2 process can release its profile files after the window closes.
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+}

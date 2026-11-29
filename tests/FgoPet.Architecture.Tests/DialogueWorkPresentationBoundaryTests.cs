@@ -14,6 +14,7 @@ public sealed class DialogueWorkPresentationBoundaryTests
         ("FgoPet.DesktopShell", "src/FgoPet.Desktop/Shell", "net8.0-windows"),
         ("FgoPet.Plugin.Todo.Desktop", "plugins/FgoPet.Plugin.Todo/Desktop", "net8.0-windows"),
         ("FgoPet.Plugin.Todo.Core", "plugins/FgoPet.Plugin.Todo/Core", "net8.0"),
+        ("FgoPet.App", "src/FgoPet.App", "net8.0-windows10.0.17763.0"),
     ];
 
     [Fact]
@@ -53,8 +54,8 @@ public sealed class DialogueWorkPresentationBoundaryTests
     }
 
     [Theory]
-    [InlineData("FgoPet.App.Dialogue.DialogueWindow", "FgoPet.DesktopShell")]
-    [InlineData("FgoPet.App.Dialogue.DialogueWindowViewModel", "FgoPet.DesktopShell")]
+    [InlineData("FgoPet.App.Dialogue.DialogueWindow", "FgoPet.App")]
+    [InlineData("FgoPet.App.Dialogue.DialogueWindowViewModel", "FgoPet.App")]
     public void Presentation_types_are_compiled_once_by_their_actual_owner(string typeName, string expectedOwner)
     {
         var root = FindRepositoryRoot();
@@ -64,6 +65,18 @@ public sealed class DialogueWorkPresentationBoundaryTests
             .ToArray();
 
         Assert.Equal(expectedOwner, Assert.Single(owners));
+    }
+
+    [Fact]
+    public void Desktop_shell_does_not_bind_to_legacy_dialogue()
+    {
+        var path = AssemblyPath(FindRepositoryRoot(), PresentationAssemblies[1]);
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        var metadata = pe.GetMetadataReader();
+        var dependencies = metadata.AssemblyReferences
+            .Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name));
+        Assert.DoesNotContain("FgoPet.Dialogue", dependencies);
     }
 
     [Theory]
