@@ -5,8 +5,9 @@ import {
   ENVELOPE_TEAR_NEW_PX,
   shouldRevokeAttachmentByPeel,
   shouldStartNewThreadByTear,
-  summarizeEnvelopeCarriers,
+  collectToolReceipts,
 } from "../src/chatEnvelopeGestures.ts";
+import type { Message, ToolCall } from "../src/domain.ts";
 
 test("Chat-Envelope-V gesture thresholds enforce >48px peel and -Y>75px tear", () => {
   assert.equal(ENVELOPE_PEEL_REVOKE_PX, 48);
@@ -17,22 +18,13 @@ test("Chat-Envelope-V gesture thresholds enforce >48px peel and -Y>75px tear", (
   assert.equal(shouldStartNewThreadByTear(76), true);
 });
 
-test("summarizeEnvelopeCarriers maps image, file, code, and tool carriers cleanly", () => {
-  const carriers = summarizeEnvelopeCarriers({
-    hasImage: true,
-    contextChips: [{ id: "f1", label: "README.md" }],
-    hasWorkspace: true,
-    toolCalls: [{ id: "t1", name: "read_file", status: "complete" }],
-  });
-  assert.equal(carriers.length, 4);
-  assert.deepEqual(
-    carriers.map((c) => [c.kind, c.active, c.count]),
-    [
-      ["image", true, 1],
-      ["file", true, 1],
-      ["code", true, 1],
-      ["tool", true, 1],
-    ],
-  );
-  assert.ok(carriers.every((c) => c.iconSrc.includes("/chat-envelope-v/06")));
+test("the pocket shows each tool receipt once and updates it with the live status", () => {
+  const read: ToolCall = { id: "read", name: "read_file", status: "complete" };
+  const lookup: ToolCall = { id: "lookup", name: "lookup", status: "running" };
+  const turns: Message[] = [{ id: "turn", role: "assistant", text: "", toolCalls: [read, lookup] }];
+  const completed = { ...lookup, status: "complete" } as const;
+  const later = { id: "new", name: "search", status: "pending" } as const;
+  assert.equal(collectToolReceipts(turns, [completed, later]).length, 3);
+  assert.deepEqual(collectToolReceipts(turns, [completed, later]), [later, completed, read]);
+  assert.deepEqual(collectToolReceipts([], []), []);
 });

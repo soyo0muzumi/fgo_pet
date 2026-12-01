@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { PaperPreview } from "./PaperPreview";
 import "./reply-image.css";
 
 type PreviewPort = {
@@ -16,7 +16,6 @@ export function ReplyImage({ src, alt, streaming, assetId }: { src?: string; alt
   const [expanded, setExpanded] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const container = useRef<HTMLSpanElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const sticker = !!assetId;
   const label = alt || (sticker ? "表情包" : "分享的图片");
   let url: URL | undefined;
@@ -58,10 +57,6 @@ export function ReplyImage({ src, alt, streaming, assetId }: { src?: string; alt
     if (container.current) observer.observe(container.current);
     return () => { settled = true; clearTimeout(timer); observer.disconnect(); port.removeEventListener("message", receive); };
   }, [attempt, canPreview, streaming, imageId, source, resource, sticker, assetId]);
-  useEffect(() => {
-    if (expanded && dialog.current && !dialog.current.open) dialog.current.showModal();
-  }, [expanded]);
-
   return <span className={`reply-image${sticker ? " is-sticker" : ""}`} ref={container}>
     {data ? <button type="button" className="reply-image-thumbnail" onClick={() => setExpanded(true)} aria-label={`放大图片：${label}`}>
       <img src={data} alt={label} onError={() => { setPreview(undefined); setStatus("failed"); }} />
@@ -71,17 +66,9 @@ export function ReplyImage({ src, alt, streaming, assetId }: { src?: string; alt
     {status === "failed" && !sticker && <span className="reply-image-note" role="status">配图暂时无法加载，可以打开原图查看。</span>}
     {!canPreview && <span className="reply-image-note">此图片暂不支持预览。</span>}
     {source && <a className="reply-image-source" href={source} target="_blank" rel="noopener noreferrer">打开原图 · {url?.hostname}</a>}
-    {expanded && data && createPortal(<dialog ref={dialog} className="reply-image-dialog" aria-label={label}
-      {...({ closedby: "any" } as React.DialogHTMLAttributes<HTMLDialogElement>)}
-      onClose={() => setExpanded(false)}
-      onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setExpanded(false); } }}
-      onClick={event => { if (event.target === event.currentTarget) setExpanded(false); }}>
-      <div className="reply-image-surface">
-        <button type="button" className="reply-image-close" autoFocus onClick={() => setExpanded(false)}>关闭大图</button>
-        <img src={data} alt={label} />
-        <span>{label}</span>
-        {source && <a href={source} target="_blank" rel="noopener noreferrer">打开原图出处</a>}
-      </div>
-    </dialog>, document.body)}
+    {expanded && data && <PaperPreview label={label} className="reply-image-dialog" closeLabel="关闭大图" onClose={() => setExpanded(false)}>
+      <img src={data} alt={label} />
+      {source && <a href={source} target="_blank" rel="noopener noreferrer">打开原图出处</a>}
+    </PaperPreview>}
   </span>;
 }

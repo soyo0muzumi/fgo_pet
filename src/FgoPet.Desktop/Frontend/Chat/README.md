@@ -7,6 +7,17 @@ This is the maintained React/TypeScript source for
 the WebView2 host bridge. Conversation state, approvals, model choices and drafts
 remain owned by the C# dialogue services; there is no demo fallback.
 
+The compact note and ruled letter share the native Chat window and draft.
+Full-letter tools live in the letter margins, a recent-letter fan and card
+box, or the attachment pocket. The box uses the existing paged history API
+and filters loaded records as the reader types. History removal still requires
+the host's request and confirmation. The pocket accepts selected, dragged or
+pasted PNG/JPEG through the native image transport and offers the existing workspace
+context picker. Browser-selected image bytes are previewed locally only until
+the native attachment is cleared or the active conversation changes. Frozen
+approval details stay readable in the slip. The review action opens the
+original native confirmation, and pending slips initially focus denial.
+
 Reply Markdown supports source links and inline image previews. HTTP(S) links open in the system browser only after a user click. Completed replies load visible HTTPS image previews through the native host; hidden views and distant history do not download images. WebView's content policy continues to forbid direct remote image/network access. The host returns sanitized PNG pixels in memory, with size, address and timeout limits. A thumbnail can expand in a local dialog; Escape closes only that dialog. A failed preview keeps its original link and a manual retry. Message history retains the original Markdown URL, not downloaded pixels; reopening it may fetch the source again. Unsupported formats remain accessible through their original link.
 
 ## Build and check
@@ -29,8 +40,11 @@ outside the build's ownership.
 bridge fixture. Supply an installed Playwright module with
 `FGO_PLAYWRIGHT_MODULE` and a compatible Chromium executable with
 `FGO_CHROMIUM_EXECUTABLE`, or use a local Playwright installation. This checks
-streaming layout, user scroll and text selection, draft preservation, and late
-resize replies. It does not run WPF or verify native Windows window geometry.
+streaming layout, user scroll and text selection, draft preservation, late
+resize replies, the writing grid, history confirmation, the attachment pocket,
+and pending request controls. Set `FGO_CHAT_ARTIFACT_DIR` to collect rendered
+PNG evidence. The browser fixture uses synthetic data and models the WebView
+viewport. Native window geometry is covered by the Windows test below.
 
 ## Compact presentation
 
