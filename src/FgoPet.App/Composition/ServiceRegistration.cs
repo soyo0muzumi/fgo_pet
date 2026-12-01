@@ -158,8 +158,7 @@ public static class ServiceRegistration
             FgoPetAppVersion.Current.ToString(),
             eventName => provider.GetRequiredService<ILogger<PrivateBackupService>>()
                 .LogInformation("{BackupEvent}", eventName)))
-        .AddSingleton<FgoPet.App.Bootstrap.IRuntimeDatabaseMigrator>(provider =>
-            new SqliteRuntimeDatabaseMigrator(provider.GetRequiredService<RuntimeDatabase>(), provider.GetRequiredService<IMemoryWriteLifetime>()))
+        .AddSingleton<IRuntimeDatabaseMigrator, SqliteRuntimeDatabaseMigrator>()
         .AddSingleton<IPhase2Availability, Phase2Availability>()
         .AddSingleton<SqliteWorkArchiveRepository>()
         .AddSingleton<IWorkArchiveRepository>(provider => provider.GetRequiredService<SqliteWorkArchiveRepository>())
