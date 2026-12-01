@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+from heapq import nlargest
 import json
 import os
 from pathlib import Path
@@ -212,7 +213,7 @@ class State:
                     del receipts[next(iter(receipts))]
             return result
 
-    def record_turn(self, request, message_id, user, reply, tools, session_id=None):
+    def record_turn(self, request, message_id, user, reply, tools, session_id=None, *, sticker=None, reply_id=None):
         role = request["roleId"]
         with self.transaction(role, "letters.json", write=True) as data:
             if data["active"] != request["letterId"]:
@@ -220,11 +221,18 @@ class State:
             letter = data["letters"][data["active"]]
             if any(turn["turnId"] == message_id for turn in letter["turns"]):
                 return
+            if sticker:
+                recent = nlargest(10, (turn for item in data["letters"].values() for turn in item["turns"]
+                                      if turn["role"] == "assistant"), key=lambda turn: turn["createdAtUtc"])
+                if any(turn.get("stickerId") for turn in recent[:4]) or any(
+                    turn.get("stickerId") == sticker for turn in recent
+                ):
+                    sticker = None
             timestamp = utcnow()
             letter["turns"].extend([
                 {"turnId": message_id, "role": "user", "text": user, "modality": "text", "createdAtUtc": timestamp},
-                {"turnId": new_id("msg"), "role": "assistant", "text": reply, "modality": "text",
-                 "toolReceipts": tools, "createdAtUtc": timestamp},
+                {"turnId": reply_id or new_id("msg"), "role": "assistant", "text": reply, "modality": "text",
+                 "toolReceipts": tools, "createdAtUtc": timestamp, **({"stickerId": sticker} if sticker else {})},
             ])
             if session_id:
                 letter["sessionId"] = session_id
@@ -234,6 +242,7 @@ class State:
                 letter["title"] = " ".join(user.split())[:70] or "新信笺"
             letter.update(preview=" ".join(reply.split())[:300], updatedAtUtc=timestamp, turnCount=len(letter["turns"]))
             data["indexRevision"] += 1
+            return sticker
 
     def daily_turn_count(self, role, now):
         with self.transaction(role, "letters.json") as data:

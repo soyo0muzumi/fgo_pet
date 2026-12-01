@@ -27,7 +27,8 @@ internal sealed partial class StageR4Desktop
             DeskPropKind.Todo => ["todo.list", "todo.create", "todo.update", "todo.completion", "todo.delete"],
             DeskPropKind.Letter => ["letter.draft", "letter.send", "letter.stop", "letter.tear", "letter.topic.clear", "letter.history.list",
                 "letter.history.get", "letter.history.delete", "letter.history.continue", "letter.approval", "letter.answer",
-                "sticker.read", "drawer.open"],
+                "sticker.read", "drawer.open", "letter.image.choose", "letter.image.remove",
+                "letter.attachment.state", "letter.context.choose", "letter.context.remove"],
             _ => [],
         });
 
@@ -47,6 +48,7 @@ internal sealed partial class StageR4Desktop
                     if (targets is null || targets.Length > 2 || targets.Any(rect => !regions.Contains(rect))) return Fail();
                     drawerDropRegions = targets;
                 }
+                if (window == petStage) petAttachmentRegion = regions.FirstOrDefault();
                 window.UpdateHitRegions(regions);
                 return Ok();
             case "window.close" when kind is not null:
@@ -73,7 +75,8 @@ internal sealed partial class StageR4Desktop
                 return Ok();
             case "character.diagnostic":
                 if (id is not ("STAGE_BUNDLE_RECEIVED" or "STAGE_BUNDLE_TRANSPORT_FAILED" or
-                    "STAGE_CHIBI_READY" or "STAGE_CHIBI_DECODE_FAILED" or "STAGE_CHIBI_RENDER_FAILED" or "STAGE_BUNDLE_RETRY")) return Fail();
+                    "STAGE_CHIBI_READY" or "STAGE_CHIBI_DECODE_FAILED" or "STAGE_CHIBI_RENDER_FAILED" or "STAGE_BUNDLE_RETRY" or
+                    "STAGE_CHIBI_UNKNOWN_ACTION" or "STAGE_CHIBI_ACTION_ASSET_MISSING")) return Fail();
                 LogStage("renderer", id);
                 return Ok();
             case "character.grab":
@@ -224,7 +227,8 @@ internal sealed partial class StageR4Desktop
         {
             state.RoleId, state.MainChannelId, state.ActiveLetterId, state.CanSendLetter, state.CanEditHistory,
             state.CanPlaySpeech, state.Profile, Preferences = preferences.Current, TopicRefId = topicId, TopicTitle = topicTitle, proactiveLetter,
-            Draft = bridge.GetDraft(state.RoleId, state.ActiveLetterId),
+            Draft = bridge.GetDraft(state.RoleId, state.ActiveLetterId), ActiveRunId = run,
+            CanAttachLetterImage = CanAttachLetterImage(state),
             Speech = new { speech.Load().Connection.DoNotDisturb, speech.Load().Connection.Volume },
             EndpointReady = File.Exists(Path.Combine(StageApplicationRuntime.ResolveStageRoot(paths), "runtime", "stage-endpoint.json")),
             PackageVersion = runtime.ActiveRole?.PackageVersion,

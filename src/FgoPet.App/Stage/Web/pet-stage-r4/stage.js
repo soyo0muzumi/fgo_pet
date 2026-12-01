@@ -4,16 +4,20 @@ const pet = $('#pet'), bubble = $('#proactiveBubble'), report = $('#report');
 let model, player, loadVersion = 0, bubbleId, action = 'sit', emotion = 'neutral', mouth = 'closed', held;
 let bundleLoad;
 let actionAt = performance.now(), nextFrame = 0, facing = 'right';
+let actionAssetMissing = false;
 const call = (type, payload) => StageHost.call(type, payload).catch(() => console.warn('STAGE_COMMAND_UNAVAILABLE'));
 
 const clips = {
   idle: ['sit', 'loop'], sit: ['sit', 'loop'], sleep: ['sleep', 'loop'], run: ['run', 'loop'],
   'walk-drawer': ['walk-drawer', 'walk_loop'], write_journal: ['write', 'loop'], greet_proactive: ['greeting', 'loop'],
+  nod: ['nod', 'once'], thinking: ['thinking', 'loop'], present_prop: ['present_prop', 'once'],
   dragged: ['drag-land', 'hold'], land: ['drag-land', 'land'],
   holding_letter: ['holding_letter', 'loop'], pending_cue: ['pending_cue', 'loop'], catch: ['catch', 'hover_loop']
 };
+const oneShotActions = new Set(['greet_proactive', 'nod', 'present_prop']);
+const proxyClips = new Set(['holding_letter', 'pending_cue', 'catch']);
 const emotions = { neutral: 'ordinary', happy: 'happy', shy: 'shy', serious: 'troubled', sleepy: 'ordinary', surprised: 'surprised' };
-const heldIcons = { letter: 'chat-preview.png', todo: 'todo-preview.png', focus: 'focus-preview.png', journal: 'journal-preview.png', settings: 'settings-preview.png' };
+const heldIcons = { letter: 'chat-preview.png', carrier: 'chat-preview.png', todo: 'todo-preview.png', focus: 'focus-preview.png', journal: 'journal-preview.png', settings: 'settings-preview.png' };
 
 const diagnostic = id => StageHost.call('character.diagnostic', { id }).catch(() => {
   console.warn(id);
@@ -21,6 +25,7 @@ const diagnostic = id => StageHost.call('character.diagnostic', { id }).catch(()
 
 function fallback() {
   player = model = null;
+  actionAssetMissing = false;
   pet.classList.remove('chibi-live');
 }
 
@@ -92,14 +97,34 @@ function paint(now, force = false) {
   if (!player || (!force && now < nextFrame)) return false;
   const interval = 1000 / 12;
   nextFrame = force || now - nextFrame >= interval ? now + interval : nextFrame + interval;
-  const [clip, selected] = clips[action] || clips.idle;
-  const segment = clip === 'catch' && now - actionAt > 850 ? 'drop_catch' : selected;
-  const definition = model.clips[clip]?.segments?.[segment] || { start_frame: 1, end_frame: 1, playback: 'once' };
+  let [clip, segment] = clips[action];
+  let elapsed = now - actionAt;
+  let definition = model.clips[clip]?.segments?.[segment];
+  let atRest = action === 'idle' || action === 'sit';
+  if (proxyClips.has(clip)) {
+    if (clip === 'catch' && elapsed >= 850) segment = 'drop_catch';
+  } else if (!definition || !model.images.clips[clip]) {
+    if (!atRest && !actionAssetMissing) {
+      actionAssetMissing = true;
+      diagnostic('STAGE_CHIBI_ACTION_ASSET_MISSING');
+    }
+    atRest = true;
+  } else if (oneShotActions.has(action) &&
+      elapsed >= (definition.end_frame - definition.start_frame + 1) * interval) {
+    atRest = true;
+    elapsed -= (definition.end_frame - definition.start_frame + 1) * interval;
+  }
+  if (atRest) {
+    [clip, segment] = clips.idle;
+    definition = model.clips[clip]?.segments?.[segment];
+  }
+  definition ??= { start_frame: 1, end_frame: 1, playback: 'once' };
   const span = Math.max(1, definition.end_frame - definition.start_frame + 1);
-  const i = Math.max(0, Math.floor((now - actionAt) * 12 / 1000));
-  const frameIndex = definition.start_frame + (definition.playback === 'loop' ? i % span : Math.min(i, span - 1));
+  const i = Math.max(0, Math.floor(elapsed / interval));
+  const loop = definition.playback === 'loop' && (atRest || !oneShotActions.has(action));
+  const frameIndex = definition.start_frame + (loop ? i % span : Math.min(i, span - 1));
   let variant = (emotions[emotion] || 'ordinary') + '_' + mouth;
-  if (variant === 'ordinary_closed' && action === 'sit' && now % 4200 > 4050) variant = 'ordinary_blink_half';
+  if (variant === 'ordinary_closed' && atRest && now % 4200 > 4050) variant = 'ordinary_blink_half';
   try {
     player.render({ clip, segment, frameIndex, facing, held, faceVariant: variant }, now);
     return true;
@@ -149,13 +174,26 @@ StageHost.on('proactive.bubble', e => {
   $('#bubbleOpen').textContent = e.text || '';
 });
 StageHost.on('character.report', e => { report.hidden = !e.visible; });
+StageHost.on('character.drop-target', e => { pet.dataset.dropTarget = String(e.active); });
+let dropErrorTimer;
+StageHost.on('character.drop-error', () => {
+  const notice = $('#dropError');
+  notice.hidden = false;
+  clearTimeout(dropErrorTimer);
+  dropErrorTimer = setTimeout(() => { notice.hidden = true; }, 2800);
+});
 StageHost.on('character.changed', hydrate);
+let requestedAction = action;
 StageHost.on('character.frame', e => {
-  if (action !== e.action) {
+  if (requestedAction !== e.action) {
+    requestedAction = e.action;
+    action = Object.hasOwn(clips, e.action) ? e.action : 'idle';
+    if (action !== e.action) diagnostic('STAGE_CHIBI_UNKNOWN_ACTION');
     actionAt = performance.now();
-    pet.dataset.state = e.action;
+    actionAssetMissing = false;
+    pet.dataset.state = action;
   }
-  ({ action, emotion, mouth, facing, held } = e);
+  ({ emotion, mouth, facing, held } = e);
   pet.dataset.facing = e.facing || 'right';
   pet.dataset.held = e.held || '';
   const sealed = $('#sealed');

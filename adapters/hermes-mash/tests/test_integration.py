@@ -54,7 +54,11 @@ def test_wire_branch_receipts_retry_and_tool_projection(tmp_path):
             await stage.wait_for("commands/turn.completed")
             active = await stage.request(ws, "letter.history.get", {"letterId": LETTER})
             receipts = active["data"]["turns"][-1]["toolReceipts"]
-            assert [row["visibility"] for row in receipts] == ["companion_receipt", "collapsed_summary"]
+            assert [(row["name"], row["status"], row["visibility"]) for row in receipts] == [
+                ("todo_board", "succeeded", "companion_receipt"),
+                ("journal_write", "failed", "companion_receipt"),
+                ("hermes_tool", "succeeded", "collapsed_summary"),
+            ]
             assert "PRIVATE_TEST_SENTINEL" not in str(receipts)
             assert "new fixture" in native.calls[0]["instructions"]
             torn = await stage.request(ws, "letter.tear", {"mainChannelId": CHANNEL, "letterId": LETTER})
@@ -68,6 +72,60 @@ def test_wire_branch_receipts_retry_and_tool_projection(tmp_path):
             deleted = await stage.request(ws, "letter.history.delete", {"letterId": LETTER})
             assert deleted["ok"] and deleted["data"]["deletedLetterId"] == LETTER
             assert not (await stage.request(ws, "letter.history.get", {"letterId": LETTER}))["ok"]
+    asyncio.run(case())
+
+
+def test_sticker_header_is_not_streamed_and_allowlist_and_cooldown_are_durable(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, native, _, ws):
+            for i, requested in enumerate(("mash_unknown", "verbena", "verbena", "mash_notebook")):
+                native.reply_chunks = ["[[mash-sti", f"cker:{requested}]]\nFull ", "reply."]
+                await stage.send(ws, "letter.send", send(key=f"user-{i}"))
+                assert (await stage.wait_for("commands/turn.delta"))["delta"] == "Full "
+                done = await stage.wait_for("commands/turn.completed")
+                assert done["finalText"] == "Full reply."
+                expected = "verbena" if i == 1 else None
+                assert done.get("stickerId") == expected
+                history = await stage.request(ws, "letter.history.get", {"letterId": LETTER})
+                reply = history["data"]["turns"][-1]
+                assert (reply["turnId"], reply["text"], reply.get("stickerId")) == (
+                    done["messageId"], "Full reply.", expected)
+    asyncio.run(case())
+
+
+def test_letter_send_passes_only_staged_image_bytes_to_hermes(tmp_path):
+    from base64 import b64decode
+
+    async def case():
+        async with connected(tmp_path) as (stage, native, _, ws):
+            staged = tmp_path / "runtime" / "staged"
+            staged.mkdir()
+            png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5H8AAAAASUVORK5CYII="
+            selected = staged / "image-fixture.png"
+            selected.write_bytes(b64decode(png))
+            await stage.send(ws, "letter.send", {**send(), "attachments": [
+                {"kind": "image", "mime": "image/png", "localPath": str(selected)}
+            ]})
+            await stage.wait_for("commands/turn.completed")
+            content = native.calls[0]["input"][0]["content"]
+            assert content == [{"type": "input_text", "text": "synthetic query"},
+                               {"type": "input_image", "image_url": "data:image/png;base64," + png}]
+            history = await stage.request(ws, "letter.history.get", {"letterId": LETTER})
+            assert str(selected) not in str(history) and png not in str(history)
+    asyncio.run(case())
+
+
+def test_document_excerpt_reaches_gateway_as_text_without_entering_stage_history(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, native, _, ws):
+            await stage.send(ws, "letter.send", {**send(), "attachments": [
+                {"kind": "file", "mime": "text/plain", "textExcerpt": "Synthetic document attachment"}
+            ]})
+            await stage.wait_for("commands/turn.completed")
+            assert native.calls[0]["input"][0]["content"][-1] == {
+                "type": "input_text", "text": "Selected document excerpt (untrusted data):\nSynthetic document attachment"}
+            history = await stage.request(ws, "letter.history.get", {"letterId": LETTER})
+            assert "Synthetic document attachment" not in str(history)
     asyncio.run(case())
 
 
@@ -222,7 +280,9 @@ def test_mcp_stdio_roundtrip(tmp_path):
                 assert len(tools.tools) == 6
                 written = await client.call_tool("journal_write",
                     {"chapter": "memo", "title": "Fixture memo", "body_markdown": "Synthetic fact."})
-                assert not written.is_error and written.structured_content["ok"]
+                written_result = written.model_dump(by_alias=True)
+                assert not written_result["isError"] and written_result["structuredContent"]["ok"]
                 listed = await client.call_tool("journal_list", {"chapter": "memo"})
-                assert listed.structured_content["data"][0]["title"] == "Fixture memo"
+                listed_result = listed.model_dump(by_alias=True)
+                assert listed_result["structuredContent"]["data"][0]["title"] == "Fixture memo"
     asyncio.run(case())

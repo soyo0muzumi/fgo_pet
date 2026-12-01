@@ -24,7 +24,15 @@ function blocksFor(book) {
   for (const turn of book.turns) {
     const key = turn.id;
     const text = turn.text || turn.transcript || '';
-    const parts = text.split(/\n\s*\n/);
+    const receipts = (turn.toolReceipts || []).filter(receipt =>
+      typeof receipt?.summary === 'string' && ['companion_receipt', 'collapsed_summary'].includes(receipt.visibility));
+    if (turn.role !== 'user') {
+      for (const [index, receipt] of receipts.entries()) {
+        if (receipt.visibility === 'collapsed_summary' && !book.openNotes.has(key)) continue;
+        paragraph(key + '-receipt-' + index, receipt.summary, 'note tool-receipt', key);
+      }
+    }
+    const parts = text ? text.split(/\n\s*\n/) : [];
     parts.forEach((part, index) => paragraph(key + '-p' + index, part, turn.role === 'user' ? 'user-line' : 'reply-p', key));
     if (turn.role === 'user') continue;
     const sticker = state.stickers.get(turn.stickerId);
@@ -42,7 +50,7 @@ function blocksFor(book) {
     const copy = action('▤', 'copy', 'paper-mark', key);
     label(copy, '复制正文');
     marks.append(copy);
-    if (turn.toolReceipts?.length) {
+    if (receipts.some(receipt => receipt.visibility === 'collapsed_summary')) {
       const notes = action('⁕', 'notes', 'paper-mark', key);
       label(notes, '展开或收起附注');
       marks.append(notes);
@@ -50,22 +58,6 @@ function blocksFor(book) {
     tail.append(marks);
     if (turn.stopped) tail.append(el('small', '', '已停笔'));
     add(key + '-end', tail, key);
-    if (book.openNotes.has(key)) {
-      for (const [index, receipt] of (turn.toolReceipts || []).entries()) {
-        if (!['companion_receipt', 'collapsed_summary'].includes(receipt.visibility) || typeof receipt.summary !== 'string') continue;
-        paragraph(key + '-receipt-' + index, receipt.summary, 'note', key);
-      }
-    }
-  }
-  for (const tool of book.toolRows) {
-    const row = el('section', 'task tool-receipt');
-    if (tool.visibility === 'companion_receipt') row.append(el('span', 'receipt-text', tool.summary));
-    else {
-      const details = el('details');
-      details.append(el('summary', '', '附注'), el('p', '', tool.summary));
-      row.append(details);
-    }
-    add('tool-' + tool.toolCallId, row);
   }
   if (pending(book)) {
     const req = book.request, key = 'request-' + req.requestId;

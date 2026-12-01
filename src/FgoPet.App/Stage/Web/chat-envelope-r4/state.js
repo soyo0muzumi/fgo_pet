@@ -20,7 +20,7 @@ const state = {
   revision: null, runId: null, sending: false, noticeTimer: 0
 };
 function makeBook(id, title = '私人信笺') {
-  return { id, title, draft: '', turns: [], toolRows: [], openNotes: new Set(), request: null };
+  return { id, title, draft: '', turns: [], openNotes: new Set(), request: null };
 }
 function current() { return state.books.get(state.id); }
 function shown() { return state.books.get(state.viewing) || current(); }

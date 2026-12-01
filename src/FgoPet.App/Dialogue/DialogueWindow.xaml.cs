@@ -216,8 +216,8 @@ public partial class DialogueWindow : Window, IDisposable, ICompanionChatWindow
         // Streaming changes height only. Respect a width the user resized by
         // hand; explicit presentation changes still choose the normal widths.
         var width = contentResize && double.IsFinite(Width) && Width > 0 ? Width
-            : view == "conversation" && wide ? 760d : 440d;
-        var height = view == "composer" ? contentHeight + 22d : wide ? 740d : 630d;
+            : view == "composer" ? 440d : wide ? 760d : 560d;
+        var height = view == "composer" ? contentHeight + 22d : wide ? 740d : 660d;
         var widthPx = (int)Math.Ceiling(width * dpi.X);
         var heightPx = (int)Math.Ceiling(height * dpi.Y);
         if (!TransientSurfacePlacement.TryReadNativeBounds(this, out var previous))

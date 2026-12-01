@@ -1,10 +1,23 @@
 using FgoPet.App.Stage;
+using FgoPet.Kernel.Presentation;
 using Xunit;
 
 namespace FgoPet.App.Tests.Bootstrap;
 
 public sealed class StageR4ProjectionTests
 {
+    [Theory]
+    [InlineData("nod", "nod")]
+    [InlineData("thinking", "thinking")]
+    [InlineData("present_prop", "present_prop")]
+    [InlineData("greet_proactive", "greet_proactive")]
+    [InlineData("write_journal", "write_journal")]
+    [InlineData(null, "idle")]
+    [InlineData("idle", "idle")]
+    [InlineData("unrecognised", "unknown")]
+    public void Action_retains_supported_semantics_and_distinguishes_unknown_from_idle(string? action, string expected) =>
+        Assert.Equal(expected, StageR4Projection.Action(new(StageAnimationPriority.Semantic, action, null, 0)));
+
     [Theory]
     [InlineData(0.04, "closed")]
     [InlineData(0.0401, "mouth_slight")]

@@ -36,7 +36,8 @@ function draw(options = {}) {
   sendButton.textContent = writing ? '■' : '✧';
   label(sendButton, writing ? '停笔' : '寄出');
   sendButton.classList.toggle('writing', writing);
-  sendButton.disabled = !state.caps.canSendLetter || (writing ? !state.runId : !field.value.trim() || pending());
+  sendButton.disabled = !state.caps.canSendLetter || (writing ? !state.runId : !field.value.trim() || pending() || changingImage);
+  renderImageTray();
 }
 
 function previewSentences(turns, fallback = '') {
@@ -271,7 +272,6 @@ document.addEventListener('keydown', event => {
   if (event.isComposing || event.key !== 'Escape') return;
   if (!historyQuery.hidden) { setHistorySearch(false); $('#searchTab').focus(); }
   else if (!historyPane.hidden) { setHistory(false); $('#latch').focus(); }
-  else if (!$('#carrierPreview').hidden) selectCarrier(null);
   else if (document.activeElement !== field && envelope.dataset.state !== 'folded') showProp('folded');
 });
 $('#page').onpointerover = event => {

@@ -16,6 +16,8 @@ using FgoPet.Speech.Settings;
 using FgoPet.App.Settings;
 using FgoPet.App.Windowing;
 using FgoPet.Core.Geometry;
+using FgoPet.Platform.Processes;
+using FgoPet.Platform.WindowText;
 using FgoPet.StageRpc;
 using FgoPet.UiSdk;
 using Microsoft.Extensions.Logging;
@@ -28,7 +30,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     StageDeskKitRoutes routes, StagePerformanceRoutes performance, StageProactiveRoutes proactive,
     StageR4PreferenceStore preferences, StageRolePackData pack, IArtPackageRepository packages, IPackInstaller installer,
     IRoleActivationService activation, ICharacterSettingsStore characterSettings, ISpeechSettingsStore speech, ILogger<StageR4Desktop> log,
-    Func<TrayService> createTray, IAppLifetime lifetime) : IDesktopAppUi, IDisposable
+    Func<TrayService> createTray, IAppLifetime lifetime, IWindowTextReader windowReader,
+    IBoundedProcessRunner documentRunner) : IDesktopAppUi, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly StageAdapterConnection Local = new("stage", "Mash Stage", "1", "local",
@@ -209,6 +212,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 environmentPool: manager!.WebEnvironments, diagnostics: isPet ? code => LogStage("webview", code) : null,
                 localJsonResource: isPet ? ("character.bundle", ReadCharacterBundle, PetAssets) : null);
         window = kind is null && !isPet ? new DeskDrawerWindow(host) : new TransparentPropWindow(host);
+        if (isPet) EnablePetAttachmentDrop(window);
         window.Title = kind switch
         {
             DeskPropKind.Focus => "专注怀表",
@@ -226,7 +230,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             if (kind is not null && preferences.Current.Fold)
                 dispatcher.InvokeAsync(() =>
                 {
-                    if (!window.IsActive && window.OwnedWindows.Count == 0)
+                    if (!window.IsActive && window.OwnedWindows.Count == 0 &&
+                        (kind != DeskPropKind.Letter || !choosingLetterImage))
                         CloseProp(kind.Value, immediate: true);
                 });
         };
@@ -247,6 +252,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         {
             if (kind is { } prop)
             {
+                if (prop == DeskPropKind.Letter) ClearLetterAttachments();
                 open.Remove(prop);
                 propStates.Remove(prop);
             }
@@ -759,10 +765,12 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             StowProp(next);
         }
         var projected = StageR4Projection.Action(snapshot);
+        var receiving = now < attachmentCatchUntil && projected is not ("dragged" or "land") && !HasReport;
         var action = projected is "dragged" or "land" ? projected
-            : HasReport ? "holding_letter" : fetchAction ?? (projected is "idle" or "holding_letter" ? "sit" : projected);
+            : HasReport ? "holding_letter" : receiving ? "catch"
+            : fetchAction ?? (projected is "idle" or "holding_letter" ? "sit" : projected);
         var held = fetchingProp is { } prop && fetchAction is "catch" or "run" or "walk-drawer" &&
-            open.GetValueOrDefault(prop)?.IsVisible != true ? PropName(prop) : null;
+            open.GetValueOrDefault(prop)?.IsVisible != true ? PropName(prop) : receiving ? "carrier" : null;
         var frame = (action, snapshot.Intent?.Emotion ?? "neutral",
             StageR4Projection.Mouth(snapshot.MouthLevel), (int)snapshot.Priority, facing, held);
         if (frame == lastFrame) return;
@@ -780,6 +788,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         dispatcher.VerifyAccess();
         if (disposed) return;
         disposed = true;
+        ClearLetterAttachments();
+        ReleaseSentLetterImages(_ => true);
         shutdown.Cancel();
         shutdown.Dispose();
         bridge.TurnEvent -= OnTurn;

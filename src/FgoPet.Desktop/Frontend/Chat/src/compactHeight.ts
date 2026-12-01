@@ -88,11 +88,11 @@ export function measureCompactContent(surface: HTMLElement) {
     if (style.display === "none" || style.position === "absolute" || style.position === "fixed") continue;
     let childHeight = child.offsetHeight;
     if (child.classList.contains("compact-conversation")) {
-      const heading = child.querySelector<HTMLElement>(".compact-reading-heading");
+      const readingEnd = child.querySelector<HTMLElement>(".reading-end");
       const scroll = child.querySelector<HTMLElement>(".message-scroll");
       const messages = child.querySelector<HTMLElement>(".messages");
       if (scroll && messages) {
-        childHeight = (heading?.offsetHeight || 0) + messages.scrollHeight +
+        childHeight = (readingEnd?.offsetHeight || 0) + messages.scrollHeight +
           vertical(getComputedStyle(scroll), "padding-top", "padding-bottom", "border-top-width", "border-bottom-width") +
           vertical(style, "padding-top", "padding-bottom", "border-top-width", "border-bottom-width");
       }

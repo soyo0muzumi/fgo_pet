@@ -11,11 +11,12 @@ window.StageHost = (() => {
     }
     for (const handle of listeners.get(data?.type) || []) handle(data);
   });
-  function call(type, payload = {}) {
+  function call(type, payload = {}, timeoutMs = 20000) {
     return new Promise((resolve, reject) => {
       if (!web) { reject(new Error('STAGE_OFFLINE')); return; }
       const requestId = 'r4_' + (++seq);
-      const timer = setTimeout(() => { calls.delete(requestId); reject(new Error('STAGE_TIMEOUT')); }, 20000);
+      const timer = timeoutMs === null ? null :
+        setTimeout(() => { calls.delete(requestId); reject(new Error('STAGE_TIMEOUT')); }, timeoutMs);
       calls.set(requestId, response => {
         clearTimeout(timer);
         calls.delete(requestId);

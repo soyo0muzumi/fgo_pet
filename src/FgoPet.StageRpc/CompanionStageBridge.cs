@@ -108,16 +108,20 @@ public sealed class CompanionStageBridge(
     }
 
     public bool TrySendLetter(object payload) => TryPublishLetter("letter.send", payload);
+    public bool TrySendLetter(object payload, StageAdapterConnection expectedAdapter) =>
+        TryPublishLetter("letter.send", payload, expectedAdapter);
     public bool TryStopLetter(object payload) => TryPublishLetter("letter.stop", payload);
     public bool TryPublishLocalSpeechInterruption(object payload) =>
         Channel is { Adapter.Capabilities.Voice.Tts: true } channel && channel.TryPublish("speech.interrupted", payload);
 
-    private bool TryPublishLetter(string action, object payload)
+    private bool TryPublishLetter(string action, object payload, StageAdapterConnection? expectedAdapter = null)
     {
+        var channel = Channel;
         var role = identityProvider();
         var data = JsonSerializer.SerializeToElement(payload, StageProtocol.Json);
-        return Field(data, "roleId") == role.RoleId && Field(data, "mainChannelId") == role.MainChannelId &&
-            Field(data, "letterId") == CurrentLetter(role) && Channel?.TryPublish(action, data) == true;
+        return channel is not null && (expectedAdapter is null || ReferenceEquals(channel.Adapter, expectedAdapter)) &&
+            Field(data, "roleId") == role.RoleId && Field(data, "mainChannelId") == role.MainChannelId &&
+            Field(data, "letterId") == CurrentLetter(role) && channel.TryPublish(action, data);
     }
 
     public async Task<CompanionStageLetterResult> RequestLetterAsync(string action, JsonElement payload,

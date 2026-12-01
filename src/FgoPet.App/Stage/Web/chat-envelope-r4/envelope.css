@@ -73,12 +73,11 @@ html, body { height: 100%; overflow: hidden; }
 #envelope[data-state=folded] :is(#back, #flap),
 #envelope:not([data-state=flap-open]) #paperEdge,
 #envelope:not([data-state=open]) #historyTrigger,
-#envelope[data-state=folded] #latch,
-#envelope:not([data-state=open]) #sleeve { visibility: hidden; }
+#envelope[data-state=folded] #latch { visibility: hidden; }
 #envelope[data-motion] :is(#closedFootprint, #closedFlap, #wax, #backClasp, #flap, #paperEdge, #latch) { pointer-events: none; }
 #envelope[data-motion=hinge] :is(#flap, #closedFlap) { visibility: visible; }
 #envelope[data-motion=hinge] #latch,
-#envelope[data-motion] :is(#paperEdge, #historyTrigger, #sleeve) { visibility: hidden; }
+#envelope[data-motion] :is(#paperEdge, #historyTrigger) { visibility: hidden; }
 
 /* The two paper hinges use the same crease coordinates as the resting sheet. */
 #sheetMotion { z-index: 25; perspective: 1050px; perspective-origin: 50% 2%; }
@@ -395,69 +394,96 @@ html, body { height: 100%; overflow: hidden; }
 }
 #load { position: absolute; top: 325px; left: 33px; pointer-events: auto; }
 
-/* Carriers stay between the cotton sheet and the sleeve in the stacking order. */
-#carriers { position: absolute; inset: 0; z-index: 22; }
-.carrier {
-  cursor: ew-resize;
-  transform: translateX(calc(-100px + 3px * var(--order) + var(--carrier-pull, 0px)));
-  transition: transform 210ms cubic-bezier(.19,.75,.34,1);
-}
-.carrier:is(:hover, :focus-visible) { --carrier-pull: 24px; }
-.carrier[aria-pressed=true] { --carrier-pull: 137px; }
-.carrier[aria-pressed=true]:is(:hover, :focus-visible) { --carrier-pull: 144px; }
-.carrier .art { position: absolute; inset: 0; }
-#carrier-image .art { --art: url('art/06a-carrier-image.png'); clip-path: path('M8 29 Q8 21 19 21 H101 V8 H120 V21 H126 Q134 21 134 30 V80 Q134 90 125 90 H17 Q8 90 8 82 Z'); }
-#carrier-file .art { --art: url('art/06b-carrier-file.png'); clip-path: path('M8 8 H111 L134 29 V68 Q134 76 126 76 H16 Q8 76 8 68 Z'); }
-#carrier-code .art { --art: url('art/06c-carrier-code.png'); clip-path: inset(8px round 8px); }
-#carrier-tool .art { --art: url('art/06d-carrier-tool.png'); clip-path: inset(8px round 8px); }
-#sleeve {
+#attachmentSleeve {
   --art: url('art/07-side-pocket-sleeve.png');
-  z-index: 40;
+  z-index: 38;
   clip-path: inset(8px 8px 8px 8px round 2px 12px 12px 2px);
+}
+#imageTray {
+  height: auto;
+  max-height: 488px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  z-index: 40;
+  padding: 5px 8px 7px 3px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.carrier-card {
+  margin: 0 1px 7px 0;
+  border: 1px solid var(--welt);
+  border-radius: 5px 11px 8px 5px;
+  background: var(--paper) url('art/grain.svg');
+  box-shadow: inset 0 0 0 2px var(--under), 2px 3px 3px var(--edge-shadow);
   pointer-events: auto;
 }
-#carrierPreview { z-index: 39; pointer-events: none; }
-#windowPlate {
-  --art: url('art/05-window-plate.png');
-  clip-path: polygon(2% 4%, 98% 4%, 98% 73%, 85% 97%, 2% 97%);
-  pointer-events: auto;
+.window-carrier { margin-left: 5px; }
+.file-carrier { margin-left: 10px; }
+.carrier-tab {
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 7px;
+  text-align: left;
+  font: 650 12px var(--serif);
+  color: var(--ink);
 }
-#washi {
-  --art: url('art/05b-washi-tape-top.png');
-  clip-path: polygon(2% 57%, 22% 0, 29% 1%, 29% 45%, 80% 45%, 83% 22%, 99% 65%, 95% 91%, 78% 43%, 24% 44%, 4% 93%);
+.carrier-tab::before {
+  content: '';
+  flex: 0 0 55px;
+  height: 33px;
+  background: var(--carrier-art) center / contain no-repeat;
 }
-#carrierSample {
-  display: none;
-  position: absolute;
-  inset: 30px 23px 15px;
-  background: var(--paper) var(--sample) no-repeat center / auto 86%;
-  border: 2px solid var(--border);
-  border-radius: 4px;
-  box-shadow: 3px 6px 8px var(--edge-shadow);
-  pointer-events: auto;
+.image-carrier { --carrier-art: url('art/card-image.svg'); }
+.window-carrier { --carrier-art: url('art/window-ticket.svg'); }
+.file-carrier { --carrier-art: url('art/card-file.svg'); }
+.carrier-tab:focus-visible, .carrier-remove:focus-visible { outline-offset: -3px; }
+.carrier-paper {
+  margin: 0 7px 6px;
+  border-top: 1px dashed var(--rule);
+  padding: 5px 0 0;
 }
-[data-kind=file] { --sample: url('art/06b-carrier-file.png'); }
-[data-kind=code] { --sample: url('art/06c-carrier-code.png'); }
-[data-kind=tool] { --sample: url('art/06d-carrier-tool.png'); }
-#carrierPreview:not([data-kind=image]) :is(#windowPlate, #washi) { display: none; }
-#carrierPreview:not([data-kind=image]) #carrierSample { display: block; }
-#carrierPreview figcaption {
-  position: absolute;
-  inset: auto 68px 7px auto;
-  padding: 2px 6px;
+.carrier-paper strong { display: block; margin-bottom: 3px; overflow-wrap: anywhere; }
+#letterImageThumb { width: 100%; height: 94px; object-fit: contain; background: var(--under); border: 1px solid var(--rule); }
+#letterImageSize { margin-top: 2px; color: var(--sub); }
+.context-excerpt {
+  max-height: 61px;
+  overflow: auto;
+  padding: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--under);
+}
+.carrier-remove { margin-top: 3px; padding: 1px 3px; color: var(--stamp); font-size: 11px; }
+.carrier-disclosure {
+  width: max-content;
+  margin: 0 0 0 12px;
+  padding: 1px 5px;
   background: var(--paper);
-  color: var(--sub);
   border: 1px solid var(--rule);
-  font-size: 11px;
+  color: var(--sub);
+  font-size: 10px;
 }
-#peelCorner {
-  --art: url('art/05c-peel-corner.png');
-  clip-path: path('M18 64 Q27 35 69 17 Q64 33 62 42 Q68 43 66 55 L62 64 L35 62 L19 66 Z');
-  cursor: grab;
-  transform: var(--peel-tug, none);
-  transition: transform 150ms ease-out;
+#documentTypePreview { text-align: center; }
+.file-type-art {
+  display: grid;
+  place-items: end end;
+  width: 84px;
+  height: 47px;
+  margin: 0 auto 3px;
+  background: url('art/card-file.svg') center / contain no-repeat;
 }
-#peelCorner:hover { filter: brightness(1.08); }
+#documentTypeStamp {
+  background: var(--stamp);
+  color: var(--paper);
+  padding: 0 5px;
+  border-radius: 2px;
+  font-weight: 700;
+}
+#documentTypePreview figcaption { color: var(--sub); font-size: 10px; }
+#envelope[data-motion] :is(#imageTray, #attachmentSleeve) { visibility: hidden; }
 
 #notice {
   position: absolute;

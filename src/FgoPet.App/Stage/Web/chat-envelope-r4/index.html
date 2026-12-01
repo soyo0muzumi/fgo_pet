@@ -77,20 +77,36 @@
     <button id="load" class="paper-mark" type="button" data-act="load" aria-label="翻出更多往日信笺" title="更多往日信笺" hidden>⌄</button>
   </aside>
 
-  <aside id="carriers" aria-label="侧袋载体" hidden>
-    <button id="carrier-image" class="carrier physical at" type="button" style="--x:636;--y:255;--w:142;--h:97;--order:0" data-carrier="image" data-gesture="carrier" aria-label="图像与窗口贴图载体" aria-pressed="false"><span class="art"></span></button>
-    <button id="carrier-file" class="carrier physical at" type="button" style="--x:636;--y:340;--w:142;--h:84;--order:1" data-carrier="file" data-gesture="carrier" aria-label="文件载体" aria-pressed="false"><span class="art"></span></button>
-    <button id="carrier-code" class="carrier physical at" type="button" style="--x:636;--y:412;--w:142;--h:84;--order:2" data-carrier="code" data-gesture="carrier" aria-label="代码上下文载体" aria-pressed="false"><span class="art"></span></button>
-    <button id="carrier-tool" class="carrier physical at" type="button" style="--x:636;--y:484;--w:142;--h:84;--order:3" data-carrier="tool" data-gesture="carrier" aria-label="工具调度载体" aria-pressed="false"><span class="art"></span></button>
+  <div id="attachmentSleeve" class="at art" style="--x:622;--y:296;--w:64;--h:312" aria-hidden="true" hidden></div>
+  <aside id="imageTray" class="at" style="--x:646;--y:311;--w:188;--h:0" aria-label="信笺附件" hidden>
+    <section class="carrier-card image-carrier">
+      <button id="chooseLetterImage" class="carrier-tab" type="button" title="选择 PNG 或 JPEG">添加图片</button>
+      <figure id="letterImagePreview" class="carrier-paper" hidden>
+        <img id="letterImageThumb" alt="待发送图片预览">
+        <figcaption id="letterImageSize"></figcaption>
+        <button id="removeLetterImage" class="carrier-remove" type="button">移除图片</button>
+      </figure>
+    </section>
+    <section class="carrier-card window-carrier">
+      <button id="chooseLetterWindow" class="carrier-tab" type="button">读取窗口文字</button>
+      <div id="letterWindowPreview" class="carrier-paper" hidden>
+        <strong></strong><div class="context-excerpt" tabindex="0"></div>
+        <button id="removeLetterWindow" class="carrier-remove" type="button">移除窗口摘录</button>
+      </div>
+    </section>
+    <section class="carrier-card file-carrier">
+      <button id="chooseLetterFile" class="carrier-tab" type="button" title="PDF、DOCX、Markdown、TXT 或 CSV">添加文档</button>
+      <div id="letterFilePreview" class="carrier-paper" hidden>
+        <strong></strong><div class="context-excerpt" tabindex="0"></div>
+        <figure id="documentTypePreview" hidden>
+          <div class="file-type-art" aria-hidden="true"><span id="documentTypeStamp"></span></div>
+          <figcaption>正文不可用 · 仅本地预览</figcaption>
+        </figure>
+        <button id="removeLetterFile" class="carrier-remove" type="button">移除文档</button>
+      </div>
+    </section>
+    <p class="carrier-disclosure">寄信时发送给 Hermes</p>
   </aside>
-  <div id="sleeve" class="at art" style="--x:602;--y:266;--w:64;--h:312" aria-hidden="true"></div>
-  <figure id="carrierPreview" class="at" style="--x:233;--y:440;--w:368;--h:222" aria-label="载体样式预览" hidden>
-    <div id="windowPlate" class="at art" style="--x:21;--y:24;--w:330;--h:180" aria-hidden="true"></div>
-    <div id="washi" class="at art" style="--x:0;--y:0;--w:368;--h:68" aria-hidden="true"></div>
-    <div id="carrierSample" aria-hidden="true"></div>
-    <figcaption>载体样式预览</figcaption>
-    <button id="peelCorner" class="physical art at" type="button" style="--x:277;--y:132;--w:86;--h:82" data-gesture="peel" aria-label="揭角撤回载体预览" title="向外揭角撤回"></button>
-  </figure>
 </section>
 <output id="notice" role="status" aria-live="polite"></output>
 </main>

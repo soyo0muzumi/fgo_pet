@@ -3,8 +3,7 @@
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const flap = $('#flap'), leatherFlap = $('#closedFlap');
 const paper = $('#paper'), sheetMotion = $('#sheetMotion'), stationery = $('#stationery');
-const carrierPreview = $('#carrierPreview'), cards = $$('.carrier');
-let requestedPropState = 'folded', motionTask = null, activeCarrier = null;
+let requestedPropState = 'folded', motionTask = null;
 let gesture = null, suppressClick = false, stowing = false;
 let moveFrame = 0, moveX = 0, moveY = 0;
 let offsetX = 0, offsetY = 0, scale = 1;
@@ -70,13 +69,12 @@ function footprintRegions() {
   box($('#latch'));
   for (const part of $$('.paper-part')) box(part, 9);
   for (const element of $$('#historySearch button,#historyQuery,.history-leaf,.history-empty,#load')) box(element);
-  const sleeve = rect($('#sleeve'));
-  if (sleeve) {
-    const boundary = sleeve.right - 8 * scale;
-    add(sleeve.left + 8 * scale, sleeve.top + 8 * scale, boundary, sleeve.bottom - 8 * scale);
-    for (const card of cards) {
+  const tray = rect($('#imageTray'));
+  if (tray) {
+    for (const card of $$('#imageTray .carrier-card')) {
       const r = rect(card);
-      if (r) add(Math.max(boundary, r.left + 8 * scale), r.top + 8 * scale, r.right - 8 * scale, r.bottom - 8 * scale);
+      if (r) add(Math.max(r.left, tray.left), Math.max(r.top, tray.top),
+        Math.min(r.right, tray.right), Math.min(r.bottom, tray.bottom));
     }
   }
   return regions;
@@ -93,10 +91,11 @@ async function settle(animations) {
 function setScene(name) {
   envelope.dataset.state = name;
   const open = name === 'open';
-  paper.hidden = stationery.hidden = $('#carriers').hidden = !open;
+  paper.hidden = stationery.hidden = !open;
   leatherFlap.inert = name !== 'folded';
   flap.inert = name === 'folded';
   $('#paperEdge').inert = name !== 'flap-open';
+  renderImageTray();
   if (open) pages.layout();
   StageHost.refreshRegions();
 }
@@ -120,11 +119,10 @@ async function hinge(open) {
 async function foldPaper(open) {
   if (!open) {
     setHistory(false);
-    selectCarrier(null);
     if (stationery.contains(document.activeElement)) document.activeElement.blur();
   }
   envelope.dataset.motion = 'paper';
-  paper.hidden = stationery.hidden = $('#carriers').hidden = true;
+  paper.hidden = stationery.hidden = true;
   sheetMotion.hidden = false;
   trackRegions(440);
   const first = $('#firstFold'), second = $('#secondFold'), third = $('#thirdFold');
@@ -178,19 +176,6 @@ function animateTopSheet(source) {
   }
   void settle(motion);
   trackRegions(270);
-}
-
-function selectCarrier(kind) {
-  activeCarrier = kind;
-  for (const card of cards) card.setAttribute('aria-pressed', String(card.dataset.carrier === kind));
-  carrierPreview.hidden = !kind;
-  carrierPreview.dataset.kind = kind || '';
-  trackRegions(240);
-}
-for (const card of cards) {
-  for (const event of ['pointerenter', 'pointerleave', 'focus', 'blur']) {
-    card.addEventListener(event, () => trackRegions(240));
-  }
 }
 
 async function stow() {
@@ -260,14 +245,7 @@ envelope.addEventListener('pointermove', event => {
         envelope.style.setProperty('--sheet-tug', `translateY(${Math.min(0, Math.max(-29, aim.dy * .32 / scale))}px)`);
       }
       break;
-    case 'peel':
-      envelope.style.setProperty('--peel-tug', `translate(${aim.dx * .38 / scale}px,${aim.dy * .38 / scale}px) rotate(8deg)`);
-      break;
-    case 'carrier':
-      if (aim.dx > 0 && activeCarrier !== aim.node.dataset.carrier) {
-        aim.node.style.setProperty('--carrier-pull', Math.min(137, 24 + aim.dx / scale) + 'px');
-      }
-      break;
+
   }
 });
 
@@ -279,8 +257,6 @@ function endGesture(event, commit) {
   leatherFlap.style.transform = '';
   $('#paperEdge').style.transform = '';
   envelope.style.removeProperty('--sheet-tug');
-  envelope.style.removeProperty('--peel-tug');
-  aim.node.style.removeProperty('--carrier-pull');
   if (aim.type === 'move' && aim.moved && window.chrome?.webview) {
     if (moveFrame) { cancelAnimationFrame(moveFrame); flushMove(); }
     StageHost.call('window.drop', { cancelled: !commit }).catch(() => {});
@@ -293,8 +269,6 @@ function endGesture(event, commit) {
     case 'extract': if (dy > 16) showProp('open'); break;
     case 'history': if (dx < -12) setHistory(true, { pin: true }); break;
     case 'tear': if (-dy > 75) tear(); break;
-    case 'peel': if (Math.hypot(dx, dy) > 48) selectCarrier(null); break;
-    case 'carrier': if (dx > 18) selectCarrier(aim.node.dataset.carrier); break;
   }
 }
 envelope.addEventListener('pointerup', event => endGesture(event, true));
@@ -313,14 +287,10 @@ flap.onclick = () => showProp('folded');
 $('#paperEdge').onclick = () => showProp('open');
 $('#backClasp').onclick = stow;
 $('#newCorner').onclick = () => tear();
-$('#peelCorner').onclick = event => { if (event.detail === 0) selectCarrier(null); };
 $('#latch').onclick = async () => {
   if (motionTask) await motionTask;
   setHistory(historyPane.hidden, { pin: true });
 };
-for (const card of cards) {
-  card.onclick = () => selectCarrier(activeCarrier === card.dataset.carrier ? null : card.dataset.carrier);
-}
 envelope.addEventListener('dblclick', event => {
   if (event.target.closest('#closedFootprint,#closedFlap')) stow();
 });

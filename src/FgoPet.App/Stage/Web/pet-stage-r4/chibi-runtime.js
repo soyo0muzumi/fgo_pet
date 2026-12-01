@@ -40,9 +40,14 @@ class ChibiCanvasPlayer {
     // Nearest rendered pilot frame in the same clip (automatic full-frame upgrade when rendered)
     let bestFrame = null;
     let bestDist = Infinity;
+    const range = clipDoc.segments?.[segment];
     for (const f of clipDoc.frames) {
       if (!clipImgs[f.index]) continue;
-      const d = Math.abs(f.index - targetIndex);
+      // Prefer samples within the selected segment. If there are none, use a fixed
+      // nearest pose, so an unrendered loop cannot cycle through entry and exit.
+      const inSegment = !range || (f.index >= range.start_frame && f.index <= range.end_frame);
+      const reference = inSegment ? targetIndex : (range.start_frame + range.end_frame) / 2;
+      const d = Math.abs(f.index - reference) + (inSegment ? 0 : clipDoc.frames.length);
       if (d < bestDist) {
         bestDist = d;
         bestFrame = f;

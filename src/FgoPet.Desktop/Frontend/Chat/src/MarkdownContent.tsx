@@ -1,29 +1,30 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { TextSelect, WrapText } from "lucide-react";
+import { FileText, TextSelect, WrapText } from "lucide-react";
+import { PaperPreview } from "./PaperPreview";
 import { ReplyImage } from "./ReplyImage";
 
 const StreamingContext = createContext(false);
 
 /** Keep wide content inside its own viewport, including while text streams in. */
 function useHorizontalOverflow(content: React.ReactNode) {
-  const viewport = useRef<HTMLDivElement>(null);
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const [overflows, setOverflows] = useState(false);
   const measure = useCallback(() => {
-    const element = viewport.current;
+    const element = viewport;
     if (element) setOverflows(element.scrollWidth > element.clientWidth + 1);
-  }, []);
+  }, [viewport]);
   useLayoutEffect(measure, [content, measure]);
   useEffect(() => {
-    const element = viewport.current;
+    const element = viewport;
     if (!element) return;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
     return () => observer.disconnect();
-  }, [measure]);
-  return { viewport, overflows };
+  }, [measure, viewport]);
+  return { viewport, setViewport, overflows };
 }
 
 function CodeBlock({ children }: React.ComponentPropsWithoutRef<"pre">) {
@@ -31,10 +32,10 @@ function CodeBlock({ children }: React.ComponentPropsWithoutRef<"pre">) {
   const [wrapped, setWrapped] = useState(false);
   const [selectionNote, setSelectionNote] = useState("");
   const hintId = useId();
-  const { viewport, overflows } = useHorizontalOverflow(children);
+  const { viewport, setViewport, overflows } = useHorizontalOverflow(children);
   const code = React.Children.toArray(children).find((child) =>
-    React.isValidElement<{ className?: string }>(child),
-  ) as React.ReactElement<{ className?: string }> | undefined;
+    React.isValidElement<{ className?: string; children?: React.ReactNode }>(child),
+  ) as React.ReactElement<{ className?: string; children?: React.ReactNode }> | undefined;
   const language = /(?:^|\s)language-([^\s]+)/.exec(code?.props.className || "")?.[1];
   const label = language === "csharp" || language === "cs"
     ? "C#"
@@ -45,10 +46,10 @@ function CodeBlock({ children }: React.ComponentPropsWithoutRef<"pre">) {
         : language || "代码";
 
   function selectCode() {
-    const element = viewport.current?.querySelector("code");
+    const element = viewport?.querySelector("code");
     const selection = window.getSelection();
     if (!element || !selection) return;
-    viewport.current?.focus({ preventScroll: true });
+    viewport?.focus({ preventScroll: true });
     const range = document.createRange();
     range.selectNodeContents(element);
     selection.removeAllRanges();
@@ -56,7 +57,12 @@ function CodeBlock({ children }: React.ComponentPropsWithoutRef<"pre">) {
     setSelectionNote("代码已选中，可按 Ctrl+C 复制。");
   }
 
+  const lines = React.Children.toArray(code?.props.children).join("").trimEnd().split("\n");
+  const long = lines.length > 4 || lines.some(line => line.length > 72);
+  if (!long) return <pre className="short-code">{children}</pre>;
+
   return (
+    <Appendix label={`代码 · ${label}`}>
     <div className="markdown-code" data-wrap={wrapped}>
       <div className="code-toolbar">
         <span className="code-language">{label}</span>
@@ -83,7 +89,7 @@ function CodeBlock({ children }: React.ComponentPropsWithoutRef<"pre">) {
         </div>
       </div>
       <div
-        ref={viewport}
+        ref={setViewport}
         className="code-viewport"
         role="region"
         aria-label={language ? `${label}代码内容` : "代码内容"}
@@ -99,13 +105,23 @@ function CodeBlock({ children }: React.ComponentPropsWithoutRef<"pre">) {
       )}
       <span className="sr-only" role="status">{selectionNote}</span>
     </div>
+    </Appendix>
   );
+}
+
+function Appendix({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className="appendix">
+    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}><FileText size={14} />誊抄附页 <span>{label}</span></button>
+    {open && <PaperPreview label={`誊抄附页 · ${label}`} onClose={() => setOpen(false)}>{children}</PaperPreview>}
+  </div>;
 }
 
 function MarkdownTable({ children, ...props }: React.ComponentPropsWithoutRef<"table">) {
   const hintId = useId();
-  const { viewport, overflows } = useHorizontalOverflow(children);
+  const { setViewport, overflows } = useHorizontalOverflow(children);
   return (
+    <Appendix label="表格">
     <div className="markdown-table">
       {overflows && (
         <span className="markdown-overflow-hint" id={hintId}>
@@ -113,7 +129,7 @@ function MarkdownTable({ children, ...props }: React.ComponentPropsWithoutRef<"t
         </span>
       )}
       <div
-        ref={viewport}
+        ref={setViewport}
         className="table-scroll"
         role="region"
         aria-label="回复中的表格"
@@ -123,6 +139,7 @@ function MarkdownTable({ children, ...props }: React.ComponentPropsWithoutRef<"t
         <table {...props}>{children}</table>
       </div>
     </div>
+    </Appendix>
   );
 }
 

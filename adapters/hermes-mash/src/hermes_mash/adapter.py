@@ -8,7 +8,7 @@ import re
 
 import aiohttp
 
-from .hermes import gateway_input, prompt_for, semantic_ids
+from .hermes import gateway_input, prompt_for, semantic_ids, split_sticker_header, sticker_catalog
 from .patrol import collect_topics, cron_now
 from .proactive import Policy
 from .speech import Speech, VoiceSessionAdapter
@@ -27,8 +27,10 @@ def tool_receipt(kind, event):
     name = event.get("tool_name") or event.get("name") or event.get("tool")
     if not isinstance(name, str):
         return None
-    for prefix in ("mcp_mash_desk_kit_", "mcp_mash-desk-kit_"):
-        name = name.removeprefix(prefix)
+    for prefix in ("mcp__mash_desk_kit__", "mcp_mash_desk_kit_", "mcp_mash-desk-kit_"):
+        if name.startswith(prefix):
+            name = name.removeprefix(prefix)
+            break
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", name) or name in INTERNAL or name.startswith(("memory_", "session_")):
         return None
     status = "running" if kind == "tool.started" else (
@@ -260,6 +262,10 @@ class Adapter:
         text = payload["text"]
         display = {}
         streamed = []
+        mash_reply = role == "official.mash"
+        first_line = "" if mash_reply else None
+        sent_text = False
+        stickers = sticker_catalog(self.persona)
         topic = next((entry for entry in self.state.entries(role)
                       if entry["id"] == payload.get("topicRefId") and entry["chapter"] == "topics"), None)
         try:
@@ -280,8 +286,17 @@ class Adapter:
                                                 attached=lambda key: run.update(native=key))) as events:
                 async for kind, event in events:
                     if kind == "message.delta" and isinstance(event.get("delta"), str) and event["delta"]:
-                        streamed.append(event["delta"])
-                        await self.client.command("turn.delta", {**fields, "channel": "text", "delta": event["delta"]})
+                        delta = event["delta"]
+                        streamed.append(delta)
+                        if first_line is not None:
+                            first_line += delta
+                            if (header := split_sticker_header(first_line, streaming=True)) is None:
+                                continue
+                            _, delta = header
+                            first_line = None
+                        if delta:
+                            await self.client.command("turn.delta", {**fields, "channel": "text", "delta": delta})
+                            sent_text = True
                     receipt = tool_receipt(kind, event)
                     if receipt:
                         display[receipt["toolCallId"]] = receipt
@@ -290,11 +305,18 @@ class Adapter:
                         await self.control(kind, fields, run, event)
                     elif kind == "run.completed":
                         final = event.get("output") or "".join(streamed)
-                        if not isinstance(final, str) or not final.strip():
+                        if not isinstance(final, str):
                             raise Fault("HERMES_EMPTY_REPLY")
-                        if not streamed:
+                        sticker, final = split_sticker_header(final) if mash_reply else (None, final)
+                        if not final.strip():
+                            raise Fault("HERMES_EMPTY_REPLY")
+                        if not sent_text:
                             await self.client.command("turn.delta", {**fields, "channel": "text", "delta": final})
-                        await self.complete(payload, fields, final, list(display.values()), event.get("session_id") or body["session_id"])
+                        tools = [{**row, "status": "failed",
+                                  "summary": row["summary"].removesuffix("进行中") + "（未确认完成）"}
+                                 if row["status"] == "running" else row for row in display.values()]
+                        await self.complete(payload, fields, final, tools, event.get("session_id") or body["session_id"],
+                                            sticker if sticker in stickers else None)
                         return
                     elif kind in {"run.cancelled", "run.failed", "run.interrupted"}:
                         raise Fault("HERMES_RUN_FAILED", retryable=True)
@@ -316,9 +338,12 @@ class Adapter:
                                   "userMessage": "已停笔。" if code == "TURN_CANCELLED" else "这轮暂时无法完成。",
                                   "retryable": retryable})
 
-    async def complete(self, request, fields, final, tools, session):
-        self.state.record_turn(request, request["clientMessageId"], request["text"], final, tools, session)
+    async def complete(self, request, fields, final, tools, session, sticker=None):
+        sticker = self.state.record_turn(request, request["clientMessageId"], request["text"], final, tools, session,
+                                         sticker=sticker, reply_id=fields["messageId"])
         result = {**fields, "finalText": final, "modality": "text"}
+        if sticker:
+            result["stickerId"] = sticker
         await self.client.command("turn.completed", result)
         if self.config.get("tts_mode") == "all_replies":
             self.spawn(self.play_reply(fields["roleId"], final))

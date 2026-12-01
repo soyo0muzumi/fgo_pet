@@ -5,7 +5,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import aiohttp
-from mcp.server.mcpserver import MCPServer
+try:
+    from mcp.server.mcpserver import MCPServer
+except ImportError:  # MCP SDK 1.x exposes FastMCP instead of MCPServer.
+    from mcp.server.fastmcp import FastMCP as MCPServer
 from pydantic import BaseModel
 
 from .hermes import MICRO_ACTIONS, semantic_ids

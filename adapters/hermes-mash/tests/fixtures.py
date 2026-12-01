@@ -11,7 +11,9 @@ CHANNEL = "main:official.mash"
 LETTER = "letter_fixture"
 TOKEN = "a" * 43
 PERSONA = {"roleId": ROLE, "roleName": "Fixture", "personaPrompt": "Synthetic persona",
-           "actions": [{"id": "nod"}, {"id": "write_journal"}], "emotions": ["neutral"], "stickers": []}
+           "actions": [{"id": "nod"}, {"id": "write_journal"}], "emotions": ["neutral"],
+           "stickers": [{"id": "verbena", "intent": "letter_accent"},
+                        {"id": "mash_notebook", "intent": "memo_note"}]}
 PROFILE = {"roleId": ROLE, "schemaVersion": "1.0", "revision": 2,
            "memoryCorrections": [{"correctionId": "c1", "action": "correct", "wrongClaim": "old fixture",
                                   "correctedFact": "new fixture", "updatedAtUtc": "2026-01-01T10:00:00Z"}]}
@@ -35,6 +37,7 @@ class HermesMock:
         self.app = web.Application()
         self.calls = []
         self.control = None
+        self.reply_chunks = ["Synthetic reply."]
         self.resolved = asyncio.Event()
         self.stops = []
         self.controls = []
@@ -71,10 +74,15 @@ class HermesMock:
                 await emit(**self.control)
                 await asyncio.wait_for(self.resolved.wait(), 5)
             await emit("tool.completed", name="memory", stdout="PRIVATE_TEST_SENTINEL")
-            await emit("tool.completed", name="todo_board", tool_call_id="tool-todo", stdout="PRIVATE_TEST_SENTINEL")
+            await emit("tool.started", tool="mcp__mash_desk_kit__todo_board", tool_call_id="tool-todo")
+            await emit("tool.started", tool="mcp__mash_desk_kit__journal_write", tool_call_id="tool-journal")
+            await emit("tool.completed", tool="mcp__mash_desk_kit__journal_write", tool_call_id="tool-journal", error=True)
+            await emit("tool.completed", tool="mcp__mash_desk_kit__todo_board", tool_call_id="tool-todo",
+                       stdout="PRIVATE_TEST_SENTINEL")
             await emit("tool.completed", name="terminal", tool_call_id="tool-term", stdout="PRIVATE_TEST_SENTINEL")
-            await emit("message.delta", delta="Synthetic reply.")
-            await emit("run.completed", output="Synthetic reply.")
+            for delta in self.reply_chunks:
+                await emit("message.delta", delta=delta)
+            await emit("run.completed", output="".join(self.reply_chunks))
         except (ConnectionError, TimeoutError):
             pass
         return response

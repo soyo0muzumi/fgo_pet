@@ -19,6 +19,7 @@ using FgoPet.App.Stage;
 using FgoPet.App.Windowing;
 using FgoPet.Plugin.DesktopContext;
 using FgoPet.Plugin.Focus.Desktop;
+using FgoPet.Platform.WindowText;
 using FgoPet.StageRpc;
 using FgoPet.UiSdk;
 using Microsoft.Extensions.DependencyInjection;
@@ -449,6 +450,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         Assert.True(drawerBounds.Left >= letterBounds.Right || drawerBounds.Right <= letterBounds.Left ||
             drawerBounds.Top >= letterBounds.Bottom || drawerBounds.Bottom <= letterBounds.Top);
         await Until(() => Bool(letter, "document.querySelector('#send').disabled"), "offline send gate");
+        Assert.True(await Bool(letter, "document.querySelector('#imageTray').hidden && !document.querySelector('#carriers,#carrierPreview')"));
         Assert.False(await Bool(letter, "!!document.querySelector('#tear,#paperhead,#whisper,pre')"));
         await Js(letter, "document.querySelector('#latch').click()");
         await Until(() => Bool(letter, "document.querySelector('#threads').textContent.includes('R4 archived letter')"), "offline letter list");
@@ -507,6 +509,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         DesktopActivity activity = new(true, false, false, true);
         var services = new ServiceCollection().AddFgoPet([], useStageDesktop: true);
         services.AddSingleton<Func<DesktopActivity>>(() => activity);
+        services.AddSingleton<IWindowTextReader, FixtureWindowReader>();
         await using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<AppRuntime>().SetActiveRole(new(Role, "casual", "1.0.0", "mash_kyrielight"));
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
@@ -519,8 +522,9 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         using var http = new HttpClient { BaseAddress = rpc.BaseUri, DefaultRequestHeaders = { Authorization = bearer } };
         using var hello = await http.PostAsJsonAsync("v1/adapter/hello", new
         {
-            adapterId = "r4-fixture", adapterName = "Fixture", adapterVersion = "1.0.0", harnessKind = "fixture",
-            supportedProtocolVersions = new[] { "1.0" }, adapterTier = "L1", capabilities = new { stageControl = true },
+            adapterId = "r4-fixture", adapterName = "Fixture", adapterVersion = "1.0.0", harnessKind = "hermes",
+            supportedProtocolVersions = new[] { "1.0" }, adapterTier = "L2",
+            capabilities = new { stageControl = true, streamingChat = true, attachments = true, approvalBridge = true },
         }, token);
         hello.EnsureSuccessStatusCode();
         using var socket = new ClientWebSocket();
@@ -561,6 +565,202 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var letter = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
         await Until(() => Bool(letter, "state.books.get(state.id)?.turns.some(t => t.text === 'R4 queued cue')"), "proactive letter expanded");
         await Until(() => Task.FromResult(!desktop.PropWindow(DeskPropKind.Focus)!.IsVisible), "stow after accepting report");
+
+        var activeLetter = application.GetViewState().ActiveLetterId;
+        async Task Turn(string command, string runId, object fields)
+        {
+            var body = JsonSerializer.SerializeToNode(fields)!.AsObject();
+            body["roleId"] = Role;
+            body["letterId"] = activeLetter;
+            body["runId"] = runId;
+            using var result = await http.PostAsJsonAsync("v1/commands/" + command, body, token);
+            result.EnsureSuccessStatusCode();
+        }
+
+        Task Receipt(string runId, string id, string status, string summary) => Turn("turn.tool", runId,
+            new { toolCallId = id, name = id, visibility = "companion_receipt", status, summary });
+
+        await Turn("turn.started", "run_receipt", new { messageId = "msg_receipt", mainChannelId = Channel });
+        await Receipt("run_receipt", "tool_a", "running", "A in progress");
+        await Turn("turn.delta", "run_receipt", new { messageId = "msg_receipt", channel = "text", delta = "partial" });
+        await Receipt("run_receipt", "tool_b", "failed", "B failed");
+        await Receipt("run_receipt", "tool_a", "succeeded", "A complete");
+        await Js(letter, "state.stickers.set('verbena', { label: 'Sticker fixture' })");
+        await Turn("turn.completed", "run_receipt", new { messageId = "msg_receipt", finalText = "Reply body", stickerId = "verbena" });
+        await Until(() => Bool(letter, """
+            JSON.stringify([...document.querySelectorAll('[data-turn=run_receipt]')].slice(0, 3).map(x => x.textContent))
+                === JSON.stringify(['A complete', 'B failed', 'Reply body']) &&
+            document.querySelector('[data-turn=run_receipt].signoff')?.textContent.includes('Sticker fixture')
+            """), "receipts in first seen order above final reply");
+
+        await Turn("turn.started", "run_stopped", new { messageId = "msg_stopped", mainChannelId = Channel });
+        await Receipt("run_stopped", "tool_pending", "running", "Waiting");
+        await Turn("turn.failed", "run_stopped", new { errorCode = "TURN_CANCELLED" });
+        await Turn("turn.started", "run_retry", new { messageId = "msg_retry", mainChannelId = Channel });
+        await Receipt("run_stopped", "tool_pending", "succeeded", "Late receipt");
+        await Turn("turn.completed", "run_retry", new { messageId = "msg_retry", finalText = "Retry reply" });
+        await Until(() => Bool(letter, """
+            (() => {
+                const blocks = blocksFor(current());
+                return blocks.some(x => x.matches('[data-turn=msg_retry].reply-p') && x.textContent === 'Retry reply') &&
+                    blocks.some(x => x.matches('[data-turn=run_stopped].tool-receipt') && x.textContent === 'Waiting（未确认完成）') &&
+                    !blocks.some(x => x.matches('[data-turn=msg_retry].tool-receipt'));
+            })()
+            """), "stopped receipt and retry stay on separate replies");
+
+        var imagePath = Path.Combine(state.Root, "selected-fixture.png");
+        var pixel = System.Windows.Media.Imaging.BitmapSource.Create(1, 1, 96, 96,
+            System.Windows.Media.PixelFormats.Bgra32, null, new byte[] { 0, 0, 255, 255 }, 4);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(pixel));
+        using (var imageFile = File.Create(imagePath)) encoder.Save(imageFile);
+        desktop.PickLetterImage = _ => imagePath;
+        await Until(() => Bool(letter, "!document.querySelector('#imageTray').hidden"), "connected image tray");
+        Assert.True(await Bool(letter, """
+            !document.querySelector('#attachmentSleeve').hidden &&
+            getComputedStyle(document.querySelector('#attachmentSleeve')).backgroundImage.includes('07-side-pocket-sleeve.png') &&
+            [...document.querySelectorAll('#imageTray .carrier-tab')].length === 3
+            """));
+        var letterWindow = Assert.IsType<TransparentPropWindow>(desktop.PropWindow(DeskPropKind.Letter));
+        await Until(async () =>
+        {
+            var center = JsonSerializer.Deserialize<double[]>(await Js(letter, """
+                (() => {
+                    const r = document.querySelector('#chooseLetterImage').getBoundingClientRect();
+                    return [r.left + r.width / 2, r.top + r.height / 2];
+                })()
+                """));
+            return center is [var x, var y] && letterWindow.HitTestLocal(new System.Windows.Point(x, y));
+        }, "native hit for image picker");
+        await Js(letter, "document.querySelector('#chooseLetterImage').click()");
+        await Until(() => Bool(letter, "document.querySelector('#letterImageThumb').naturalWidth === 1"), "local image preview");
+        var staging = Path.Combine(state.Root, "runtime", "staged");
+        Assert.False(Directory.Exists(staging));
+        await Js(letter, "document.querySelector('#removeLetterImage').click()");
+        await Until(() => Bool(letter, "document.querySelector('#letterImagePreview').hidden"), "removed preview");
+        Assert.False(Directory.Exists(staging));
+        var invalidImage = Path.Combine(state.Root, "invalid-fixture.png");
+        await File.WriteAllTextAsync(invalidImage, "This is not a PNG.", token);
+        desktop.PickLetterImage = _ => invalidImage;
+        await Js(letter, "document.querySelector('#chooseLetterImage').click()");
+        await Until(() => Bool(letter, "document.querySelector('#notice').textContent.includes('可读取的 PNG')"), "invalid image rejected");
+        Assert.False(Directory.Exists(staging));
+        desktop.PickLetterImage = _ => imagePath;
+        await Js(letter, "document.querySelector('#chooseLetterImage').click()");
+        await Until(() => Bool(letter, "document.querySelector('#letterImageThumb').naturalWidth === 1"), "reselected preview");
+        await Js(letter, """
+            const input = document.querySelector('#draft');
+            input.value = 'Image fixture on explicit send';
+            input.dispatchEvent(new Event('input'));
+            document.querySelector('#send').click();
+            """);
+        var outbound = await Event(socket, "letter.send", token);
+        Assert.Equal("Image fixture on explicit send", outbound.GetProperty("text").GetString());
+        var attachment = Assert.Single(outbound.GetProperty("attachments").EnumerateArray());
+        Assert.Equal("image", attachment.GetProperty("kind").GetString());
+        Assert.Equal("image/png", attachment.GetProperty("mime").GetString());
+        var staged = Assert.Single(Directory.GetFiles(staging));
+        Assert.Equal(staged, attachment.GetProperty("localPath").GetString());
+        Assert.True((await File.ReadAllBytesAsync(staged, token)).AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }));
+        await Until(() => Bool(letter, "document.querySelector('#letterImagePreview').hidden"), "sent preview cleared");
+        await Turn("turn.started", "run_image", new { messageId = "msg_image", mainChannelId = Channel });
+        await Turn("turn.completed", "run_image", new { messageId = "msg_image", finalText = "Image reply" });
+        await Until(() => Task.FromResult(!File.Exists(staged)), "staged copy cleared");
+        await Until(() => Bool(letter, "state.runId === null"), "image reply finalized");
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'sit'"), "prior character action settled");
+
+        Assert.True(Assert.IsType<TransparentPropWindow>(desktop.PetStageWindow).AllowDrop);
+        await Js(letter, """
+            state.books.set('fixture_archive', makeBook('fixture_archive', 'Archived fixture'));
+            state.viewing = 'fixture_archive';
+            draw({ reset: true });
+            """);
+        var markdown = Path.Combine(state.Root, "fixture.md");
+        await File.WriteAllTextAsync(markdown, "Markdown attachment fixture", token);
+        var receive = desktop.ReceiveDroppedAttachmentAsync(markdown);
+        await Until(() => Bool(stage, """
+            document.querySelector('#pet').dataset.state === 'catch' &&
+            document.querySelector('#pet').dataset.held === 'carrier'
+            """), "pet catches the dropped carrier");
+        Assert.True(await receive);
+        await Until(() => Bool(letter, """
+            !state.viewing && !document.querySelector('#imageTray').hidden &&
+            document.querySelector('#letterFilePreview .context-excerpt').textContent === 'Markdown attachment fixture'
+            """),
+            "dropped Markdown collected in letter tray");
+        Assert.Empty(Directory.GetFiles(staging));
+
+        var docx = Path.Combine(state.Root, "fixture.docx");
+        using (var archive = System.IO.Compression.ZipFile.Open(docx, System.IO.Compression.ZipArchiveMode.Create))
+        using (var document = new StreamWriter(archive.CreateEntry("word/document.xml").Open()))
+            document.Write("""
+                <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                  <w:body><w:p><w:r><w:t>Word attachment fixture</w:t></w:r></w:p></w:body>
+                </w:document>
+                """);
+        desktop.PickLetterDocument = _ => docx;
+        await Js(letter, "document.querySelector('#chooseLetterFile').click()");
+        await Until(() => Bool(letter, "document.querySelector('#letterFilePreview .context-excerpt').textContent.includes('Word attachment fixture')"),
+            "Word text preview");
+
+        var pdf = Path.Combine(state.Root, "fixture.pdf");
+        await File.WriteAllBytesAsync(pdf, CreateLetterPdf(), token);
+        desktop.PickLetterDocument = _ => pdf;
+        await Js(letter, "document.querySelector('#chooseLetterFile').click()");
+        await Until(() => Bool(letter, "document.querySelector('#letterFilePreview .context-excerpt').textContent.includes('PDF attachment fixture')"),
+            "PDF text preview");
+
+        var unreadable = Path.Combine(state.Root, "unreadable-fixture.pdf");
+        await File.WriteAllTextAsync(unreadable, "%PDF-1.4\nFixture without extractable text", token);
+        desktop.PickLetterDocument = _ => unreadable;
+        await Js(letter, "document.querySelector('#chooseLetterFile').click()");
+        await Until(() => Bool(letter, """
+            !document.querySelector('#documentTypePreview').hidden &&
+            document.querySelector('#documentTypeStamp').textContent === 'PDF' &&
+            getComputedStyle(document.querySelector('.file-type-art')).backgroundImage.includes('card-file.svg') &&
+            document.querySelector('#letterFilePreview .context-excerpt').hidden
+            """), "unreadable document shows the PDF type image");
+        desktop.PickLetterWindow = (_, candidates) => Assert.Single(candidates);
+        await Js(letter, "document.querySelector('#chooseLetterWindow').click()");
+        await Until(() => Bool(letter, "document.querySelector('#letterWindowPreview .context-excerpt').textContent === 'Selected window fixture'"),
+            "window excerpt preview");
+        await Js(letter, """
+            (() => {
+                const input = document.querySelector('#draft');
+                input.value = 'Window fixture on explicit send';
+                input.dispatchEvent(new Event('input'));
+                document.querySelector('#send').click();
+            })()
+            """);
+        var windowOutbound = await Event(socket, "letter.send", token);
+        var windowAttachment = Assert.Single(windowOutbound.GetProperty("attachments").EnumerateArray());
+        Assert.Equal("window", windowAttachment.GetProperty("kind").GetString());
+        Assert.Equal("Selected window fixture", windowAttachment.GetProperty("textExcerpt").GetString());
+        Assert.False(windowAttachment.TryGetProperty("localPath", out _));
+        await Turn("turn.started", "run_window", new { messageId = "msg_window", mainChannelId = Channel });
+        await Turn("turn.completed", "run_window", new { messageId = "msg_window", finalText = "Window reply" });
+        await Until(() => Bool(letter, "state.runId === null && !document.querySelector('#documentTypePreview').hidden"),
+            "local type image remains after the window excerpt is sent");
+
+        desktop.PickLetterDocument = _ => pdf;
+        await Js(letter, "document.querySelector('#chooseLetterFile').click()");
+        await Until(() => Bool(letter, "document.querySelector('#letterFilePreview .context-excerpt').textContent.includes('PDF attachment fixture')"),
+            "readable document replaces the local type image");
+        await Js(letter, """
+            (() => {
+                const input = document.querySelector('#draft');
+                input.value = 'Document fixture on explicit send';
+                input.dispatchEvent(new Event('input'));
+                document.querySelector('#send').click();
+            })()
+            """);
+        var documentOutbound = await Event(socket, "letter.send", token);
+        var documentAttachment = Assert.Single(documentOutbound.GetProperty("attachments").EnumerateArray());
+        Assert.Equal("file", documentAttachment.GetProperty("kind").GetString());
+        Assert.Contains("PDF attachment fixture", documentAttachment.GetProperty("textExcerpt").GetString());
+        Assert.False(documentAttachment.TryGetProperty("localPath", out _));
+        await Turn("turn.started", "run_document", new { messageId = "msg_document", mainChannelId = Channel });
+        await Turn("turn.completed", "run_document", new { messageId = "msg_document", finalText = "Document reply" });
 
         Assert.Equal("queued_cue", await Propose("pro_r4_2", "R4 dismiss cue"));
         Assert.Equal("queued_cue", (await Event(socket, "ambient.proactive_ack", token)).GetProperty("outcome").GetString());
@@ -626,6 +826,42 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         Assert.Equal("idle_resumed", resumed.GetProperty("trigger").GetString());
         Assert.Empty(resumed.GetProperty("context").EnumerateObject());
     }, TimeSpan.FromSeconds(20));
+
+    private static byte[] CreateLetterPdf()
+    {
+        var content = "BT /F1 12 Tf 30 100 Td (PDF attachment fixture) Tj ET";
+        string[] objects =
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+        ];
+        var pdf = new System.Text.StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        for (var i = 0; i < objects.Length; i++)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var xref = pdf.Length;
+        pdf.Append("xref\n0 6\n0000000000 65535 f \n");
+        foreach (var offset in offsets) pdf.Append($"{offset:D10} 00000 n \n");
+        pdf.Append($"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        return System.Text.Encoding.ASCII.GetBytes(pdf.ToString());
+    }
+
+    private sealed class FixtureWindowReader : IWindowTextReader
+    {
+        public IReadOnlyList<WindowTextCandidate> ListCandidates() => [new("fixture", "Window fixture", "Test")];
+        public Task<WindowTextSnapshot> ReadAsync(string candidateToken, CancellationToken cancellationToken)
+        {
+            Assert.Equal("fixture", candidateToken);
+            return Task.FromResult(new WindowTextSnapshot("Window fixture", "Test", "Selected window fixture",
+                DateTimeOffset.UtcNow, WindowTextReadStatus.Complete));
+        }
+    }
 
     private sealed class PulseClock : TimeProvider
     {

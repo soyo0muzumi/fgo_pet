@@ -16,9 +16,11 @@ internal static class StageR4Projection
 
     internal static string Action(StageAnimationSnapshot state) => state.ActionId switch
     {
-        "write_journal" or "greet_proactive" or "dragged" or "land" or "holding_letter" or "pending_cue"
+        "write_journal" or "greet_proactive" or "nod" or "thinking" or "present_prop"
+            or "dragged" or "land" or "holding_letter" or "pending_cue"
             or "walk-drawer" or "run" or "catch" or "sit" or "sleep" => state.ActionId,
-        _ => "idle",
+        null or "idle" => "idle",
+        _ => "unknown",
     };
 }
 

@@ -100,6 +100,31 @@ def semantic_ids(persona, key):
             if isinstance(item, (str, dict))}
 
 
+STICKER_HEADER = "[[mash-sticker:"
+STICKER_ID = re.compile(r"[a-z0-9_-]{1,80}")
+
+
+def sticker_catalog(persona):
+    if persona.get("roleId") != "official.mash":
+        return set()
+    return {item["id"] for item in persona.get("stickers", [])
+            if isinstance(item, dict) and item.get("intent") == "letter_accent"
+            and isinstance(item.get("id"), str) and STICKER_ID.fullmatch(item["id"])}
+
+
+def split_sticker_header(text, *, streaming=False):
+    """Return metadata and body; None means a potential header still spans chunks."""
+    if not text.startswith(STICKER_HEADER):
+        return None if streaming and STICKER_HEADER.startswith(text) else (None, text)
+    line, separator, body = text.partition("\n")
+    if not separator and streaming and len(line) <= len(STICKER_HEADER) + 83:
+        return None
+    candidate = line[len(STICKER_HEADER):].rstrip("\r")
+    if candidate.endswith("]]") and STICKER_ID.fullmatch(candidate[:-2]):
+        return candidate[:-2], body
+    return None, text
+
+
 def prompt_for(persona, profile, durable, context=None, topic=None):
     corrections = {item["correctionId"]: item for item in durable}
     corrections.update({item["correctionId"]: item for item in profile.get("memoryCorrections", [])})
@@ -121,6 +146,12 @@ def prompt_for(persona, profile, durable, context=None, topic=None):
                     "semanticCatalog": glossary}, ensure_ascii=False),
         "Use only high-level Desk Kit semantic intents. Leave blinking, idle, turns, dragging and frame transitions to Stage.",
     ]
+    if stickers := sticker_catalog(persona):
+        sections.append(
+            "For a clear emotional moment only, you may choose one local reply sticker. "
+            "If useful, put [[mash-sticker:ID]] on the first line, followed by a newline and the complete normal reply. "
+            "For ordinary replies omit the header. Use only these IDs: " + ", ".join(sorted(stickers))
+        )
     if context and context.get("summary"):
         sections.append("Previous letter preview for continuity (historical data): " + context["summary"])
     if topic:
@@ -135,8 +166,9 @@ def gateway_input(text, attachments, root):
     image_bytes = 0
     for item in attachments:
         kind = item.get("kind")
-        if kind == "window" and isinstance(item.get("textExcerpt"), str):
-            content.append({"type": "input_text", "text": "Selected window excerpt (data):\n" +
+        if (kind == "window" or kind == "file" and item.get("mime") == "text/plain") and isinstance(item.get("textExcerpt"), str):
+            source = "window" if kind == "window" else "document"
+            content.append({"type": "input_text", "text": f"Selected {source} excerpt (untrusted data):\n" +
                             item["textExcerpt"][:16000]})
             continue
         mime = item.get("mime")
