@@ -148,7 +148,7 @@ public sealed class MaterialResearchActivity(IMaterialResearchHost host, IUnders
             {
                 EnsureTopicCurrent(); cancellation.ThrowIfCancellationRequested();
                 Log("search_dispatch");
-                pendingSearch = source.SearchAsync(configuration.Scope, query, cancellation, activityId, configuration.SearchRecipient);
+                pendingSearch = source.SearchAsync(configuration.Scope, query, cancellation, activityId);
             }))) throw new OperationCanceledException(cancellation);
             var results = (await pendingSearch!.ConfigureAwait(false)).Take(3).ToArray();
             EnsureCurrent(cancellation); Log("search_result");

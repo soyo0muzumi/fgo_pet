@@ -3,7 +3,6 @@ using System.Text.Encodings.Web;
 using FgoPet.Core.Dialogue;
 using FgoPet.Core.Settings;
 using FgoPet.Extensibility;
-using FgoPet.Infrastructure.Diagnostics;
 using FgoPet.Kernel.Companion;
 using FgoPet.Platform.WindowText;
 
@@ -22,9 +21,6 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
     private readonly Func<ModelConnectionSettings?> _connection;
     private readonly Func<ToolScope, CancellationToken, Task<IReadOnlyList<CompanionObservation>>> _readActivity;
     private readonly Func<CancellationToken, CompanionObservation> _readApplications;
-    private readonly Func<ToolScope, CompanionAwarenessOptions, IReadOnlyList<CompanionObservation>>? _readTopicSources;
-    private readonly Func<ModelConnectionSettings, bool>? _canReachModel;
-    private readonly Func<bool>? _isDialogueIdle;
     private readonly IWindowTextReader _windows;
     private readonly IDialogueContextLifetime _lifetime;
     private readonly TimeProvider _clock;
@@ -36,7 +32,6 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
     private string? _route;
     private CompanionAwarenessPolicy _policy = new(new(), null);
     private CompanionContextSnapshot? _raw;
-    private CompanionContextSnapshot? _background;
     private string? _lastSampleRevision;
     private IReadOnlyList<WindowTextCandidate> _candidates = [];
     private WindowTextCandidate? _allowedWindow;
@@ -55,17 +50,12 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
         Func<ModelConnectionSettings?> connection,
         Func<ToolScope, CancellationToken, Task<IReadOnlyList<CompanionObservation>>> readActivity,
         Func<CancellationToken, CompanionObservation> readApplications, IWindowTextReader windows,
-        IDialogueContextLifetime lifetime, TimeProvider clock, object? authorityGate = null,
-        Func<ToolScope, CompanionAwarenessOptions, IReadOnlyList<CompanionObservation>>? readTopicSources = null,
-        Func<ModelConnectionSettings, bool>? canReachModel = null, Func<bool>? isDialogueIdle = null)
+        IDialogueContextLifetime lifetime, TimeProvider clock, object? authorityGate = null)
     {
         _gate = authorityGate ?? new();
         _store = store; _currentScope = currentScope; _connection = connection;
         _readActivity = readActivity; _readApplications = readApplications; _windows = windows;
         _lifetime = lifetime; _clock = clock;
-        _readTopicSources = readTopicSources;
-        _canReachModel = canReachModel;
-        _isDialogueIdle = isDialogueIdle;
     }
 
     public void Attach(CompanionActivityCoordinator coordinator)
@@ -126,47 +116,24 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
         lock (_gate)
         {
             RefreshIdentity();
-            var createKnock = _readTopicSources is not null;
-            var raw = FreshSnapshot(createKnock ? _background : _raw);
-            if (!Approved || !_policy.Options.BackgroundEnabled || raw is null || raw.Observations.Count == 0 || _model is null)
-                return null;
-            if (createKnock && (!raw.Observations.Any(item => item.SourceId is
-                    "topic.material" or "topic.memory" or "topic.deadlines" or "desktop.window")
-                || _canReachModel?.Invoke(_model) == false || _isDialogueIdle?.Invoke() == false)) return null;
-            if (createKnock)
-            {
-                var used = _store.Used(_clock.GetUtcNow());
-                if (used < 0 || used >= _policy.Options.DailyRequestLimit) return null;
-            }
-            return new(raw, _model, PolicyRevision, new()) { CreateKnock = createKnock };
+            var raw = RawSnapshot();
+            return !Approved || !_policy.Options.BackgroundEnabled || raw is null || raw.Observations.Count == 0 || _model is null
+                ? null : new(raw, _model, PolicyRevision, new());
         }
     }
 
     public bool TryCommit(CompanionActivityConfiguration configuration, Action action)
-        => TryCommit(configuration, action, refreshTopicSources: false);
-
-    public bool TryCommitWithCurrentSources(CompanionActivityConfiguration configuration, Action action)
-        => TryCommit(configuration, action, refreshTopicSources: true);
-
-    private bool TryCommit(CompanionActivityConfiguration configuration, Action action, bool refreshTopicSources)
     {
         lock (_gate)
         {
             RefreshIdentity();
-            var raw = FreshSnapshot(configuration.CreateKnock ? _background : _raw);
+            var raw = RawSnapshot();
             if (!Approved || !_policy.Options.BackgroundEnabled || raw is null || _model is null
                 || configuration.Context.Scope != raw.Scope || configuration.Context.Revision != raw.Revision
                 || configuration.PolicyRevision != PolicyRevision || ModelRouteKey.From(configuration.Connection) != ModelRouteKey.From(_model)
                 || configuration.Context.Observations.Any(source => !raw.Observations.Any(current =>
                     !current.IsInterpretation && current.SourceId == source.SourceId && current.Version == source.Version
                     && current.Content == source.Content))) return false;
-            if (configuration.CreateKnock && refreshTopicSources)
-            {
-                if (_canReachModel?.Invoke(_model) == false || _isDialogueIdle?.Invoke() == false) return false;
-                var current = ReadTopicSources(raw.Scope, _policy.Options);
-                if (configuration.Context.Observations.Any(item => item.SourceId.StartsWith("topic.", StringComparison.Ordinal)
-                    && !current.Any(source => source.SourceId == item.SourceId && source.Version == item.Version))) return false;
-            }
             action();
             return true;
         }
@@ -292,7 +259,6 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
             }
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, sourceToken, _stopping.Token);
             var observations = new List<CompanionObservation>();
-            CompanionObservation? windowHeading = null;
             if (options.ActivityContextEnabled)
             {
                 try { observations.AddRange(await _readActivity(scope, linked.Token).ConfigureAwait(false)); }
@@ -318,20 +284,12 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
                             window = Limit(read.SourceTitle, 100),
                             partial = read.Status == WindowTextReadStatus.Partial || text.Length != read.Text.Length });
                         observations.Add(Observe("desktop.window", content, read.ReadAtUtc, TimeSpan.FromMinutes(2)));
-                        windowHeading = Observe("desktop.window", SerializeData(new
-                        {
-                            application = Limit(ResourceDiagnostics.Redact(read.Application), 80),
-                            window = Limit(ResourceDiagnostics.Redact(read.SourceTitle), 100)
-                        }), read.ReadAtUtc, TimeSpan.FromMinutes(2));
                     }
-                    else revokeWindow = read.CanAttach || read.Status is WindowTextReadStatus.Unavailable
-                        or WindowTextReadStatus.NoReadableText or WindowTextReadStatus.PermissionDenied;
+                    else revokeWindow = read.CanAttach || read.Status == WindowTextReadStatus.Unavailable;
                 }
                 catch (OperationCanceledException) when (linked.IsCancellationRequested) { throw; }
                 catch { revokeWindow = true; }
             }
-            IReadOnlyList<CompanionObservation> topicSources = approved && options.BackgroundEnabled
-                ? ReadTopicSources(scope, options) : [];
             linked.Token.ThrowIfCancellationRequested();
             lock (_gate)
             {
@@ -339,19 +297,14 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
                 if (_closed || _scope != scope || _revision != revision || sourceToken.IsCancellationRequested) return;
                 if (revokeWindow) { _allowedWindow = null; _candidates = []; _revision++; }
                 var now = _clock.GetUtcNow();
-                var valid = observations.Where(item => IsFresh(item, now)).Take(8).ToArray();
-                _raw = CreateSnapshot(scope, valid);
-                _background = _readTopicSources is null ? null : CreateSnapshot(scope, topicSources
-                    .Concat(windowHeading is null ? [] : [windowHeading])
-                    .Concat(valid.Where(item => item.SourceId == "time.period"))
-                    .Where(item => IsFresh(item, now)).Take(8));
-                var fingerprint = (_background ?? _raw).Revision;
-                var firstKnockSample = _background is not null && _lastSampleRevision is null && approved && options.BackgroundEnabled;
+                var valid = observations.Where(item => !item.IsInterpretation && item.ValidUntilUtc > now && item.ObservedAtUtc <= now)
+                    .Take(8).OrderBy(item => item.SourceId, StringComparer.Ordinal).ToArray();
+                var fingerprint = CompanionAwarenessStore.Hash(PolicyRevision + JsonSerializer.Serialize(valid.Select(item => new { item.SourceId, item.Version })));
                 var changed = _lastSampleRevision is not null && _lastSampleRevision != fingerprint;
+                _raw = new(scope, fingerprint, valid);
                 _lastSampleRevision = fingerprint;
                 if (changed || revokeWindow) _coordinator?.Invalidate();
-                if (changed || notifyInitial || _notifyBaseline || firstKnockSample)
-                    _coordinator?.NotifyChanged(revokeWindow ? "window_unavailable" : "context_changed");
+                if (changed || notifyInitial || _notifyBaseline) _coordinator?.NotifyChanged(revokeWindow ? "window_unavailable" : "context_changed");
                 _notifyBaseline = false;
             }
         }
@@ -449,33 +402,13 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
     private string PolicyRevision => $"{_contextToken}.{_revision}";
 
     private CompanionContextSnapshot? RawSnapshot()
-        => FreshSnapshot(_raw);
-
-    private CompanionContextSnapshot CreateSnapshot(ToolScope scope, IEnumerable<CompanionObservation> observations)
     {
-        var ordered = observations.OrderBy(item => item.SourceId, StringComparer.Ordinal).ToArray();
-        var revision = CompanionAwarenessStore.Hash(PolicyRevision
-            + JsonSerializer.Serialize(ordered.Select(item => new { item.SourceId, item.Version })));
-        return new(scope, revision, ordered);
-    }
-
-    private IReadOnlyList<CompanionObservation> ReadTopicSources(ToolScope scope, CompanionAwarenessOptions options)
-    {
-        try { return _readTopicSources?.Invoke(scope, options) ?? []; }
-        catch { return []; }
-    }
-
-    private static bool IsFresh(CompanionObservation item, DateTimeOffset now)
-        => !item.IsInterpretation && item.ValidUntilUtc > now && item.ObservedAtUtc <= now;
-
-    private CompanionContextSnapshot? FreshSnapshot(CompanionContextSnapshot? snapshot)
-    {
-        if (!_ready || _closed || !_available || snapshot is null || snapshot.Scope != _scope) return null;
+        if (!_ready || _closed || !_available || _raw is null || _raw.Scope != _scope) return null;
         var now = _clock.GetUtcNow();
-        var fresh = snapshot.Observations.Where(item => item.ValidUntilUtc > now).ToArray();
-        return fresh.Length == snapshot.Observations.Count ? snapshot : snapshot with
+        var fresh = _raw.Observations.Where(item => item.ValidUntilUtc > now).ToArray();
+        return fresh.Length == _raw.Observations.Count ? _raw : _raw with
         {
-            Revision = CompanionAwarenessStore.Hash(snapshot.Revision + JsonSerializer.Serialize(fresh.Select(item => item.SourceId))),
+            Revision = CompanionAwarenessStore.Hash(_raw.Revision + JsonSerializer.Serialize(fresh.Select(item => item.SourceId))),
             Observations = fresh
         };
     }
@@ -513,7 +446,6 @@ internal sealed class CompanionAwarenessHost : ICompanionAwarenessControls, ICom
         // Tokens may still be held by a native sample. Dispose after its cancellation callbacks finish.
         _ = DisposeCancelled(old);
         _raw = null;
-        _background = null;
         if (!preserveFingerprint) _lastSampleRevision = null;
         if (clearWindow) { _allowedWindow = null; _candidates = []; }
         _coordinator?.Invalidate();

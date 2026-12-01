@@ -115,7 +115,7 @@ public sealed class WebAccessSettingsWebPage(
         var settings = browser.Settings;
         return new(new(search.Configured, search.Enabled, search.Available,
                 search.ErrorCode ?? searchCheck?.Result.ErrorCode, searchCheck?.CheckedAtUtc, searchCheck?.Result.IsAvailable,
-                search.Provider, search.EnableProvider),
+                search.Provider),
             new(settings is not null, browser.Enabled, browser.IsAvailable,
                 browser.ErrorCode ?? browserCheck?.Result.ErrorCode, browserCheck?.CheckedAtUtc, browserCheck?.Result.IsAvailable,
                 settings?.NodePath ?? BundledNode, settings?.ServerPath ?? BundledServer, settings?.UserDataDirectory,
@@ -163,8 +163,7 @@ public sealed class WebAccessSettingsWebPage(
 
 public sealed record WebAccessSnapshot(WebAccessServiceState Search, WebAccessBrowserState Browser);
 public sealed record WebAccessServiceState(bool Configured, bool Enabled, bool Ready, string? ErrorCode,
-    DateTimeOffset? CheckedAtUtc, bool? CheckSucceeded, string Provider,
-    string EnableProvider = WebSearchSettings.DuckDuckGoWithFallback);
+    DateTimeOffset? CheckedAtUtc, bool? CheckSucceeded, string Provider);
 public sealed record WebAccessBrowserState(bool Configured, bool Enabled, bool Ready, string? ErrorCode,
     DateTimeOffset? CheckedAtUtc, bool? CheckSucceeded, string NodePath, string ServerPath, string? UserDataDirectory,
     bool VisualEnabled);

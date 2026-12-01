@@ -273,13 +273,12 @@ public sealed class DialogueSessionContextViewModel : ObservableObject
         return true;
     }
 
-    public ConversationRequestContext ToRequestContext(SelectedWindowContent? selectedWindowContent = null,
-        SelectedFileContent? selectedFileContent = null) => new(
+    public ConversationRequestContext ToRequestContext(SelectedWindowContent? selectedWindowContent = null) => new(
         _projectId,
         _projectLabel,
         _attachmentNames,
         _intentId,
-        IntentLabel, selectedWindowContent, selectedFileContent);
+        IntentLabel, selectedWindowContent);
 
     public void ClearTransient()
     {

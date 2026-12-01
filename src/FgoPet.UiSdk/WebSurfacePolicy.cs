@@ -11,14 +11,16 @@ public sealed class WebSurfacePolicy
     public const int MaxMessageBytes = 65_536;
     private readonly Uri _document;
     private readonly HashSet<string> _commands;
+    private readonly bool _exactDocumentOnly;
 
-    public WebSurfacePolicy(string documentUrl, IEnumerable<string> commands)
+    public WebSurfacePolicy(string documentUrl, IEnumerable<string> commands, bool exactDocumentOnly = false)
     {
         if (!Uri.TryCreate(documentUrl, UriKind.Absolute, out var document)
             || document.Scheme != Uri.UriSchemeHttps || document.IsDefaultPort is false
             || !string.IsNullOrEmpty(document.UserInfo) || !string.IsNullOrEmpty(document.Fragment))
             throw new ArgumentException("WEB_INVALID_DOCUMENT_URL", nameof(documentUrl));
         _document = document;
+        _exactDocumentOnly = exactDocumentOnly;
         _commands = new HashSet<string>(commands ?? throw new ArgumentNullException(nameof(commands)), StringComparer.Ordinal);
     }
 
@@ -37,8 +39,9 @@ public sealed class WebSurfacePolicy
         return true;
     }
 
-    public bool AllowsNavigation(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var candidate)
+    public bool AllowsNavigation(string? url) => _exactDocumentOnly
+        ? string.Equals(url, DocumentUrl, StringComparison.Ordinal)
+        : Uri.TryCreate(url, UriKind.Absolute, out var candidate)
         && candidate.Scheme == Uri.UriSchemeHttps
         && candidate.IsDefaultPort
         && string.IsNullOrEmpty(candidate.UserInfo)

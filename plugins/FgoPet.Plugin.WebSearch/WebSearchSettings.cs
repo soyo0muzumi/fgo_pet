@@ -10,15 +10,8 @@ public sealed record WebSearchSettings(bool Enabled, string AuthorizationId, lon
     public const string DuckDuckGo = "duckduckgo";
     public const string AgentReach = "agent-reach-exa";
     public const string DuckDuckGoWithFallback = "duckduckgo-with-exa-fallback";
-    public const string DshCodeBuddy = "dsh-codebuddy";
     public static bool AllowsDuckDuckGo(string? provider) => provider is DuckDuckGo or DuckDuckGoWithFallback;
-    public static bool AllowsRecipient(string? provider, string? recipient) => recipient switch
-    {
-        DuckDuckGo => AllowsDuckDuckGo(provider),
-        AgentReach or DshCodeBuddy => provider == recipient,
-        _ => false
-    };
-    private static bool IsSupportedProvider(string? provider) => AllowsDuckDuckGo(provider) || provider is AgentReach or DshCodeBuddy;
+    private static bool IsSupportedProvider(string? provider) => AllowsDuckDuckGo(provider) || provider == AgentReach;
 
     public static WebSearchSettings? Load(string path)
     {
@@ -64,13 +57,12 @@ public sealed record WebSearchSettings(bool Enabled, string AuthorizationId, lon
 
 public sealed record WebSearchSettingsReadResult(WebSearchSettings? Settings, string? ErrorCode);
 public sealed record WebSearchSettingsSnapshot(bool Configured, bool Enabled, bool Available, string? ErrorCode,
-    string Provider = WebSearchSettings.DuckDuckGo, string EnableProvider = WebSearchSettings.DuckDuckGoWithFallback);
+    string Provider = WebSearchSettings.DuckDuckGo);
 
 /// <summary>Only explicit settings commands write a grant. Inspection never creates or repairs configuration.</summary>
-public sealed class WebSearchSettingsStore(string path, string workerPath, bool enableDshBridge = false)
+public sealed class WebSearchSettingsStore(string path, string workerPath)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private string EnableProvider => enableDshBridge ? WebSearchSettings.DshCodeBuddy : WebSearchSettings.DuckDuckGoWithFallback;
 
     public WebSearchSettings? Load() => WebSearchSettings.Load(path);
 
@@ -79,13 +71,9 @@ public sealed class WebSearchSettingsStore(string path, string workerPath, bool 
         var read = WebSearchSettings.Read(path);
         var code = read.ErrorCode;
         var provider = read.Settings?.Provider ?? WebSearchSettings.DuckDuckGo;
-        code ??= provider switch
-        {
-            WebSearchSettings.AgentReach => AgentReachSearch.RuntimeError(),
-            WebSearchSettings.DshCodeBuddy => enableDshBridge ? null : "WEB_SEARCH_DSH_BRIDGE_MISSING",
-            _ => File.Exists(workerPath) ? null : "WEB_SEARCH_RUNTIME_MISSING"
-        };
-        return new(read.Settings is not null, read.Settings?.Enabled == true, code is null, code, provider, EnableProvider);
+        code ??= provider == WebSearchSettings.AgentReach ? AgentReachSearch.RuntimeError()
+            : File.Exists(workerPath) ? null : "WEB_SEARCH_RUNTIME_MISSING";
+        return new(read.Settings is not null, read.Settings?.Enabled == true, code is null, code, provider);
     }
 
     public ToolAvailability GetAvailability()
@@ -105,7 +93,8 @@ public sealed class WebSearchSettingsStore(string path, string workerPath, bool 
             if (read.ErrorCode == "WEB_SEARCH_CONFIG_UNREADABLE") return GetSnapshot();
             var current = read.Settings;
             var revision = current is { AuthorizationVersion: < long.MaxValue } ? current.AuthorizationVersion + 1 : 1;
-            var settings = new WebSearchSettings(enabled, Guid.NewGuid().ToString("N"), revision, EnableProvider);
+            var settings = new WebSearchSettings(enabled, Guid.NewGuid().ToString("N"), revision,
+                WebSearchSettings.DuckDuckGoWithFallback);
             var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
             Directory.CreateDirectory(directory);
             temporary = Path.Combine(directory, ".web-search-" + Guid.NewGuid().ToString("N") + ".tmp");

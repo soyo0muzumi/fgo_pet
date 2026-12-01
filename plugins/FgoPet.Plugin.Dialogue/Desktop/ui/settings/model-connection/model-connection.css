@@ -3,21 +3,21 @@
   container-type:inline-size;
   gap:0;
   --mc-sheet:light-dark(#ffffff,var(--paper,#292629));
-  --mc-well:light-dark(#FFF5F8,var(--paper-sunk,#33252A));
+  --mc-well:light-dark(#f6f2ec,var(--paper-sunk,#343033));
   --mc-accent:light-dark(#f5bfd9,#e796be);
   --mc-accent-hover:light-dark(#efa8cb,#efa9cb);
   --mc-accent-line:light-dark(#e397bd,#cf7ca5);
   --mc-on-accent:light-dark(#4a1c33,#28101c);
   --mc-accent-text:light-dark(#9e436c,#f3b3d2);
-  --mc-accent-soft:light-dark(#FFE3EC,rgba(255,158,192,.16));
+  --mc-accent-soft:light-dark(#fdf2f7,rgba(231,150,190,.14));
   --mc-ok:light-dark(#156f39,#58bd7b);
   --mc-ok-soft:light-dark(#eef7f1,rgba(88,189,123,.14));
   --mc-ok-line:light-dark(#cce5d5,rgba(88,189,123,.32));
-  --mc-hover:light-dark(#FFF5F8,var(--paper-sunk,#33252A));
-  --mc-line:light-dark(#F7DDE6,var(--rule,#453038));
-  --mc-control-line:light-dark(#EFC6D4,var(--rule-2,#5C404A));
+  --mc-hover:light-dark(#f4efe8,var(--paper-sunk,#343033));
+  --mc-line:light-dark(#e8e0d5,var(--rule,#3b3538));
+  --mc-control-line:light-dark(#d8cfc3,var(--rule-2,#4c4448));
 }
-.settings-main:has(.mc-page[data-has-profiles]) { background:var(--page,light-dark(#FFF8F3,#1F171A)); }
+.settings-main:has(.mc-page[data-has-profiles]) { background:light-dark(#faf7f2,var(--page,#201e20)); }
 .settings-scroll:has(.mc-page[data-has-profiles]) { padding-block-start:4px; }
 .settings-scroll:has(.mc-page[data-has-profiles]) .page-heading h1 { font-size:21px; font-weight:650; }
 .settings-scroll:has(.mc-page[data-has-profiles]) .page-content { margin-block-start:0; }
@@ -38,13 +38,13 @@
   --primary-hover:var(--mc-accent-hover);
   --on-accent:var(--mc-on-accent);
   border-color:var(--mc-accent-line);
-  border-radius:999px;
+  border-radius:9px;
   font-weight:600;
 }
 .mc-page .settings-primary:hover:not(:disabled) { border-color:var(--mc-accent-line); }
-.mc-profile-toolbar .settings-primary { min-height:36px; padding:6px 16px; white-space:nowrap; }
+.mc-profile-toolbar .settings-primary { min-height:34px; padding:5px 12px; white-space:nowrap; }
 .mc-profile-toolbar button span { font-size:17px; line-height:1; }
-.mc-profile-table { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; text-align:start; font-size:13px; border:1.5px solid var(--mc-line); border-radius:20px; background:var(--mc-sheet); overflow:hidden; box-shadow:var(--shadow-card,none); }
+.mc-profile-table { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; text-align:start; font-size:13px; border:1px solid var(--mc-line); border-radius:11px; background:var(--mc-sheet); overflow:hidden; }
 .mc-profile-table :is(td,th) { padding:12px 14px; border-bottom:1px solid var(--mc-line); text-align:start; overflow-wrap:anywhere; }
 .mc-profile-table tbody tr:last-child td { border-bottom:0; }
 .mc-profile-table th { padding-block:12px 10px; background:var(--mc-well); color:var(--muted); font-size:12px; font-weight:550; }
@@ -52,10 +52,10 @@
 .mc-profile-table th:last-child { width:88px; }
 .mc-profile-table tbody tr:hover { background:var(--mc-hover); }
 .mc-provider-cell,.mc-model-cell { color:var(--ink-2); }
-.mc-profile-state { display:inline-flex; align-items:center; gap:5px; margin:2px 0 2px 8px; color:var(--muted); font-size:11px; }
-.mc-profile-state[data-active-model] { padding:2px 9px; border-radius:999px; border:1px solid var(--mc-ok-line); background:var(--mc-ok-soft); color:var(--mc-ok); font-weight:500; }
+.mc-profile-state { display:inline-flex; align-items:center; gap:5px; margin-block-start:4px; color:var(--muted); font-size:11px; }
+.mc-profile-state[data-active-model] { padding:1px 8px; border-radius:999px; border:1px solid var(--mc-ok-line); background:var(--mc-ok-soft); color:var(--mc-ok); font-weight:500; }
 .mc-profile-state[data-active-model]::before { content:""; display:inline-block; width:5px; height:5px; border-radius:50%; background:currentColor; }
-.mc-page :is(.settings-secondary,.mc-button) { border-radius:999px; border-color:var(--mc-control-line); background:var(--mc-sheet); }
+.mc-page :is(.settings-secondary,.mc-button) { border-radius:9px; border-color:var(--mc-control-line); background:var(--mc-sheet); }
 .mc-page :is(.settings-secondary,.mc-button):hover:not(:disabled) { background:var(--mc-hover); border-color:color-mix(in srgb,var(--mc-control-line) 55%,var(--ink)); }
 .mc-page input[type=checkbox] { accent-color:var(--mc-accent-text); }
 .mc-profile-table .mc-row-actions { padding-inline:6px; text-align:end; white-space:nowrap; }
@@ -96,12 +96,11 @@
 .mc-provider-dialog .mc-card,.mc-provider-dialog .mc-editor { gap:12px; }
 .mc-provider-dialog .settings-field { gap:5px; }
 .mc-provider-dialog .settings-label { font-weight:550; }
-.mc-provider-dialog .settings-input { min-height:36px; padding:7px 12px; border-color:var(--mc-control-line); border-radius:14px; background:var(--mc-sheet); }
+.mc-provider-dialog .settings-input { min-height:34px; padding:6px 10px; border-color:var(--mc-control-line); border-radius:8px; background:var(--mc-sheet); }
 .mc-provider-dialog .settings-input:focus-visible,.mc-page :is(button,select,summary):focus-visible { outline:2px solid var(--mc-accent-line); outline-offset:2px; }
 .mc-provider-dialog .mc-fields { grid-template-columns:minmax(0,1fr); gap:10px; }
 .mc-provider-dialog .mc-key,.mc-provider-dialog .mc-model { grid-template-columns:minmax(0,1fr) auto; gap:6px; }
-.mc-provider-dialog .mc-icon-button { min-height:34px; border-radius:12px; }
-.mc-provider-dialog .settings-secondary { min-height:34px; border-radius:999px; }
+.mc-provider-dialog .mc-icon-button,.mc-provider-dialog .settings-secondary { min-height:34px; border-radius:8px; }
 .mc-provider-dialog .settings-secondary { padding:5px 11px; background:var(--mc-sheet); }
 .mc-provider-dialog .mc-editor-footer { padding:9px 22px 15px; background:var(--mc-sheet); }
 .mc-provider-dialog .mc-editor-footer .settings-actions { padding:0; }
@@ -152,12 +151,12 @@
 
 .mc-delete-dialog {
   width:min(25rem,calc(100% - 24px));
-  padding:22px;
-  border:1.5px solid var(--mc-line);
-  border-radius:20px;
+  padding:20px;
+  border:1px solid var(--mc-line);
+  border-radius:6px;
   color:var(--ink);
   background:var(--mc-sheet);
-  box-shadow:var(--shadow,0 12px 30px #0002);
+  box-shadow:0 12px 30px #0002;
 }
 .mc-delete-dialog::backdrop { background:#0003; }
 .mc-delete-dialog p { margin-block:8px 12px; }

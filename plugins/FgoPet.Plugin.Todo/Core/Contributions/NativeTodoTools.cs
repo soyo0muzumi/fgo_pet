@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using FgoPet.App.Dialogue;
 using FgoPet.App.Services;
@@ -91,9 +90,7 @@ public static class NativeTodoTools
     }
     private sealed class Command(string name, Workflow workflow) : IToolProvider, IToolBusinessConfirmationProvider
     {
-        public ToolDescriptor Descriptor { get; } = new(name, name == "todo.create"
-            ? "Draft a Todo the user requested. If a meaningful detail is ambiguous, use user.ask before drafting. Submit the resulting draft for separate native confirmation. A clarification answer grants no permission to write."
-            : "Freeze a Todo change for exact user confirmation. No write occurs before owner confirmation.", name switch {
+        public ToolDescriptor Descriptor { get; } = new(name, "Freeze a Todo change for exact user confirmation. No write occurs before owner confirmation.", name switch {
             "todo.create" => """
                 {"type":"object","properties":{"title":{"type":"string","minLength":1,"maxLength":500},"description":{"type":"string","maxLength":4000},"priority":{"enum":["low","normal","high"]},"due_at":{"type":"string","maxLength":64},"steps":{"type":"array","maxItems":20,"items":{"type":"object","properties":{"title":{"type":"string","minLength":1,"maxLength":200}},"required":["title"],"additionalProperties":false}}},"required":["title"],"additionalProperties":false}
                 """,
@@ -110,7 +107,6 @@ public static class NativeTodoTools
     }
     private sealed class Workflow(TodoApplicationService todos, ITodoRepository repository, TodoProposalService proposals, TimeProvider time)
     {
-        private static readonly JsonSerializerOptions ConfirmationText = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
         private readonly object gate = new();
         private readonly Dictionary<string, Draft> drafts = [];
         private static string Arguments(string name, ToolInvocation invocation) => Convert.ToHexString(SHA256.HashData(
@@ -160,31 +156,12 @@ public static class NativeTodoTools
                 catch (Exception error) when (error is ArgumentException or FormatException or InvalidOperationException or KeyNotFoundException)
                 { throw new ToolBusinessConfirmationException("TODO_INVALID_CHANGE"); }
                 var mutation = new TodoAgentCommit(invocation.Scope, execution.IdempotencyKey, argumentHash, expected, replacement);
-                var summary = name == "todo.create" ? SummarizeCreation(replacement) : null;
                 var binding = new ToolBusinessConfirmation(legacy?.DraftId ?? "mutation-" + Guid.NewGuid().ToString("N"), legacy?.Version ?? 1,
-                    Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(mutation))))
-                    { PlainTextSummary = summary is { Length: <= 4096 } ? summary : null };
+                    Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(mutation))));
                 drafts[execution.IdempotencyKey] = new(binding, mutation, argumentHash, at, legacy);
                 return binding;
             }
         }
-        private static string SummarizeCreation(TodoItem item)
-        {
-            var summary = new StringBuilder()
-                .AppendLine($"标题 / Title: {Quoted(item.Title)}")
-                .AppendLine($"优先级 / Priority: {item.Priority}")
-                .AppendLine($"截止时间 / Due: {item.DueAt?.ToString("O") ?? "—"}");
-            if (item.Description is { } description) summary.AppendLine($"说明 / Description: {Quoted(description)}");
-            if (item.Steps.Count > 0)
-            {
-                summary.AppendLine("步骤 / Steps");
-                foreach (var step in item.Steps) summary.AppendLine($"- {Quoted(step.Title)}");
-            }
-            return summary.ToString().TrimEnd();
-
-            static string Quoted(string value) => JsonSerializer.Serialize(value, ConfirmationText);
-        }
-
         public void Validate(string name, ToolInvocation invocation, ToolBusinessConfirmation confirmation, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();

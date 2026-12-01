@@ -1,7 +1,4 @@
 using System.Windows.Threading;
-using System.Text.Json;
-using FgoPet.App.Bootstrap;
-using FgoPet.App.CardDeck;
 using FgoPet.App.Dialogue;
 using FgoPet.Core.Dialogue;
 using FgoPet.Core.Packs;
@@ -14,37 +11,6 @@ namespace FgoPet.App.Tests.Dialogue;
 
 public sealed partial class NativeConversationIntegrationTests
 {
-    [Fact]
-    public Task Card_deck_tear_starts_a_new_native_conversation_before_quick_send() => RunInputChatTest(async () =>
-    {
-        var provider = new ScriptedProvider(ProviderTurn.Final("old reply"), ProviderTurn.Final("new reply"));
-        await using var host = await TestHost.CreateAsync(provider, null, new RecordingObserver());
-        using var model = new ConversationViewModel(host.Orchestrator, host.Settings);
-        var old = BindExternalConversation(host, model);
-        model.InputText = "old letter";
-        await model.SendCommand.ExecuteAsync(null);
-        using var deck = new CardDeckSession(conversation: model);
-
-        var action = await deck.HandleCommandAsync(
-            new CardDeckCommand(CardDeckCommands.TopicNewConversation, "tear", JsonSerializer.SerializeToElement(new { })),
-            CancellationToken.None);
-
-        Assert.True(action.Success, action.ErrorCode);
-        Assert.NotEqual(old.ConversationId, model.CurrentConversationId);
-        Assert.Empty(deck.ReadSnapshot().Cards.Single(c => c.Id == "topic").TopicDetail!.RecentTurns);
-        Assert.Single(provider.Requests);
-
-        var sent = await deck.HandleCommandAsync(
-            new CardDeckCommand(CardDeckCommands.TopicQuickSend, "send", JsonSerializer.SerializeToElement(new { text = "new letter" })),
-            CancellationToken.None);
-        Assert.True(sent.Success, sent.ErrorCode);
-        await model.SendCommand.ExecutionTask!;
-        Assert.NotEqual(old.ConversationId, model.CurrentConversationId);
-        Assert.Contains(host.Conversations.LoadMessages(old.ConversationId, RoleId), message => message.Text == "old letter");
-        Assert.DoesNotContain(host.Conversations.LoadMessages(old.ConversationId, RoleId), message => message.Text == "new letter");
-        Assert.Contains(model.Turns, turn => turn.Text == "new reply");
-    });
-
     [Fact]
     public Task External_capture_requires_an_existing_conversation_without_creating_one() => RunInputChatTest(async () =>
     {

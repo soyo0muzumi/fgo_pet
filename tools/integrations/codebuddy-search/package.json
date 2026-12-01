@@ -1,9 +1,0 @@
-{
-  "name": "@fgopet/codebuddy-search",
-  "version": "0.2.0",
-  "private": true,
-  "type": "module",
-  "description": "Standalone local CodeBuddy search connector for FGO Pet",
-  "engines": { "node": ">=22.1.0" },
-  "scripts": { "test": "node --test search.test.mjs" }
-}

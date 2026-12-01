@@ -30,10 +30,6 @@ public static class TodoRegistration
                     provider.GetRequiredService<TimeProvider>())))
             .AddSingleton<TodoChangeFeed>()
             .AddSingleton<TodoWebAdapter>()
-            .AddSingleton(provider => new TodoWorkspaceWebFactory(
-                provider.GetRequiredService<TodoWebAdapter>(), provider.GetRequiredService<TodoChangeFeed>(),
-                storageRoot ?? throw new InvalidOperationException("TODO_STORAGE_ROOT_REQUIRED"),
-                provider.GetRequiredService<ThemeService>(), provider.GetRequiredService<TimeProvider>()))
             .AddSingleton(provider => new TodoPeekSurfaceFactory(
                 provider.GetRequiredService<TodoWebAdapter>(), provider.GetRequiredService<TodoChangeFeed>(),
                 provider.GetRequiredService<TimeProvider>(),

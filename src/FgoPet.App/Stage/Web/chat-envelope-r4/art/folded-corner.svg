@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="529 588 52 53" width="52" height="53" preserveAspectRatio="none">
+  <title>Chat Envelope V · folded-corner</title>
+  <defs />
+  <style>:root:has(.night:target) [fill='#4E2640']{fill:#281F25}
+:root:has(.night:target) [stroke='#4E2640']{stroke:#281F25}
+:root:has(.night:target) [stop-color='#4E2640']{stop-color:#281F25}</style>
+  <g class="night" id="night" />
+  <g id="layer-05c-peel-corner" class="interactive-hit" data-hit="peel">
+    <rect x="520" y="582" width="66" height="62" rx="8" fill="transparent" />
+    <path d="M534 634 L574 594 L568 630 Z" fill="#4E2640" opacity="0.18" />
+    <path d="M534 634 Q544 606 574 594 Q556 622 534 634 Z" fill="#F4E6DB" stroke="#4E2640" stroke-width="1.9" stroke-linejoin="round" />
+    <path d="M538 629 Q548 610 568 598" fill="none" stroke="#FFFDF9" stroke-width="1.6" />
+    <circle cx="566" cy="624" r="7" fill="#BA3C55" opacity="0.9" />
+    <path d="M563 627 L569 621 M565 621 H569 V625" fill="none" stroke="#FFFDF9" stroke-width="1.5" stroke-linecap="round" />
+  </g>
+</svg>

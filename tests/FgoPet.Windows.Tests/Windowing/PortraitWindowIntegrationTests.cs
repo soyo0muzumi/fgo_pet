@@ -31,19 +31,6 @@ namespace FgoPet.Windows.Tests.Windowing;
 public sealed class PortraitWindowIntegrationTests
 {
     [Fact]
-    public void Closing_never_shown_portrait_preserves_its_saved_placement() => StaRun(() =>
-    {
-        var window = new PortraitWindow(new AttachedPanelViewModel(TimeProvider.System));
-        var controller = new PortraitController(new EmptyRepository(), new ExpressionResolver(),
-            new PortraitSnapshotCache(), new Dpi2(1, 1));
-        var saved = new WindowPlacement("screen", 55, 65, 1, 1, 200, 240);
-        var storage = new MemoryPlacementStore { Value = saved };
-        using var coordinator = new PortraitWindowCoordinator(window, controller, storage, new FixedScreenService());
-        window.Close();
-        Assert.Equal(saved, storage.Value);
-    });
-
-    [Fact]
     public void Released_pointer_cancels_stale_press_before_window_drag()
     {
         StaRun(() =>
@@ -771,7 +758,6 @@ public sealed class PortraitWindowIntegrationTests
                 controller,
                 placement,
                 new FixedScreenService());
-            window.Show();
             panel.PortraitClick();
             var geometry = PortraitLayout.Calculate(
                 new PortraitSourceGeometry(300, 600, 0, 0, 100, 100, 250, 300),

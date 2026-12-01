@@ -487,7 +487,7 @@ public sealed class PackArchivePolicyTests
     {
         var production = PackArchivePolicy.Production;
         Assert.Equal(1024, production.MaxEntries);
-        Assert.Equal(32L * 1024 * 1024, production.MaxEntryBytes);
+        Assert.Equal(64L * 1024 * 1024, production.MaxEntryBytes);
         Assert.Equal(512L * 1024 * 1024, production.MaxExpandedBytes);
         foreach (var extension in new[] { ".png", ".json", ".md", ".txt", ".moc3" })
         {

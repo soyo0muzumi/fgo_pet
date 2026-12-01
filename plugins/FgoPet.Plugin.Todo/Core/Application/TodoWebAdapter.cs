@@ -65,17 +65,26 @@ public sealed class TodoWebAdapter(TodoApplicationService todos, TodoChangeFeed 
     }
 
     public TodoTaskDetail CreateTask(string title, string? description, CancellationToken cancellationToken = default)
+        => CreateTask(title, description, TodoPriority.Normal, null, cancellationToken: cancellationToken);
+
+    public TodoTaskDetail CreateTask(string title, string? description, TodoPriority priority,
+        DateTimeOffset? dueAt, IReadOnlyList<string>? steps = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return ToDetail(todos.Create(title, description, TodoPriority.Normal, null));
+        if (!Enum.IsDefined(priority)) throw new ArgumentOutOfRangeException(nameof(priority));
+        return ToDetail(todos.Create(title, description, priority, dueAt, steps));
     }
 
     public TodoTaskDetail UpdateTask(string id, string etag, string title, string? description,
-        IReadOnlyList<TodoStep>? steps = null, CancellationToken cancellationToken = default)
+        IReadOnlyList<TodoStep>? steps = null, CancellationToken cancellationToken = default,
+        TodoPriority? priority = null, DateTimeOffset? dueAt = null, bool replaceDueAt = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (priority is { } requested && !Enum.IsDefined(requested))
+            throw new ArgumentOutOfRangeException(nameof(priority));
         var expected = RequireExpected(id, etag);
-        return ToDetail(todos.Update(expected, title, description, steps));
+        return ToDetail(todos.Update(expected, title, description, steps, priority, dueAt,
+            replaceDueAt || dueAt.HasValue));
     }
 
     public void DeleteTask(string id, string etag, CancellationToken cancellationToken = default)

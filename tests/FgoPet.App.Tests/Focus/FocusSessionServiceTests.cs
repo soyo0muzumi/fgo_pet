@@ -1,7 +1,6 @@
 using System.IO;
 using System.Text.Json;
 using FgoPet.App.Bootstrap;
-using FgoPet.App.CardDeck;
 using FgoPet.App.Focus;
 using FgoPet.App.Runtime;
 using FgoPet.Core.Bond;
@@ -66,30 +65,19 @@ public sealed class FocusSessionServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Card_deck_reset_after_completion_recalls_preset_without_recrediting_the_session()
+    public void Reset_after_completion_does_not_credit_the_session_again()
     {
-        using var deck = new CardDeckSession(focus: _service);
-        var payload = JsonSerializer.SerializeToElement(new { minutes = 50 });
-        Assert.True((await deck.HandleCommandAsync(new(CardDeckCommands.FocusPreset, null, payload),
-            CancellationToken.None)).Success);
-
         _service.Start(FocusPreset.Create(5, 5, 1), "servant-mash");
         _time.Advance(TimeSpan.FromMinutes(5));
         _service.Tick();
         Assert.Equal(FocusStatus.Completed, _service.Current.Status);
-        var completed = deck.ReadSnapshot().Cards.Single(card => card.Id == "focus").FocusDetail!;
-        Assert.Equal(0, completed.RemainingSeconds);
-        Assert.False(completed.CanStop);
+        Assert.Equal(0, _service.Current.RemainingSeconds);
         var bonds = new SqliteBondRepository(_database);
         var credited = bonds.GetBond("servant-mash");
 
-        var reset = new CardDeckCommand(CardDeckCommands.FocusStop, null, JsonSerializer.SerializeToElement(new { }));
-        Assert.True((await deck.HandleCommandAsync(reset, CancellationToken.None)).Success);
+        _service.Stop();
         Assert.Equal(FocusStatus.Idle, _service.Current.Status);
-        var ready = deck.ReadSnapshot().Cards.Single(card => card.Id == "focus").FocusDetail!;
-        Assert.Equal("就绪", ready.Status);
-        Assert.Equal(3_000, ready.RemainingSeconds);
-        Assert.True((await deck.HandleCommandAsync(reset, CancellationToken.None)).Success);
+        _service.Tick();
         Assert.Equal(credited, bonds.GetBond("servant-mash"));
     }
 

@@ -20,3 +20,11 @@ public interface IUserDataDeleter
 
     Task DeleteConversationAsync(string conversationId, string servantId, CancellationToken cancellationToken);
 }
+
+/// <summary>Presentation operations used by the native privacy settings surface.</summary>
+public interface IUserDataPrivacyActions
+{
+    bool IsLoading { get; }
+    Task<string> ExportUserDataAsync(string destinationPath);
+    Task<string> DeleteUserDataAsync();
+}

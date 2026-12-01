@@ -36,7 +36,7 @@ public sealed class SettingsWebEntryTests
             await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync(
                 "document.querySelectorAll('#settings-navigation [data-settings-section]').length === 5") == "true");
             foreach (var id in new[] { "Personalization", "ModelConnection", "Speech",
-                         "Qq", "WebAccess", "ConversationMemory", "Understanding", "Privacy", "Theme", "RolePackages" })
+                         "WebAccess", "ConversationMemory", "Understanding", "Privacy", "Theme", "RolePackages" })
             {
                 vm.Navigate(id);
                 window.NavigateToSelectedPage();
@@ -122,9 +122,10 @@ public sealed class SettingsWebEntryTests
             var window = provider.GetRequiredService<SettingsWindow>();
             Assert.IsType<WebView2SurfaceHost>(window.Content);
             var owners = provider.GetServices<ISettingsWebPage>().Select(page => page.SettingsPageId).ToArray();
-            Assert.Equal(11, owners.Length);
+            Assert.Equal(10, owners.Length);
             foreach (var id in new[] { "UserProfile", "Personalization", "ModelConnection", "RolePackages",
-                         "Speech", "Qq", "WebAccess", "ConversationMemory", "Understanding", "Privacy", "Theme" }) Assert.Contains(id, owners);
+                         "Speech", "WebAccess", "ConversationMemory", "Understanding", "Privacy", "Theme" }) Assert.Contains(id, owners);
+            Assert.DoesNotContain("Qq", owners);
             Assert.Equal(owners.Length, owners.Distinct(StringComparer.Ordinal).Count());
         });
     }

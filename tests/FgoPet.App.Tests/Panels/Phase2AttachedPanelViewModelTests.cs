@@ -107,7 +107,7 @@ public sealed class Phase2AttachedPanelViewModelTests
     public void Custom_step_controls_use_approved_steps_and_clamp_to_bounds()
     {
         _compact.SelectCustomPreset();
-        _compact.CustomFocusMinutesText = "97";
+        _compact.CustomFocusMinutesText = "178";
         _compact.CustomBreakMinutesText = "1";
         _compact.CustomCyclesText = "12";
 
@@ -115,7 +115,7 @@ public sealed class Phase2AttachedPanelViewModelTests
         _compact.AdjustCustomBreak(-1);
         _compact.AdjustCustomCycles(1);
 
-        Assert.Equal("99", _compact.CustomFocusMinutesText);
+        Assert.Equal("180", _compact.CustomFocusMinutesText);
         Assert.Equal("1", _compact.CustomBreakMinutesText);
         Assert.Equal("12", _compact.CustomCyclesText);
     }

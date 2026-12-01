@@ -1,0 +1,14 @@
+{
+  "name": "stage-rpc-typescript-template",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "start": "node --experimental-strip-types adapter.ts"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -120,6 +120,33 @@ public sealed class TodoWebAdapterTests
     }
 
     [Fact]
+    public void Task_edits_distinguish_an_omitted_due_date_from_an_explicit_clear()
+    {
+        var service = new TodoApplicationService(new Repository(), FixtureClock);
+        using var feed = new TodoChangeFeed(service);
+        var adapter = new TodoWebAdapter(service, feed);
+        var dueAt = FixtureClock.GetUtcNow().AddDays(2);
+
+        var created = adapter.CreateTask("task", null, TodoPriority.High, dueAt, ["step"]);
+        var edited = adapter.UpdateTask(created.Id, created.Etag, "renamed", null);
+        Assert.Equal(dueAt, edited.DueAt);
+        Assert.Equal(TodoPriority.High, edited.Priority);
+        Assert.Equal("step", Assert.Single(edited.Steps).Title);
+
+        var cleared = adapter.UpdateTask(edited.Id, edited.Etag, edited.Title, null,
+            priority: TodoPriority.Low, replaceDueAt: true);
+        Assert.Null(cleared.DueAt);
+        Assert.Equal(TodoPriority.Low, cleared.Priority);
+        var persisted = adapter.GetTask(cleared.Id);
+        Assert.NotNull(persisted);
+        Assert.Null(persisted.DueAt);
+        Assert.Equal(TodoPriority.Low, persisted.Priority);
+        Assert.Equal(cleared.Etag, persisted.Etag);
+        Assert.Throws<InvalidOperationException>(() => adapter.UpdateTask(cleared.Id, edited.Etag,
+            "stale", null, dueAt: dueAt, replaceDueAt: true));
+    }
+
+    [Fact]
     public void Completion_routes_through_the_application_service_and_preserves_step_confirmation()
     {
         var service = new TodoApplicationService(new Repository(), FixtureClock);

@@ -11,7 +11,7 @@ public static class PromptContracts
     public const int MaxMessageChars = 12_000;
 }
 
-public enum PromptBudgetFailure { PendingDraftTooLarge, InsufficientContext, UserInputTooLarge, SelectedWindowTooLarge, SelectedFileTooLarge }
+public enum PromptBudgetFailure { PendingDraftTooLarge, InsufficientContext, UserInputTooLarge, SelectedWindowTooLarge }
 
 public sealed class PromptBudgetException(PromptBudgetFailure failure) : Exception("Prompt context exceeds its bounded budget.")
 {
@@ -42,8 +42,7 @@ public sealed record ConversationRequestContext
         IEnumerable<string>? attachmentNames = null,
         string? intentId = null,
         string? intentLabel = null,
-        SelectedWindowContent? selectedWindowContent = null,
-        SelectedFileContent? selectedFileContent = null)
+        SelectedWindowContent? selectedWindowContent = null)
     {
         ProjectId = OptionalId(projectId, nameof(projectId));
         ProjectLabel = DisplayName(projectLabel, nameof(projectLabel));
@@ -57,7 +56,6 @@ public sealed record ConversationRequestContext
         IntentId = OptionalId(intentId, nameof(intentId), 64);
         IntentLabel = DisplayName(intentLabel, nameof(intentLabel));
         SelectedWindowContent = selectedWindowContent;
-        SelectedFileContent = selectedFileContent;
     }
 
     public string ProjectId { get; }
@@ -66,15 +64,13 @@ public sealed record ConversationRequestContext
     public string IntentId { get; }
     public string IntentLabel { get; }
     public SelectedWindowContent? SelectedWindowContent { get; }
-    public SelectedFileContent? SelectedFileContent { get; }
 
     public bool IsEmpty => ProjectId.Length == 0
         && ProjectLabel.Length == 0
         && AttachmentNames.Count == 0
         && IntentId.Length == 0
         && IntentLabel.Length == 0
-        && SelectedWindowContent is null
-        && SelectedFileContent is null;
+        && SelectedWindowContent is null;
 
     private static string OptionalId(string? value, string parameterName, int maxLength = 128) =>
         string.IsNullOrWhiteSpace(value)
@@ -99,25 +95,6 @@ public sealed record ConversationRequestContext
             ? string.Empty
             : Phase3Validation.Text(normalized, parameterName, 160);
     }
-}
-
-/// <summary>One native-selected text snapshot for the next admitted desktop request.</summary>
-public sealed record SelectedFileContent
-{
-    public const int MaxTextChars = 6000;
-
-    public SelectedFileContent(string name, string text)
-    {
-        if (name.IndexOfAny(['\\', '/', ':']) >= 0)
-            throw new ArgumentException("Expected a file name without its path.", nameof(name));
-        Name = Phase3Validation.Text(name, nameof(name), 160);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        Text = Phase3Validation.Fragment(text, nameof(text), MaxTextChars);
-    }
-
-    public string Name { get; }
-    public string Text { get; }
-    public override string ToString() => $"SelectedFileContent({Text.Length} characters)";
 }
 
 /// <summary>One explicitly previewed window snapshot, sent only with the next admitted desktop request.</summary>

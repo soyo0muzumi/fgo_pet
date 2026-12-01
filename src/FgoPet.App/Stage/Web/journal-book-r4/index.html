@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>角色手记 · 私人藏书</title>
+  <link rel="stylesheet" href="book.css">
+  <script defer src="../shared-r4/host.js"></script>
+  <script defer src="chapters.js"></script>
+  <script defer src="book.js"></script>
+  <script defer src="native.js"></script>
+</head>
+<body>
+<main id="table" data-state="folded">
+  <div id="closed-book" aria-label="已合盖的角色手记">
+    <img src="layers/journal-closed-shell.png" alt="" draggable="false">
+    <button id="open-book" class="hardware" type="button" aria-label="掀开右侧书页" title="掀开右侧书页"></button>
+    <button id="stow-book" class="hardware" type="button" aria-label="双击书脊扣收纳手记" title="双击书脊扣收纳手记"></button>
+  </div>
+  <article id="book" aria-label="角色手记" inert>
+    <img class="book-shell" src="layers/journal-open-shell.png" alt="" draggable="false">
+    <nav id="tabs" aria-label="章节"></nav>
+    <div class="sheets">
+      <img class="page-art" src="layers/journal-pages-base.png" alt="" draggable="false">
+      <section class="leaf left">
+        <header><span id="owner"></span><span class="emblem">✥</span></header>
+        <div class="copy" id="verso"></div>
+        <footer><span id="leftNum"></span></footer>
+      </section>
+      <section class="leaf right">
+        <header><span id="running"></span></header>
+        <div class="copy" id="recto"></div>
+        <footer><span>丝带书签 · 往返目录</span><span id="rightNum"></span></footer>
+      </section>
+    </div>
+    <button id="ribbon" type="button" aria-label="丝带书签，往返目录与上次阅读页" title="往返目录与上次阅读页"></button>
+    <div class="turn-sheet" aria-hidden="true"></div>
+    <button class="hardware cover-edge left-cover" type="button" aria-label="从左封皮合盖" title="合盖留在桌面"></button>
+    <button class="hardware cover-edge right-cover" type="button" aria-label="从右封皮合盖" title="合盖留在桌面"></button>
+    <button class="hardware spine-catch" type="button" aria-label="扣合书脊留在桌面" title="合盖留在桌面">◇</button>
+    <button class="edge prev" type="button" aria-label="上一跨页" title="上一跨页">‹</button>
+    <button class="edge next" type="button" aria-label="下一跨页" title="下一跨页">›</button>
+    <button id="size" type="button" aria-label="调整手记大小，可用方向键" title="拖动或使用方向键"></button>
+    <div id="book-hinge" class="cover-hinge" aria-hidden="true"><i></i><i></i></div>
+  </article>
+  <output id="notice" aria-live="polite"></output>
+  <dialog id="confirm" role="alertdialog" aria-labelledby="question" aria-describedby="detail">
+    <h2 id="question"></h2><p id="detail"></p><div id="choices"></div>
+  </dialog>
+</main>
+</body>
+</html>

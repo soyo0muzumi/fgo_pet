@@ -35,9 +35,6 @@
     <Compile Include="Desktop/ConversationViewModel.External.cs" />
     <Compile Include="Contracts/ChatImageSelection.cs" />
     <Compile Include="Desktop/ChatImageSelection.cs" />
-    <Compile Include="Contracts/ChatFileSelection.cs" />
-    <Compile Include="Desktop/ChatFileSelection.cs" />
-    <Compile Include="Infrastructure/SelectedFileReader.cs" />
     <Compile Include="Desktop/ConfiguredModelCatalog.cs" />
     <Compile Include="Contracts/ChatWindowSelection.cs" />
     <Compile Include="Desktop/ChatWindowSelection.cs" />
@@ -65,9 +62,6 @@
     </Compile>
     <Compile Include="Desktop\ConversationViewModel.cs">
       <Link>modules\dialogue\Desktop\ConversationViewModel.cs</Link>
-    </Compile>
-    <Compile Include="Desktop\DialogueItemViewModel.cs">
-      <Link>modules\dialogue\Desktop\DialogueItemViewModel.cs</Link>
     </Compile>
     <Compile Include="Desktop\DialoguePresentationViewModels.cs">
       <Link>modules\dialogue\Desktop\DialoguePresentationViewModels.cs</Link>

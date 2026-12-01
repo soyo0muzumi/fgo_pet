@@ -321,6 +321,9 @@ public sealed record PackManifestV1 : IStrictDeserializable
     [JsonPropertyName("settings")]
     public IReadOnlyList<PackSettingDefinition> Settings { get; init; } = Array.Empty<PackSettingDefinition>();
 
+    [JsonPropertyName("stage")]
+    public StagePackManifest? Stage { get; init; }
+
     [JsonPropertyName("files")]
     public IReadOnlyList<string> Files { get; init; } = Array.Empty<string>();
 
@@ -356,6 +359,7 @@ public sealed record PackManifestV1 : IStrictDeserializable
 
         ValidateCapabilities();
         ValidateFiles();
+        Stage?.Validate(Files);
 
         var duplicates = Appearances
             .GroupBy(appearance => appearance.AppearanceId, StringComparer.Ordinal)

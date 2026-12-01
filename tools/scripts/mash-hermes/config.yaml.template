@@ -1,0 +1,20 @@
+# The launcher registers mash-desk-kit against the bundled Python at first run.
+# Configure inference and optional web search using the Hermes settings CLI.
+plugins:
+  entries:
+    hermes-mash:
+      config:
+        role_id: official.mash
+        tts_mode: off
+        proactive:
+          mode: gentle
+          min_cooldown_minutes: 30
+          daily_budget: 8
+        patrol:
+          enabled: true
+          cron: "0 9 * * *"
+          catch_up_on_startup: true
+          topics: []
+        diary:
+          enabled: true
+          daily_summary_cron: "30 22 * * *"

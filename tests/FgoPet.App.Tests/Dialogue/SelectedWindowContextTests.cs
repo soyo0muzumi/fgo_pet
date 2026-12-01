@@ -1,7 +1,6 @@
 using FgoPet.App.Dialogue;
 using FgoPet.Core.Dialogue;
 using FgoPet.Core.Packs;
-using FgoPet.Dialogue.Contracts;
 using FgoPet.Platform.WindowText;
 using Xunit;
 
@@ -9,43 +8,6 @@ namespace FgoPet.App.Tests.Dialogue;
 
 public sealed class SelectedWindowContextTests
 {
-    [Fact]
-    public async Task Visual_capture_requires_consent_for_the_exact_token()
-    {
-        var reader = new VisualReader();
-        var images = new ImageSelection();
-        using var selection = new ChatWindowSelection(reader, () => "scope", images: images);
-        Assert.Equal(WindowTextReadStatus.NoReadableText, (await selection.PreviewAsync("target", default))!.Status);
-        Assert.Empty(reader.Captured);
-
-        var denied = await selection.PreviewWithVisualFallbackAsync("target", (_, _) => false, default);
-        Assert.Equal(WindowTextReadStatus.PermissionDenied, denied!.Status);
-        Assert.Empty(reader.Captured);
-
-        var accepted = await selection.PreviewWithVisualFallbackAsync("target", (_, _) => true, default);
-        Assert.Equal(WindowTextReadStatus.Visual, accepted!.Status);
-        Assert.Equal("target", Assert.Single(reader.Captured));
-        Assert.Null(images.Imported);
-        Assert.True(await selection.AttachPreviewAsync(default));
-        Assert.Equal(VisualReader.Png, images.Imported);
-        Assert.Null(selection.CurrentContent);
-    }
-
-    [Fact]
-    public async Task Approval_cannot_be_reused_after_switching_conversation_during_prompt()
-    {
-        var reader = new VisualReader();
-        var scope = "first";
-        using var selection = new ChatWindowSelection(reader, () => scope, images: new ImageSelection());
-        var result = await selection.PreviewWithVisualFallbackAsync("target", (_, _) =>
-        {
-            scope = "second";
-            return true;
-        }, default);
-        Assert.Null(result);
-        Assert.Empty(reader.Captured);
-    }
-
     [Fact]
     public async Task Preview_is_local_until_confirmed_and_clear_drops_all_content()
     {
@@ -176,35 +138,5 @@ public sealed class SelectedWindowContextTests
         public IReadOnlyList<WindowTextCandidate> ListCandidates() => [new("native-token", "synthetic", "fixture")];
         public Task<WindowTextSnapshot> ReadAsync(string candidateToken, CancellationToken cancellationToken) =>
             Task.FromResult(++reads == 1 ? Snapshot : Snapshot with { Text = "", Status = WindowTextReadStatus.Unavailable });
-    }
-
-    private sealed class VisualReader : IWindowTextReader
-    {
-        public static readonly byte[] Png = [1, 2, 3];
-        public List<string> Captured { get; } = [];
-        public IReadOnlyList<WindowTextCandidate> ListCandidates() => [];
-        public Task<WindowTextSnapshot> ReadAsync(string token, CancellationToken cancellationToken) =>
-            Task.FromResult(Snapshot with { Text = "", Status = WindowTextReadStatus.NoReadableText });
-        public Task<WindowTextSnapshot> CaptureAsync(string token, CancellationToken cancellationToken)
-        {
-            Captured.Add(token);
-            return Task.FromResult(Snapshot with { Text = "", Status = WindowTextReadStatus.Visual, VisualPng = Png });
-        }
-    }
-
-    private sealed class ImageSelection : IChatImageSelection
-    {
-        public byte[]? Imported { get; private set; }
-        public bool CanChoose => true;
-        public string? Label => null;
-        public string Disclosure => "fixture";
-        public event EventHandler? Changed { add { } remove { } }
-        public Task<bool> ChooseAsync(Func<string?> nativePicker, CancellationToken token) => throw new NotSupportedException();
-        public Task<bool> ImportAsync(byte[] bytes, string mimeType, CancellationToken token)
-        {
-            Imported = bytes;
-            return Task.FromResult(mimeType == "image/png");
-        }
-        public void Clear() => Imported = null;
     }
 }

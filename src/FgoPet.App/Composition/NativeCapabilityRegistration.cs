@@ -25,14 +25,6 @@ namespace FgoPet.App.Bootstrap;
 
 internal static class NativeCapabilityRegistration
 {
-    private static readonly string? DshSearchToken = ReadDshSearchToken();
-
-    private static string? ReadDshSearchToken()
-    {
-        var token = Environment.GetEnvironmentVariable("FGO_PET_DSH_SEARCH_TOKEN");
-        return DshSearchBridge.ValidToken(token) ? token : null;
-    }
-
     internal static IServiceCollection AddNativeCapabilities(this IServiceCollection services) => services
         .AddSingleton<IProtectedStateProtector, WindowsStateProtector>()
         .AddSingleton<IBrowserVisualAccess>(provider => new ChromeBrowserVisualAccess(
@@ -65,7 +57,7 @@ internal static class NativeCapabilityRegistration
             contextSnapshot: scope => provider.GetRequiredService<CompanionAwarenessHost>().GetSnapshot(scope)))
         .AddSingleton(provider => new WebSearchSettingsStore(
             Path.Combine(provider.GetRequiredService<AppPaths>().StorageRoot, "web-search.json"),
-            Path.Combine(AppContext.BaseDirectory, "WebSearch", "FgoPet.WebSearch.exe"), DshSearchToken is not null))
+            Path.Combine(AppContext.BaseDirectory, "WebSearch", "FgoPet.WebSearch.exe")))
         .AddSingleton(provider => new WebSearchPlugin(
             provider.GetRequiredService<WebSearchSettingsStore>().Load,
             scope =>
@@ -81,8 +73,7 @@ internal static class NativeCapabilityRegistration
             notification => provider.GetRequiredService<ILogger<WebSearchPlugin>>().LogInformation(
                 "Web search {Timestamp} {Correlation} {Stage} {ErrorCode}", notification.Timestamp,
                 notification.Correlation, notification.Stage, notification.ErrorCode),
-            configurationError: () => provider.GetRequiredService<WebSearchSettingsStore>().GetSnapshot().ErrorCode,
-            dshBridge: DshSearchBridge.Create(DshSearchToken)))
+            configurationError: () => provider.GetRequiredService<WebSearchSettingsStore>().GetSnapshot().ErrorCode))
         .AddSingleton<IFgoPetPlugin>(provider => provider.GetRequiredService<WebSearchPlugin>())
         .AddSingleton(provider => new ChromeBrowserSettingsStore(
             Path.Combine(provider.GetRequiredService<AppPaths>().StorageRoot, "chrome-browser.json")))

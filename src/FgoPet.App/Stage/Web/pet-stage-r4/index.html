@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://pet-stage-r4.fgopet.invalid/pet-stage-r4/character.bundle; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>玛修</title>
+<link rel="stylesheet" href="stage.css">
+<script defer src="../shared-r4/host.js"></script><script defer src="chibi-runtime.js"></script><script defer src="stage.js"></script>
+</head><body>
+<button id="pet" data-state="sit" aria-label="与玛修互动">
+  <img id="portrait" src="../settings-folio-r4/art/guide-chibi-mash.webp" alt="">
+  <img id="sealed" src="../shared-r4/art/minis/chat-preview.png" alt="">
+  <canvas id="petCanvas" width="512" height="512" aria-hidden="true"></canvas>
+</button>
+<aside id="report" hidden aria-label="待递交报告"><button id="reportOpen">收下信笺</button><button id="reportDismiss" aria-label="暂时搁置">×</button></aside>
+<aside id="proactiveBubble" hidden aria-label="主动信笺"><button id="bubbleOpen"></button><button id="bubbleDismiss" aria-label="暂时搁置">×</button></aside>
+<aside id="dropError" role="status" hidden>暂时无法读取这个附件</aside>
+</body></html>

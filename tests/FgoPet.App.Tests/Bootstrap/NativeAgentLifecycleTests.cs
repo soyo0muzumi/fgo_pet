@@ -244,7 +244,7 @@ public sealed class NativeAgentLifecycleTests
     private static ServiceProvider BuildProvider(RuntimeDatabase database)
     {
         var services = new ServiceCollection().AddFgoPet([], includeTodo: false, includeFocus: false,
-            includeMemory: false, includeSpeech: false, includeIndexTts: false, includeAgentBackend: false);
+            includeMemory: false, includeSpeech: false, includeAgentBackend: false);
         services.RemoveAll<RuntimeDatabase>();
         services.AddSingleton(database);
         return services.BuildServiceProvider();

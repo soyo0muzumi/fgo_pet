@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FgoPet.App.Memory;
+using FgoPet.App.Privacy;
 using FgoPet.UiSdk;
 
 namespace FgoPet.App.Settings;
@@ -7,7 +7,7 @@ namespace FgoPet.App.Settings;
 /// <summary>Owns the Web command adapter for the existing privacy settings page.</summary>
 /// <remarks>
 /// Owns the data-management presentation: the export and delete-all commands reuse the shared
-/// <see cref="MemoryViewModel"/> exactly like the WPF page, while private backup and restore are
+/// <see cref="IUserDataPrivacyActions"/> port, while private backup and restore are
 /// injected as delegates so the adapter can be exercised without a real backup service.
 /// Restore is the highest-risk path: the archive is always chosen through the host picker
 /// (<see cref="IPrivacyFilePicker"/>), the Web payload never carries a path, and preparation still
@@ -28,7 +28,7 @@ public sealed class PrivacyWebPage : ISettingsWebPage
         "privacy.deleteAll",
     ];
 
-    private readonly MemoryViewModel _viewModel;
+    private readonly IUserDataPrivacyActions _viewModel;
     private readonly IPrivacyFilePicker _picker;
     private readonly bool _exportAvailable;
     private readonly Func<string, CancellationToken, Task>? _createBackup;
@@ -40,7 +40,7 @@ public sealed class PrivacyWebPage : ISettingsWebPage
     private string _deleteStatusText = string.Empty;
 
     public PrivacyWebPage(
-        MemoryViewModel viewModel,
+        IUserDataPrivacyActions viewModel,
         IPrivacyFilePicker picker,
         bool exportAvailable = true,
         Func<string, CancellationToken, Task>? createBackup = null,
@@ -115,11 +115,9 @@ public sealed class PrivacyWebPage : ISettingsWebPage
             return Success(Snapshot());
         }
 
-        // The view model persists the path and performs the export; the Web never sees either.
-        _viewModel.ExportPath = destination;
-        await _viewModel.ExportCommand.ExecuteAsync(null).ConfigureAwait(true);
+        var status = await _viewModel.ExportUserDataAsync(destination).ConfigureAwait(true);
         cancellationToken.ThrowIfCancellationRequested();
-        _exportStatusText = PathFreeStatus();
+        _exportStatusText = status;
         return Success(Snapshot());
     }
 
@@ -191,9 +189,9 @@ public sealed class PrivacyWebPage : ISettingsWebPage
 
     private async ValueTask<WebSurfaceCommandResult> DeleteAllAsync(CancellationToken cancellationToken)
     {
-        await _viewModel.DeleteAllCommand.ExecuteAsync(null).ConfigureAwait(true);
+        var status = await _viewModel.DeleteUserDataAsync().ConfigureAwait(true);
         cancellationToken.ThrowIfCancellationRequested();
-        _deleteStatusText = _viewModel.StatusText;
+        _deleteStatusText = status;
         return Success(Snapshot());
     }
 
@@ -208,17 +206,6 @@ public sealed class PrivacyWebPage : ISettingsWebPage
         isBusy = _viewModel.IsLoading,
         isLoading = _viewModel.IsLoading,
     };
-
-    /// <summary>
-    /// The view model's status text is shared by export and delete-all, like the WPF page.
-    /// Export success is the only message that embeds an absolute path, and the Web surface must not
-    /// carry local paths, so that one message is replaced by a path-free equivalent.
-    /// </summary>
-    private string PathFreeStatus()
-    {
-        var text = _viewModel.StatusText;
-        return text.StartsWith("已导出", StringComparison.Ordinal) ? "已导出到所选文件。" : text;
-    }
 
     private static bool TryReadPageId(JsonElement payload, out string pageId)
     {

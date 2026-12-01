@@ -453,37 +453,6 @@ public sealed class ChatWebSessionTests : IDisposable
         targetId,
     });
 
-    [Fact]
-    public void Host_prefilled_draft_advances_positive_draft_revision_for_immediate_send()
-    {
-        using var conversation = TestDialogueFakes.CreateConversation();
-        conversation.SetActiveServant("800100");
-        using var session = new ChatWebSession(conversation, new RecordingChatHostActions());
-
-        Assert.Equal(0, session.ReadSnapshot().Draft.Revision);
-
-        conversation.InputText = "帮我看看「记事本」这个窗口";
-        var firstPrefill = session.ReadSnapshot();
-        Assert.Equal("帮我看看「记事本」这个窗口", firstPrefill.Draft.Text);
-        Assert.Equal(1, firstPrefill.Draft.Revision);
-
-        conversation.InputText = "帮我看看另一个窗口";
-        var secondPrefill = session.ReadSnapshot();
-        Assert.Equal("帮我看看另一个窗口", secondPrefill.Draft.Text);
-        Assert.Equal(2, secondPrefill.Draft.Revision);
-
-        conversation.InputText = string.Empty;
-        var cleared = session.ReadSnapshot();
-        Assert.Equal(string.Empty, cleared.Draft.Text);
-        Assert.Equal(2, cleared.Draft.Revision);
-
-        conversation.InputText = "预先存在的草稿";
-        using var freshSession = new ChatWebSession(conversation, new RecordingChatHostActions());
-        var preExisting = freshSession.ReadSnapshot();
-        Assert.Equal("预先存在的草稿", preExisting.Draft.Text);
-        Assert.Equal(1, preExisting.Draft.Revision);
-    }
-
     public void Dispose() => Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
     private sealed class RecordingChatHostActions : IChatWebHostActions

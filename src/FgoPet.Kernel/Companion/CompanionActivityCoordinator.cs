@@ -16,7 +16,6 @@ public sealed class CompanionActivityCoordinator : IAsyncDisposable, IDisposable
     private readonly IDialogueContextLifetime _lifetime;
     private readonly TimeProvider _clock;
     private readonly Action<CompanionActivityDiagnostic>? _diagnostics;
-    private readonly Action<CompanionActivityRequest, string>? _presentKnock;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _serial = new(1, 1);
     private readonly CancellationTokenSource _shutdown = new();
@@ -35,8 +34,7 @@ public sealed class CompanionActivityCoordinator : IAsyncDisposable, IDisposable
 
     public CompanionActivityCoordinator(ICompanionActivityHost host, ICompanionActivityModel model,
         ICompanionActivityBudget budget, IDialogueContextLifetime lifetime, TimeProvider clock,
-        Action<CompanionActivityDiagnostic>? diagnostics = null,
-        Action<CompanionActivityRequest, string>? presentKnock = null)
+        Action<CompanionActivityDiagnostic>? diagnostics = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _model = model ?? throw new ArgumentNullException(nameof(model));
@@ -44,7 +42,6 @@ public sealed class CompanionActivityCoordinator : IAsyncDisposable, IDisposable
         _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _diagnostics = diagnostics;
-        _presentKnock = presentKnock;
     }
 
     public string? LastFailureCode { get; private set; }
@@ -180,7 +177,7 @@ public sealed class CompanionActivityCoordinator : IAsyncDisposable, IDisposable
                         || !chat.Metadata.TryGetValue("fgo_activity_id", out var activity) || activity != request.ActivityId)
                         throw new InvalidOperationException("COMPANION_ACTIVITY_DISPATCH_REJECTED");
                     object? value = null;
-                    var accepted = lease.Commit(() => _host.TryCommitWithCurrentSources(configuration, () =>
+                    var accepted = lease.Commit(() => _host.TryCommit(configuration, () =>
                     {
                         dispatchToken.ThrowIfCancellationRequested();
                         EnsureLocal(epoch, work.Token);
@@ -206,11 +203,8 @@ public sealed class CompanionActivityCoordinator : IAsyncDisposable, IDisposable
                 var judgment = await _model.EvaluateAsync(request, dispatch, EnsureCurrent, work.Token).ConfigureAwait(false);
                 EnsureCurrent(work.Token);
                 if (!charged) throw new InvalidOperationException("COMPANION_ACTIVITY_DISPATCH_MISSING");
-                if (configuration.CreateKnock) CompanionActivityContext.ValidateJudgment(request, judgment);
-                var observation = configuration.CreateKnock ? null
-                    : CompanionActivityContext.CreateObservation(request, judgment, _clock.GetUtcNow());
-                var knock = configuration.CreateKnock ? judgment.Interpretation?.Trim() : null;
-                var committed = lease.Commit(() => _host.TryCommitWithCurrentSources(configuration, () =>
+                var observation = CompanionActivityContext.CreateObservation(request, judgment, _clock.GetUtcNow());
+                var committed = lease.Commit(() => _host.TryCommit(configuration, () =>
                 {
                     EnsureLocal(epoch, work.Token);
                     lock (_gate)
@@ -219,10 +213,9 @@ public sealed class CompanionActivityCoordinator : IAsyncDisposable, IDisposable
                         _note = observation is null ? null : new(configuration, observation);
                         LastFailureCode = null;
                     }
-                    if (knock is not null) _presentKnock?.Invoke(request, knock);
                 }));
                 if (!committed) throw new OperationCanceledException("COMPANION_ACTIVITY_CONTEXT_CHANGED", work.Token);
-                Log(request.ActivityId, observation is null && knock is null ? "no_change" : "completed");
+                Log(request.ActivityId, observation is null ? "no_change" : "completed");
             }
             catch (OperationCanceledException)
             {

@@ -20,12 +20,12 @@ public sealed class WavSpeechEnvelope
         return _levels[Math.Min(_levels.Length - 1, (int)(time / _frameSeconds))];
     }
 
-    public static WavSpeechEnvelope Create(ReadOnlySpan<byte> wav)
+    public static WavSpeechEnvelope Create(ReadOnlySpan<byte> wav, bool pcmOnly = false)
     {
         if (wav.Length < 44 || wav.Length > 64 * 1024 * 1024 || !wav[..4].SequenceEqual("RIFF"u8)
             || !wav.Slice(8, 4).SequenceEqual("WAVE"u8)) return Empty;
         var declared = (long)BinaryPrimitives.ReadUInt32LittleEndian(wav.Slice(4, 4)) + 8;
-        if (declared > wav.Length || declared < 44) return Empty;
+        if (declared > wav.Length || declared < 44 || pcmOnly && declared != wav.Length) return Empty;
         ReadOnlySpan<byte> format = default, data = default;
         for (var offset = 12; offset + 8 <= declared;)
         {
@@ -33,8 +33,16 @@ public sealed class WavSpeechEnvelope
             var end = (long)offset + 8 + length;
             if (end > declared) return Empty;
             var chunk = wav.Slice(offset + 8, (int)length);
-            if (wav.Slice(offset, 4).SequenceEqual("fmt "u8)) format = chunk;
-            else if (wav.Slice(offset, 4).SequenceEqual("data"u8)) data = chunk;
+            if (wav.Slice(offset, 4).SequenceEqual("fmt "u8))
+            {
+                if (pcmOnly && !format.IsEmpty) return Empty;
+                format = chunk;
+            }
+            else if (wav.Slice(offset, 4).SequenceEqual("data"u8))
+            {
+                if (pcmOnly && (format.IsEmpty || !data.IsEmpty)) return Empty;
+                data = chunk;
+            }
             offset = (int)(end + (length & 1));
         }
         if (format.Length < 16 || data.IsEmpty) return Empty;
@@ -44,7 +52,7 @@ public sealed class WavSpeechEnvelope
         var align = BinaryPrimitives.ReadUInt16LittleEndian(format.Slice(12));
         var bits = BinaryPrimitives.ReadUInt16LittleEndian(format.Slice(14));
         if (channels is < 1 or > 8 || rate is < 8000 or > 192000
-            || (encoding != 1 && encoding != 3)
+            || (encoding != 1 && (pcmOnly || encoding != 3))
             || (encoding == 1 && bits is not (8 or 16 or 24 or 32))
             || (encoding == 3 && bits is not (32 or 64))
             || align != channels * bits / 8 || data.Length % align != 0) return Empty;

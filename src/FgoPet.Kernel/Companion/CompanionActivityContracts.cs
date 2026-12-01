@@ -15,10 +15,7 @@ public sealed record CompanionActivityLimits
 
 /// <summary>Null host capture means that the activity is not enabled or its actual scope/model is unavailable.</summary>
 public sealed record CompanionActivityConfiguration(CompanionContextSnapshot Context,
-    ModelConnectionSettings Connection, string PolicyRevision, CompanionActivityLimits Limits)
-{
-    public bool CreateKnock { get; init; }
-}
+    ModelConnectionSettings Connection, string PolicyRevision, CompanionActivityLimits Limits);
 
 public interface ICompanionActivityHost
 {
@@ -30,10 +27,6 @@ public interface ICompanionActivityHost
     /// are still current. Changes and this callback share the host's authority lock. Never retain the callback.
     /// </summary>
     bool TryCommit(CompanionActivityConfiguration configuration, Action action);
-
-    /// <summary>Recheck sources owned outside the awareness host before a dispatch or delivery.</summary>
-    bool TryCommitWithCurrentSources(CompanionActivityConfiguration configuration, Action action)
-        => TryCommit(configuration, action);
 }
 
 /// <summary>Independent activity identity; never a fabricated conversation message or native user-run identity.</summary>

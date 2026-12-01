@@ -2,24 +2,23 @@
 html,body { margin:0; min-height:100%; color:var(--ink); background:var(--paper); font:13px var(--ui); }
 button,input { font:inherit; } button { cursor:pointer; } button:disabled { opacity:.55; cursor:default; }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.peek { display:flex; flex-direction:column; min-height:100vh; min-height:100svh; padding:12px 16px; }
+.peek { display:flex; flex-direction:column; min-height:100vh; padding:12px 16px; }
 .heading { display:flex; align-items:baseline; gap:6px; border-bottom:1px solid var(--rule); padding:0 0 10px; }
-.heading h1 { margin:0; font-family:"Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, "Times New Roman", serif; font-size:18px; font-weight:400; text-wrap:balance; }
-.progress { color:var(--muted); font:12px var(--num); font-variant-numeric:tabular-nums; }
-.notice { margin:5px 0; color:var(--muted); font-size:11px; text-wrap:pretty; } .notice:empty { display:none; }
+.heading h1 { margin:0; font-family:"Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, "Times New Roman", serif; font-size:18px; font-weight:400; }
+.progress { color:var(--muted); font:12px var(--num); }
+.notice { margin:5px 0; color:var(--muted); font-size:11px; } .notice:empty { display:none; }
 .notice.error { color:var(--danger); }
-.tasks { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; margin:4px -8px; padding:0; list-style:none; }
+.tasks { flex:1; min-height:0; margin:4px -8px; padding:0; list-style:none; }
 .tasks li { display:flex; align-items:flex-start; gap:9px; padding:6px 8px; border-radius:5px; transition:background-color .16s ease, transform .16s cubic-bezier(.22,1,.36,1); }
 .tasks li:hover { background:rgba(0,0,0,.036); }
 .tasks li:has(.confirmation) { flex-wrap:wrap; }
-.tasks input[type=checkbox] { position:relative; appearance:none; flex:none; width:15px; height:15px; margin:3px 0 0; border:1px solid var(--rule-2); border-radius:50%; cursor:pointer; transition:border-color .15s ease, background-color .15s ease, box-shadow .15s ease, transform .16s cubic-bezier(.22,1,.36,1); }
-.tasks input[type=checkbox]::after { content:""; position:absolute; inset:-5px; }
+.tasks input[type=checkbox] { appearance:none; flex:none; width:15px; height:15px; margin:3px 0 0; border:1px solid var(--rule-2); border-radius:50%; cursor:pointer; transition:border-color .15s ease, background-color .15s ease, box-shadow .15s ease, transform .16s cubic-bezier(.22,1,.36,1); }
 .tasks input[type=checkbox]:hover { border-color:var(--accent); transform:scale(1.06); }
 .tasks input[type=checkbox]:active { transform:scale(.92); }
 .tasks input[type=checkbox]:checked { background:var(--accent); border-color:var(--accent); box-shadow:inset 0 0 0 3px var(--paper); }
-.task-title { display:block; width:100%; padding:0; border:0; background:none; color:inherit; text-align:start; overflow-wrap:anywhere; text-wrap:pretty; font-size:13.5px; line-height:1.45; cursor:pointer; transition:color .14s ease; }
+.task-title { display:block; overflow-wrap:anywhere; font-size:13.5px; line-height:1.45; cursor:pointer; transition:color .14s ease; }
 .task-title:hover { color:var(--accent); }
-.task-reason,.task-meta { display:block; margin-top:2px; color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums; }
+.task-reason,.task-meta { display:block; margin-top:2px; color:var(--faint); font-size:11px; }
 li[data-reason=inProgress] .task-reason,li[data-reason=dueToday] .task-reason { color:var(--accent); }
 li[data-reason=overdue] .task-reason { color:var(--danger); }
 .confirmation { display:flex; flex-wrap:wrap; gap:6px; flex-basis:100%; padding-left:24px; font-size:11px; animation:peek-fade-in .16s cubic-bezier(.22,1,.36,1); }
@@ -39,11 +38,4 @@ li[data-reason=overdue] .task-reason { color:var(--danger); }
 .manage-all { align-self:flex-start; margin-top:10px; padding:4px 0; background:none; border:0; color:var(--muted); font-size:12px; text-align:left; transition:color .15s ease, transform .15s cubic-bezier(.22,1,.36,1); }
 .manage-all:hover { color:var(--ink); transform:translateX(2px); }
 @keyframes peek-fade-in { from { opacity:0; transform:translateY(-2px); } to { opacity:1; transform:translateY(0); } }
-.visually-hidden:where(:not(:focus-within, :active)) { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
-@media (prefers-reduced-motion: reduce) {
-  .confirmation { animation:none; }
-  .tasks li, .tasks input[type=checkbox], .task-title, .confirmation button, .input-row input, .manage-all { transition:none; }
-  .tasks input[type=checkbox]:hover, .tasks input[type=checkbox]:active, .confirmation button:active:not(:disabled), .manage-all:hover { transform:none; }
-  .input-row button { transition:none; }
-  .input-row button:active:not(:disabled) { transform:translateY(-2px); }
-}
+.visually-hidden { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }

@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="203 265 454 311" width="454" height="311" preserveAspectRatio="none">
+  <title>Chat Envelope V · sealed-letter</title>
+  <defs>
+    <linearGradient id="leatherGradV" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A87C6A" />
+      <stop offset="48%" stop-color="#8B6254" />
+      <stop offset="100%" stop-color="#6B473C" />
+    </linearGradient>
+    <linearGradient id="leatherFlapGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#B08472" />
+      <stop offset="56%" stop-color="#8B6254" />
+      <stop offset="100%" stop-color="#634035" />
+    </linearGradient>
+    <linearGradient id="suedeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#582E33" />
+      <stop offset="50%" stop-color="#754147" />
+      <stop offset="100%" stop-color="#4A2429" />
+    </linearGradient>
+    <linearGradient id="brassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCE8A8" />
+      <stop offset="45%" stop-color="#DDB76A" />
+      <stop offset="100%" stop-color="#9D7838" />
+    </linearGradient>
+    <radialGradient id="waxDishGrad" cx="42%" cy="35%" r="68%">
+      <stop offset="0%" stop-color="#E26D83" />
+      <stop offset="52%" stop-color="#BA3C55" />
+      <stop offset="100%" stop-color="#811E34" />
+    </radialGradient>
+    <linearGradient id="waxRibbonGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A32C44" />
+      <stop offset="70%" stop-color="#821F34" />
+      <stop offset="100%" stop-color="#671728" />
+    </linearGradient>
+  </defs>
+  <style>:root:has(.night:target) [fill='#7D564A']{fill:#5D443A}
+:root:has(.night:target) [fill='#6D483D']{fill:#422F2B}
+:root:has(.night:target) [fill='#4E2640']{fill:#281F25}
+:root:has(.night:target) [fill='#F5DEC4']{fill:#D5B38F}
+:root:has(.night:target) [fill='#DDB76A']{fill:#D4B374}
+:root:has(.night:target) [fill='#FCE8A8']{fill:#F4D9A1}
+:root:has(.night:target) [stroke='#7D564A']{stroke:#5D443A}
+:root:has(.night:target) [stroke='#6D483D']{stroke:#422F2B}
+:root:has(.night:target) [stroke='#4E2640']{stroke:#281F25}
+:root:has(.night:target) [stroke='#F5DEC4']{stroke:#D5B38F}
+:root:has(.night:target) [stroke='#DDB76A']{stroke:#D4B374}
+:root:has(.night:target) [stroke='#FCE8A8']{stroke:#F4D9A1}
+:root:has(.night:target) [stop-color='#A87C6A']{stop-color:#735548}
+:root:has(.night:target) [stop-color='#8B6254']{stop-color:#573F36}
+:root:has(.night:target) [stop-color='#6B473C']{stop-color:#3E2C29}
+:root:has(.night:target) [stop-color='#B08472']{stop-color:#806256}
+:root:has(.night:target) [stop-color='#634035']{stop-color:#44312B}
+:root:has(.night:target) [stop-color='#582E33']{stop-color:#392A2F}
+:root:has(.night:target) [stop-color='#754147']{stop-color:#513B40}
+:root:has(.night:target) [stop-color='#4A2429']{stop-color:#2B2126}
+:root:has(.night:target) [stop-color='#7D564A']{stop-color:#5D443A}
+:root:has(.night:target) [stop-color='#6D483D']{stop-color:#422F2B}
+:root:has(.night:target) [stop-color='#4E2640']{stop-color:#281F25}
+:root:has(.night:target) [stop-color='#F5DEC4']{stop-color:#D5B38F}
+:root:has(.night:target) [stop-color='#DDB76A']{stop-color:#D4B374}
+:root:has(.night:target) [stop-color='#FCE8A8']{stop-color:#F4D9A1}
+:root:has(.night:target) [stop-color='#9D7838']{stop-color:#8B6B3B}
+.iris-face,.neutral-face{display:none}
+:root:has(.iris:target) .mash-face,:root:has(.neutral:target) .mash-face{display:none}
+:root:has(.iris:target) .iris-face,:root:has(.neutral:target) .neutral-face{display:inline}
+:root:has(.iris:target) #waxDishGrad stop:nth-child(1){stop-color:#AABD92}
+:root:has(.iris:target) #waxDishGrad stop:nth-child(2){stop-color:#66806A}
+:root:has(.iris:target) #waxDishGrad stop:nth-child(3){stop-color:#3B5244}
+:root:has(.iris:target) [fill='#A62D46']{fill:#506D59}
+:root:has(.neutral:target) #waxDishGrad stop{stop-color:#887762}
+:root:has(.neutral:target) [fill='#A62D46']{fill:#685C50}</style>
+  <g class="night" id="night" />
+  <g class="iris" id="iris" />
+  <g class="night iris" id="night-iris" />
+  <g class="neutral" id="neutral" />
+  <g class="night neutral" id="night-neutral" />
+  <g id="layer-01-envelope-back">
+    <rect x="206" y="268" width="448" height="304" rx="16" fill="url(#leatherGradV)" stroke="#4E2640" stroke-width="2.6" />
+    <rect x="216" y="276" width="428" height="284" rx="11" fill="url(#suedeGrad)" stroke="#4E2640" stroke-width="1.6" />
+    <path d="M220 282 L640 282" stroke="#F5DEC4" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.55" />
+    <path d="M358 276 Q430 302 502 276" fill="none" stroke="#DDB76A" stroke-width="1.8" opacity="0.72" />
+    <path d="M430 285 L436 291 L430 297 L424 291 Z" fill="#DDB76A" stroke="#4E2640" stroke-width="1.2" />
+  </g>
+  <g id="layer-01b-envelope-front">
+    <path d="M206 292 L352 362 Q430 398 508 362 L654 292 L654 556 Q654 572 638 572 L222 572 Q206 572 206 556 Z" fill="url(#leatherGradV)" stroke="#4E2640" stroke-width="2.6" stroke-linejoin="round" />
+    <path d="M206 292 L348 418 L206 558 Z" fill="#7D564A" opacity="0.55" />
+    <path d="M654 292 L512 418 L654 558 Z" fill="#6D483D" opacity="0.58" />
+    <path d="M214 306 L214 554 Q214 564 224 564 L636 564 Q646 564 646 554 L646 306" fill="none" stroke="#F5DEC4" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.88" />
+    <path d="M214 560 L376 426 Q430 462 484 426 L646 560" fill="none" stroke="#53342C" stroke-width="2" opacity="0.72" />
+    <path d="M218 556 L376 426 Q430 462 484 426 L642 556" fill="none" stroke="#F5DEC4" stroke-width="1.3" stroke-dasharray="4 4" opacity="0.75" />
+    <path d="M206 520 L206 556 Q206 572 222 572 L258 572 L258 554 Q232 554 224 546 Q224 528 224 520 Z" fill="url(#brassGrad)" stroke="#4E2640" stroke-width="2.2" stroke-linejoin="round" />
+    <circle cx="217" cy="558" r="2.6" fill="#4E2640" />
+    <path d="M654 520 L654 556 Q654 572 638 572 L602 572 L602 554 Q628 554 636 546 Q636 528 636 520 Z" fill="url(#brassGrad)" stroke="#4E2640" stroke-width="2.2" stroke-linejoin="round" />
+    <circle cx="643" cy="558" r="2.6" fill="#4E2640" />
+    <g transform="translate(242 504)">
+      <rect x="0" y="0" width="114" height="32" rx="4" fill="#FFFDF9" stroke="#4E2640" stroke-width="2" />
+      <rect x="4" y="4" width="106" height="24" rx="2" fill="none" stroke="#D7C3B5" stroke-width="1" />
+      <text x="57" y="20.5" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4E2640" font-family="Georgia, serif" class="mash-face">To : Mash ◇</text>
+      <text x="57" y="20.5" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4E2640" font-family="Georgia, serif" class="iris-face">To : Iris ◇</text>
+      <text x="57" y="20.5" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4E2640" font-family="Georgia, serif" class="neutral-face">To : You ◇</text>
+    </g>
+    <g transform="translate(414 494)">
+      <rect x="0" y="0" width="32" height="24" rx="6" fill="url(#brassGrad)" stroke="#4E2640" stroke-width="2" />
+      <circle cx="16" cy="12" r="4" fill="#4E2640" />
+    </g>
+  </g>
+  <g id="layer-02-flap-closed-leather">
+    <path d="M206 276 Q206 268 214 268 L646 268 Q654 268 654 276 L654 288 L442 462 Q430 472 418 462 L206 288 Z" fill="url(#leatherFlapGrad)" stroke="#4E2640" stroke-width="2.6" stroke-linejoin="round" />
+    <path d="M214 276 L646 276 L646 284 L439 454 Q430 461 421 454 L214 284 Z" fill="none" stroke="#F5DEC4" stroke-width="1.55" stroke-dasharray="5 4" opacity="0.9" />
+    <g transform="translate(430 342)" opacity="0.88">
+      <path d="M0 -18 L12 0 L0 18 L-12 0 Z" fill="none" stroke="#FCE8A8" stroke-width="2" />
+      <path d="M0 -10 L6.5 0 L0 10 L-6.5 0 Z" fill="#FCE8A8" />
+      <path d="M-28 8 Q-18 22 -8 18" fill="none" stroke="#FCE8A8" stroke-width="1.8" stroke-linecap="round" />
+      <path d="M28 8 Q18 22 8 18" fill="none" stroke="#FCE8A8" stroke-width="1.8" stroke-linecap="round" />
+    </g>
+    <g transform="translate(514 282)">
+      <path d="M-36 22 Q-24 17 -12 22 Q0 27 12 22" fill="none" stroke="#F5DEC4" stroke-width="1.2" opacity="0.68" />
+      <path d="M-36 30 Q-24 25 -12 30 Q0 35 12 30" fill="none" stroke="#F5DEC4" stroke-width="1.2" opacity="0.68" />
+      <rect x="4" y="2" width="40" height="48" rx="3" fill="#FFFDF9" stroke="#4E2640" stroke-width="1.7" stroke-dasharray="3 2" />
+      <rect x="9" y="7" width="30" height="38" rx="2" fill="#F2E2EA" />
+      <path d="M12 40 L20 18 L27 32 L32 22 L37 40 Z" fill="#8B5A71" />
+      <rect x="52" y="10" width="38" height="44" rx="3" fill="#FFFDF9" stroke="#4E2640" stroke-width="1.7" stroke-dasharray="3 2" />
+      <rect x="57" y="15" width="28" height="34" rx="2" fill="#E8F0EB" />
+      <path d="M71 42 V24 M71 34 L63 29 M71 30 L79 25" stroke="#658478" stroke-width="2" stroke-linecap="round" />
+    </g>
+    <path d="M417 472 H443 V544 L430 531 L417 544 Z" fill="url(#waxRibbonGrad)" stroke="#4E2640" stroke-width="2.1" stroke-linejoin="round" />
+    <line x1="422" y1="478" x2="422" y2="536" stroke="#DC657B" stroke-width="1.1" opacity="0.65" />
+    <g id="wax-seal-hit" class="interactive-hit" data-hit="seal">
+      <path d="M430 426 C446 426 458 431 464 441 C472 451 474 466 468 480 C462 496 449 508 431 508 C412 508 399 498 393 482 C387 468 389 452 397 441 C405 430 417 426 430 426 Z" fill="url(#waxDishGrad)" stroke="#4E2640" stroke-width="2.6" />
+      <circle cx="430" cy="468" r="30.5" fill="#A62D46" stroke="#771D32" stroke-width="2" />
+      <circle cx="430" cy="468" r="28" fill="none" stroke="#E7768D" stroke-width="1.1" opacity="0.65" />
+      <g fill="#E26D83" stroke="#771D32" stroke-width="0.7">
+        <ellipse cx="0" cy="0" rx="3.17" ry="1.40" transform="translate(422.43 491.30) rotate(-10.0)" />
+        <ellipse cx="0" cy="0" rx="3.17" ry="1.40" transform="translate(437.57 491.30) rotate(10.0)" />
+        <ellipse cx="0" cy="0" rx="3.48" ry="1.54" transform="translate(418.38 489.57) rotate(0.3)" />
+        <ellipse cx="0" cy="0" rx="3.48" ry="1.54" transform="translate(441.62 489.57) rotate(-0.3)" />
+        <ellipse cx="0" cy="0" rx="3.78" ry="1.68" transform="translate(414.71 487.14) rotate(10.6)" />
+        <ellipse cx="0" cy="0" rx="3.78" ry="1.68" transform="translate(445.29 487.14) rotate(-10.6)" />
+        <ellipse cx="0" cy="0" rx="4.04" ry="1.79" transform="translate(411.53 484.10) rotate(20.9)" />
+        <ellipse cx="0" cy="0" rx="4.04" ry="1.79" transform="translate(448.47 484.10) rotate(-20.9)" />
+        <ellipse cx="0" cy="0" rx="4.25" ry="1.89" transform="translate(408.95 480.53) rotate(31.2)" />
+        <ellipse cx="0" cy="0" rx="4.25" ry="1.89" transform="translate(451.05 480.53) rotate(-31.2)" />
+        <ellipse cx="0" cy="0" rx="4.40" ry="1.95" transform="translate(407.05 476.56) rotate(41.5)" />
+        <ellipse cx="0" cy="0" rx="4.40" ry="1.95" transform="translate(452.95 476.56) rotate(-41.5)" />
+        <ellipse cx="0" cy="0" rx="4.48" ry="1.98" transform="translate(405.88 472.32) rotate(51.8)" />
+        <ellipse cx="0" cy="0" rx="4.48" ry="1.98" transform="translate(454.12 472.32) rotate(-51.8)" />
+        <ellipse cx="0" cy="0" rx="4.48" ry="1.98" transform="translate(405.50 467.93) rotate(62.2)" />
+        <ellipse cx="0" cy="0" rx="4.48" ry="1.98" transform="translate(454.50 467.93) rotate(-62.2)" />
+        <ellipse cx="0" cy="0" rx="4.40" ry="1.95" transform="translate(405.91 463.55) rotate(72.5)" />
+        <ellipse cx="0" cy="0" rx="4.40" ry="1.95" transform="translate(454.09 463.55) rotate(-72.5)" />
+        <ellipse cx="0" cy="0" rx="4.25" ry="1.89" transform="translate(407.09 459.31) rotate(82.8)" />
+        <ellipse cx="0" cy="0" rx="4.25" ry="1.89" transform="translate(452.91 459.31) rotate(-82.8)" />
+        <ellipse cx="0" cy="0" rx="4.04" ry="1.79" transform="translate(409.02 455.35) rotate(93.1)" />
+        <ellipse cx="0" cy="0" rx="4.04" ry="1.79" transform="translate(450.98 455.35) rotate(-93.1)" />
+        <ellipse cx="0" cy="0" rx="3.78" ry="1.68" transform="translate(411.62 451.80) rotate(103.4)" />
+        <ellipse cx="0" cy="0" rx="3.78" ry="1.68" transform="translate(448.38 451.80) rotate(-103.4)" />
+        <ellipse cx="0" cy="0" rx="3.48" ry="1.54" transform="translate(414.81 448.78) rotate(113.7)" />
+        <ellipse cx="0" cy="0" rx="3.48" ry="1.54" transform="translate(445.19 448.78) rotate(-113.7)" />
+        <ellipse cx="0" cy="0" rx="3.17" ry="1.40" transform="translate(418.50 446.37) rotate(124.0)" />
+        <ellipse cx="0" cy="0" rx="3.17" ry="1.40" transform="translate(441.50 446.37) rotate(-124.0)" />
+      </g>
+      <path d="M430 448 L434.8 463.2 L450 468 L434.8 472.8 L430 488 L425.2 472.8 L410 468 L425.2 463.2 Z" fill="#F28FA1" stroke="#771D32" stroke-width="1.3" stroke-linejoin="round" class="mash-face" />
+      <ellipse cx="414" cy="442" rx="7" ry="3.2" transform="rotate(-24 414 442)" fill="#FFD9E2" opacity="0.78" />
+      <text class="iris-face" text-anchor="middle" font-size="35" x="430" y="479" fill="#FBE7D4">❧</text>
+      <text class="neutral-face" text-anchor="middle" font-size="35" x="430" y="479" fill="#FBE7D4">✉</text>
+    </g>
+  </g>
+</svg>

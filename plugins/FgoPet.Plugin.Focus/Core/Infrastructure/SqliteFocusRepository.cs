@@ -79,6 +79,23 @@ public sealed class SqliteFocusRepository
             reader.GetInt32(3), reader.GetInt32(4), ParseUtc(reader.GetString(5)));
     }
 
+    public long ReadCompletedSeconds(string servantId, DateTimeOffset startUtc, DateTimeOffset endUtc)
+    {
+        using var connection = _database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COALESCE(SUM(effective_seconds), 0)
+            FROM bond_ledger
+            WHERE servant_id = $role
+              AND julianday(occurred_at_utc) >= julianday($start)
+              AND julianday(occurred_at_utc) < julianday($end)
+            """;
+        command.Parameters.AddWithValue("$role", servantId);
+        command.Parameters.AddWithValue("$start", startUtc.ToString("O"));
+        command.Parameters.AddWithValue("$end", endUtc.ToString("O"));
+        return (long)command.ExecuteScalar()!;
+    }
+
     public void SavePreset(StoredFocusPreset preset)
     {
         using var connection = _database.Open();

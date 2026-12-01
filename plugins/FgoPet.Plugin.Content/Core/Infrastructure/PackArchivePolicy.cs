@@ -12,7 +12,7 @@ public sealed record PackArchivePolicy(
     IReadOnlySet<string> AllowedExtensions)
 {
     private const int EntriesPerPack = 1024;
-    private const long EntryBytes = 32L * 1024 * 1024;
+    private const long EntryBytes = 64L * 1024 * 1024;
     private const long ExpandedBytes = 512L * 1024 * 1024;
 
     public static PackArchivePolicy Production { get; } = new(

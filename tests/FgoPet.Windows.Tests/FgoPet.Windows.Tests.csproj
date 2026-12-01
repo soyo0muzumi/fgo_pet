@@ -11,8 +11,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/TestStateIsolation.cs" />
-    <Compile Remove="Shell/DeskPropBusinessTests.cs" Condition="'$(DeskPropTrial)' != 'true'" />
-    <Compile Include="../../tools/spikes/desk-drawer-v/PointerChecks.cs" Condition="'$(DeskPropTrial)' == 'true'" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
     <PackageReference Include="xunit" Version="2.5.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3">
@@ -27,6 +25,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\fixtures\packs\**" Link="fixtures\packs\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../plugins/FgoPet.Plugin.Qq/Desktop/ui/qq.js;../../plugins/FgoPet.Plugin.Qq/Desktop/ui/qq.css"
+             Link="Desktop/ui/settings/root/pages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Content/Desktop/FgoPet.Character.csproj" />

@@ -42,7 +42,6 @@ internal sealed class ChatWebSession : IChatWebSession
         _stickerCatalog = stickerCatalog;
         _dispatcher = Dispatcher.CurrentDispatcher;
         _latestDraft = conversation.InputText;
-        if (_latestDraft.Length > 0) _draftRevision = 1;
         _conversation.PropertyChanged += OnConversationPropertyChanged;
         _conversation.SessionChanged += OnConversationSessionChanged;
         _conversation.RequestCancelled += CancelImageImport;
@@ -255,8 +254,6 @@ internal sealed class ChatWebSession : IChatWebSession
         if (action == "removeContextChip")
         {
             if (_conversation.IsStreaming || _conversation.HasPendingRun) return Failure("CHAT_NOT_AVAILABLE");
-            if (command.TargetId == ConversationViewModel.SelectedFileChipId)
-                return _conversation.RemoveSelectedFile() ? Success(BuildSnapshot()) : Failure("CHAT_TARGET_INVALID");
             var chip = _conversation.SessionContext.Chips.FirstOrDefault(item => item.Id == command.TargetId);
             if (chip is null || !_conversation.SessionContext.TryRemove(chip.Id)) return Failure("CHAT_TARGET_INVALID");
             return Success(BuildSnapshot());
@@ -424,9 +421,7 @@ internal sealed class ChatWebSession : IChatWebSession
             IsStopped = turn.IsStopped,
         }).ToArray();
         var chips = _conversation.SessionContext.Chips
-            .Select(chip => new ChatWebContextChip(Safe(chip.Id, 256), Safe(chip.Label, 320))).ToList();
-        if (_conversation.SelectedFileLabel is { } selectedFile)
-            chips.Add(new ChatWebContextChip(ConversationViewModel.SelectedFileChipId, $"附件 · {Safe(selectedFile, 160)}"));
+            .Select(chip => new ChatWebContextChip(Safe(chip.Id, 256), Safe(chip.Label, 320))).ToArray();
         var sources = CurrentSources().Select(source => new ChatWebSource(
             SourceId(source), Safe(source.Title, 160), Safe(source.Detail, 6_000))).ToArray();
         var pendingDelete = _conversation.PendingHistoryDeletion;
@@ -576,7 +571,6 @@ internal sealed class ChatWebSession : IChatWebSession
         _lastSnapshotServant = _conversation.ActiveServantId;
         _lastSnapshotConversation = _conversation.CurrentConversationId;
         _latestDraft = _conversation.InputText;
-        if (_latestDraft.Length > 0 && _draftRevision <= 0) _draftRevision = 1;
     }
 
     private string? _lastSnapshotServant;
@@ -635,12 +629,6 @@ internal sealed class ChatWebSession : IChatWebSession
 
     private void OnConversationPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ConversationViewModel.InputText)
-            && !string.Equals(_latestDraft, _conversation.InputText, StringComparison.Ordinal))
-        {
-            _latestDraft = _conversation.InputText;
-            if (_latestDraft.Length > 0) _draftRevision++;
-        }
         if (args.PropertyName is nameof(ConversationViewModel.ModelStatusText) or nameof(ConversationViewModel.ProviderStatusText)
             || (args.PropertyName == nameof(ConversationViewModel.IsStreaming) && _conversation.IsStreaming)) CancelImageImport();
         ScheduleRefresh();

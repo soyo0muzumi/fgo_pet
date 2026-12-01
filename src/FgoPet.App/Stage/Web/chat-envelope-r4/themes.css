@@ -1,0 +1,18 @@
+:root {
+ color-scheme:light; --paper:#fff8e9; --under:#f6ecda; --ink:#432b39; --sub:#65544f; --rule:#b6a589;
+ --brass:#83551d; --focus:#946124; --border:#897254; --danger:#813c39; --stamp:#744557; --pressed:#f1e2dd;
+ --leather:#693f44; --welt:#462d36; --stitch:#cea17a; --metal:linear-gradient(100deg,#795228,#d4ac61 22%,#faf0b2 43%,#ad813f 76%,#6d502c);
+ --desk:#e5e2d7; --desk-light:#f6f2e9; --desk-shadow:#c4c5b9; --desk-ink:#494e44; --desk-chip:#f1efe6;
+ --flap:url('art/03-flap-open-damask.png'); --flap-fold:#b59386; --wax:#97465a; --seal-light:#d38388; --seal-dark:#702f43;
+ --edge-shadow:#52373c40; --sans:"Segoe UI","Microsoft YaHei UI",sans-serif; --serif:Georgia,"Noto Serif CJK SC","Songti SC","SimSun",serif
+}
+:root[data-theme=dark] {
+ color-scheme:dark; --paper:#2f292b; --under:#3a3234; --ink:#f4e6d2; --sub:#d4c2b1; --rule:#70615a;
+ --brass:#e5c37c; --focus:#e5c37c; --border:#af987b; --danger:#ffc2ad; --stamp:#f0c4cc; --pressed:#4c3a43;
+ --leather:#493430; --welt:#302422; --stitch:#a98a69; --metal:linear-gradient(105deg,#7b582b,#c8a462 25%,#e3c68d 44%,#9a743a 82%,#665033);
+ --desk:#292b2a; --desk-light:#45473f; --desk-shadow:#1d211f; --desk-ink:#e7e2d3; --desk-chip:#383c37;
+ --flap:url('art/night-flap.svg'); --flap-fold:#634c45; --wax:#894358; --seal-light:#c7878c; --seal-dark:#532b35; --edge-shadow:#17131588
+}
+* {box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--ink);font:15px/1.55 var(--sans)}
+button,select,textarea,input{font:inherit;color:inherit} button,summary,select{cursor:pointer} button{border:0;background:transparent;color:var(--brass);padding:3px 6px;border-radius:3px} button:hover,a:hover{color:var(--ink);background:var(--pressed)} button:disabled{opacity:.42;cursor:default} :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.btn-primary,.btn-primary:hover{background:var(--ink);border:1px solid var(--ink);color:var(--paper);padding:5px 15px}.btn-outline{border:1px solid var(--border);padding:4px 10px}a{color:var(--brass)} h1,h2,h3,p,figure,pre{margin:0} h1,h2,h3{font-family:var(--serif)} small{color:var(--sub)} svg,img{display:block} button:active{translate:0 1px} ::selection{background:#dabed1;color:#422b39}

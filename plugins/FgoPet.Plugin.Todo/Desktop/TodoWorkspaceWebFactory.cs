@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -18,17 +19,11 @@ public sealed class TodoWorkspaceWebFactory(TodoWebAdapter adapter, TodoChangeFe
         ["queryTasks", "getTask", "createTask", "updateTask", "deleteTask", "setCompletion", "undoCompletion"]);
     private static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
 
-    public TodoWebWorkspaceSurface CreateView() => CreateView(false);
-
-    public TodoWebWorkspaceSurface CreateView(bool useTransparentComposition) => CreateView(useTransparentComposition, false);
-    public TodoWebWorkspaceSurface CreatePropView() => CreateView(true, true);
-
-    private TodoWebWorkspaceSurface CreateView(bool useTransparentComposition, bool usePropArt)
+    public TodoWebWorkspaceSurface CreateView()
     {
         var host = new WebView2SurfaceHost(Policy,
-            usePropArt ? Path.Combine(AppContext.BaseDirectory, "DeskProps", "pages", "todo")
-                : Path.Combine(AppContext.BaseDirectory, "ui", "todo"),
-            Path.Combine(storageRoot, "WebView2", "todo"), HandleCommandAsync, useTransparentComposition: useTransparentComposition);
+            Path.Combine(AppContext.BaseDirectory, "ui", "todo"),
+            Path.Combine(storageRoot, "WebView2", "todo"), HandleCommandAsync);
         var subscription = changes.Subscribe(change => host.PostEvent(new
         {
             type = "todo.changed", revision = change.Revision,
@@ -79,16 +74,19 @@ public sealed class TodoWorkspaceWebFactory(TodoWebAdapter adapter, TodoChangeFe
     private WebSurfaceCommandResult CreateTask(JsonElement payload, CancellationToken token)
     {
         if (!ReadText(payload, "title", 500, out var title)
-            || !ReadOptionalText(payload, "description", 4000, out var description))
+            || !ReadOptionalText(payload, "description", 4000, out var description)
+            || !ReadTaskMetadata(payload, out var priority, out var dueAt, out _))
             return new(false, ErrorCode: "TODO_INVALID_INPUT");
-        return new(true, adapter.CreateTask(title, description, token));
+        return new(true, adapter.CreateTask(title, description, priority ?? TodoPriority.Normal,
+            dueAt, cancellationToken: token));
     }
 
     private WebSurfaceCommandResult UpdateTask(JsonElement payload, CancellationToken token)
     {
         if (!ReadIdAndEtag(payload, out var id, out var etag)
             || !ReadText(payload, "title", 500, out var title)
-            || !ReadOptionalText(payload, "description", 4000, out var description))
+            || !ReadOptionalText(payload, "description", 4000, out var description)
+            || !ReadTaskMetadata(payload, out var priority, out var dueAt, out var hasDueAt))
             return new(false, ErrorCode: "TODO_INVALID_INPUT");
         IReadOnlyList<TodoStep>? steps = null;
         if (payload.TryGetProperty("steps", out var raw))
@@ -99,7 +97,42 @@ public sealed class TodoWorkspaceWebFactory(TodoWebAdapter adapter, TodoChangeFe
             catch (JsonException) { return new(false, ErrorCode: "TODO_INVALID_INPUT"); }
             if (steps is null) return new(false, ErrorCode: "TODO_INVALID_INPUT");
         }
-        return new(true, adapter.UpdateTask(id, etag, title, description, steps, token));
+        return new(true, adapter.UpdateTask(id, etag, title, description, steps, token,
+            priority, dueAt, hasDueAt));
+    }
+
+    private bool ReadTaskMetadata(JsonElement payload, out TodoPriority? priority,
+        out DateTimeOffset? dueAt, out bool hasDueAt)
+    {
+        priority = null;
+        dueAt = null;
+        hasDueAt = payload.TryGetProperty("dueAt", out var due);
+        if (payload.TryGetProperty("priority", out var rawPriority))
+        {
+            priority = rawPriority.ValueKind == JsonValueKind.String
+                ? rawPriority.GetString()?.ToLowerInvariant() switch
+                {
+                    "low" => TodoPriority.Low,
+                    "normal" => TodoPriority.Normal,
+                    "high" => TodoPriority.High,
+                    _ => null,
+                }
+                : null;
+            if (priority is null) return false;
+        }
+
+        if (!hasDueAt || due.ValueKind == JsonValueKind.Null) return true;
+        if (due.ValueKind != JsonValueKind.String) return false;
+        if (DateOnly.TryParseExact(due.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date))
+        {
+            var local = date.ToDateTime(TimeOnly.MinValue);
+            dueAt = new DateTimeOffset(local, (clock ?? TimeProvider.System).LocalTimeZone.GetUtcOffset(local));
+            return true;
+        }
+        if (!due.TryGetDateTimeOffset(out var instant)) return false;
+        dueAt = instant;
+        return true;
     }
 
     private WebSurfaceCommandResult DeleteTask(JsonElement payload, CancellationToken token)

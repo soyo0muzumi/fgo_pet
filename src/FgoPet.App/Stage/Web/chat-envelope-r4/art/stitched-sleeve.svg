@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="610 274 49 296" width="49" height="296" preserveAspectRatio="none">
+  <title>Chat Envelope V · stitched-sleeve</title>
+  <defs>
+    <linearGradient id="brassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCE8A8" />
+      <stop offset="45%" stop-color="#DDB76A" />
+      <stop offset="100%" stop-color="#9D7838" />
+    </linearGradient>
+  </defs>
+  <style>:root:has(.night:target) [fill='#7D564A']{fill:#5D443A}
+:root:has(.night:target) [fill='#4E2640']{fill:#281F25}
+:root:has(.night:target) [fill='#F5DEC4']{fill:#D5B38F}
+:root:has(.night:target) [fill='#DDB76A']{fill:#D4B374}
+:root:has(.night:target) [stroke='#7D564A']{stroke:#5D443A}
+:root:has(.night:target) [stroke='#4E2640']{stroke:#281F25}
+:root:has(.night:target) [stroke='#F5DEC4']{stroke:#D5B38F}
+:root:has(.night:target) [stroke='#DDB76A']{stroke:#D4B374}
+:root:has(.night:target) [stop-color='#7D564A']{stop-color:#5D443A}
+:root:has(.night:target) [stop-color='#4E2640']{stop-color:#281F25}
+:root:has(.night:target) [stop-color='#F5DEC4']{stop-color:#D5B38F}
+:root:has(.night:target) [stop-color='#DDB76A']{stop-color:#D4B374}
+:root:has(.night:target) [stop-color='#FCE8A8']{stop-color:#F4D9A1}
+:root:has(.night:target) [stop-color='#9D7838']{stop-color:#8B6B3B}</style>
+  <g class="night" id="night" />
+  <g id="layer-07-side-pocket-sleeve">
+    <path d="M612 276 H644 Q656 276 656 288 V556 Q656 568 644 568 H612 Z" fill="#7D564A" stroke="#4E2640" stroke-width="2.4" stroke-linejoin="round" />
+    <path d="M618 282 H642 Q649 282 649 289 V555 Q649 562 642 562 H618" fill="none" stroke="#F5DEC4" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.88" />
+    <circle cx="628" cy="296" r="4" fill="url(#brassGrad)" stroke="#4E2640" stroke-width="1.5" />
+    <circle cx="628" cy="548" r="4" fill="url(#brassGrad)" stroke="#4E2640" stroke-width="1.5" />
+    <path d="M625 420 L631 414 L637 420 L631 426 Z" fill="#DDB76A" stroke="#4E2640" stroke-width="1.2" />
+  </g>
+</svg>

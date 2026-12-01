@@ -1,0 +1,814 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+using FgoPet.App.Bootstrap;
+using FgoPet.App.Lifetime;
+using FgoPet.App.Tray;
+using FgoPet.App.Runtime;
+using FgoPet.App.Servants;
+using FgoPet.Core.Packs;
+using FgoPet.Character.Settings;
+using FgoPet.Speech.Settings;
+using FgoPet.App.Settings;
+using FgoPet.App.Windowing;
+using FgoPet.Core.Geometry;
+using FgoPet.Platform.Processes;
+using FgoPet.Platform.WindowText;
+using FgoPet.StageRpc;
+using FgoPet.UiSdk;
+using Microsoft.Extensions.Logging;
+using Application = System.Windows.Application;
+using Screen = System.Windows.Forms.Screen;
+
+namespace FgoPet.App.Stage;
+
+internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime, CompanionStageBridge bridge,
+    StageDeskKitRoutes routes, StagePerformanceRoutes performance, StageProactiveRoutes proactive,
+    StageR4PreferenceStore preferences, StageRolePackData pack, IArtPackageRepository packages, IPackInstaller installer,
+    IRoleActivationService activation, ICharacterSettingsStore characterSettings, ISpeechSettingsStore speech, ILogger<StageR4Desktop> log,
+    Func<TrayService> createTray, IAppLifetime lifetime, IWindowTextReader windowReader,
+    IBoundedProcessRunner documentRunner) : IDesktopAppUi, IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly StageAdapterConnection Local = new("stage", "Mash Stage", "1", "local",
+        StageAdapterTier.L1, new(true, false, false, false, null, false, false, false, false, null), null, null);
+    private static readonly (string Folder, int Width, int Height) Drawer = ("desk-drawer-r4", 220, 560);
+    private static readonly (string Folder, int Width, int Height) PetStage = ("pet-stage-r4", 260, 300);
+    private static readonly string[] PetAssets =
+    [
+        "pet-stage-r4/index.html", "pet-stage-r4/stage.css", "pet-stage-r4/stage.js", "pet-stage-r4/chibi-runtime.js",
+        "shared-r4/host.js", "settings-folio-r4/art/guide-chibi-mash.webp", "shared-r4/art/minis/chat-preview.png",
+        "shared-r4/art/minis/todo-preview.png", "shared-r4/art/minis/focus-preview.png",
+        "shared-r4/art/minis/journal-preview.png", "shared-r4/art/minis/settings-preview.png",
+    ];
+    private static readonly Dictionary<DeskPropKind, (string Folder, int Width, int Height)> Views = new()
+    {
+        [DeskPropKind.Focus] = ("focus-timer-r4", 462, 436),
+        [DeskPropKind.Settings] = ("settings-folio-r4", 860, 780),
+        [DeskPropKind.Journal] = ("journal-book-r4", 1060, 730),
+        [DeskPropKind.Todo] = ("todo-clipboard-r4", 680, 800),
+        [DeskPropKind.Letter] = ("chat-envelope-r4", 860, 760),
+    };
+
+    private readonly Dispatcher dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+    private readonly Dictionary<DeskPropKind, TransparentPropWindow> open = [];
+    private readonly Dictionary<DeskPropKind, string> propStates = [];
+    private readonly HashSet<DeskPropKind> closing = [];
+    private DeskPropWindowManager? manager;
+    private DeskDrawerWindow? drawer;
+    private TransparentPropWindow? petStage;
+    private Point petHome;
+    private Vector? petGrab;
+    private bool petDragging;
+    private CancellationTokenSource? fetch;
+    private DeskPropKind? fetchingProp;
+    private readonly HashSet<DeskPropKind> stowQueue = [];
+    private string? fetchAction;
+    private string facing = "right";
+    private string? shelvedReport;
+    private bool reportVisible;
+    private Rect[] drawerDropRegions = [];
+    private TransparentPropWindow? dragGhost;
+    private DeskPropKind? draggingProp;
+    private DispatcherTimer? timer;
+    private double drawerTopDip = 40;
+    private (string Action, string Emotion, string Mouth, int Priority, string Facing, string? Held) lastFrame;
+    private string? lastBubble;
+    private (string Role, StageAdapterConnection? Adapter)? lastContext;
+    private string? topicId;
+    private string? topicTitle;
+    private string? pendingJournalChapter;
+    private string? pendingTodoId;
+    private TimeSpan actionUntil;
+    private TimeSpan nextGate;
+    private readonly Stopwatch elapsed = Stopwatch.StartNew();
+    private readonly CancellationTokenSource shutdown = new();
+    private bool disposed;
+
+    private TrayService? tray;
+    private string? offeredPack;
+    internal DeskDrawerWindow? DrawerWindow => drawer;
+    internal TransparentPropWindow? PetStageWindow => petStage;
+    internal TransparentPropWindow? PropWindow(DeskPropKind kind) => open.GetValueOrDefault(kind);
+
+    public void InitializeTray()
+    {
+        if (tray is not null) return;
+        tray = createTray();
+        tray.ChatRequested += OpenLetterFromTray;
+        tray.RestoreRequested += RestoreFromTray;
+        tray.ShowHideRequested += ToggleFromTray;
+        tray.SettingsRequested += OpenSettingsFromTray;
+        tray.OpenPackFolderRequested += OpenPackagesFromTray;
+        tray.ExitRequested += ExitFromTray;
+    }
+
+    public void ShowLibrary(string? offeredPackPath = null)
+    {
+        Show();
+        if (offeredPackPath is null) return;
+        offeredPack = offeredPackPath;
+        Open(DeskPropKind.Settings);
+    }
+
+    public void ShowPortrait() => Show();
+
+    public void ShowFirstStartChat() { }
+
+    private void OpenLetterFromTray(object? sender, EventArgs e) { Show(); Open(DeskPropKind.Letter); }
+    private void OpenSettingsFromTray(object? sender, EventArgs e) { Show(); Open(DeskPropKind.Settings); }
+    private void RestoreFromTray(object? sender, EventArgs e) => Show();
+    private void ToggleFromTray(object? sender, EventArgs e)
+    {
+        if (drawer?.IsVisible == true)
+        {
+            HideStage();
+        }
+        else Show();
+    }
+    private void ExitFromTray(object? sender, EventArgs e) => lifetime.RequestNormalExit();
+    private void OpenPackagesFromTray(object? sender, EventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(paths.PackagesRoot);
+            Process.Start(new ProcessStartInfo(paths.PackagesRoot) { UseShellExecute = true });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            log.LogWarning("Stage R4 package directory unavailable ({Code}).", "STAGE_PACK_FOLDER_UNAVAILABLE");
+        }
+    }
+
+    private void HideStage()
+    {
+        stowQueue.Clear();
+        CancelFetch();
+        EndDrawerDrag();
+        ReleasePet();
+        foreach (var prop in open.Keys.ToArray()) CloseProp(prop, immediate: true);
+        drawer?.Hide();
+        petStage?.Hide();
+    }
+
+    private void Show()
+    {
+        if (drawer is not null)
+        {
+            if (!drawer.IsVisible) { Dock(); drawer.Show(); petStage?.Show(); }
+            return;
+        }
+        manager = new(dispatcher);
+        drawer = (DeskDrawerWindow)Create(null, Drawer);
+        drawer.Closing += (_, eventArgs) =>
+        {
+            if (disposed) return;
+            eventArgs.Cancel = true;
+            _ = dispatcher.InvokeAsync(HideStage);
+        };
+        drawer.DpiChanged += (_, _) => Dock();
+        drawer.SourceInitialized += (_, _) => dispatcher.InvokeAsync(Dock);
+        Dock();
+        drawer.Show();
+        petStage = Create(null, PetStage);
+        petStage.ShowActivated = false;
+        petStage.Closing += (_, eventArgs) =>
+        {
+            if (disposed) return;
+            eventArgs.Cancel = true;
+            _ = dispatcher.InvokeAsync(HideStage);
+        };
+        var home = DrawerApproach();
+        var dpi = VisualTreeHelper.GetDpi(drawer);
+        petStage.Left = home.X / dpi.DpiScaleX - PetStage.Width / 2d;
+        petStage.Top = home.Y / dpi.DpiScaleY - PetStage.Height / 2d;
+        petStage.Show();
+        MoveCenter(petStage, home);
+        petHome = Center(petStage);
+        lifetime.AttachPetWindow(petStage);
+        bridge.TurnEvent += OnTurn;
+        timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Background, Tick, dispatcher);
+        timer.Start();
+        if (runtime.ActiveRole is null) _ = RestoreStageRole(shutdown.Token);
+    }
+
+    private TransparentPropWindow Create(DeskPropKind? kind, (string Folder, int Width, int Height) view)
+    {
+        var isPet = view == PetStage;
+        var origin = isPet ? "pet-stage-r4.fgopet.invalid" : "stage-r4.fgopet.invalid";
+        var policy = new WebSurfacePolicy($"https://{origin}/{view.Folder}/index.html", Commands(kind, isPet), exactDocumentOnly: true);
+        var assets = Path.Combine(AppContext.BaseDirectory, "Stage", "Web");
+        var profile = Path.Combine(paths.StorageRoot, "webview2", "stage-r4");
+        TransparentPropWindow window = null!;
+        ValueTask<WebSurfaceCommandResult> Handler(WebSurfaceMessage message, CancellationToken token) =>
+            ExecuteAsync(kind, window, policy, message, token);
+        var host = kind == DeskPropKind.Settings
+            ? SettingsWebRootFactory.CreateStageFolio(policy, assets, profile, Handler, manager!.WebEnvironments)
+            : WebView2SurfaceHost.CreateDraggableComposition(policy, assets, profile, Handler,
+                environmentPool: manager!.WebEnvironments, diagnostics: isPet ? code => LogStage("webview", code) : null,
+                localJsonResource: isPet ? ("character.bundle", ReadCharacterBundle, PetAssets) : null);
+        window = kind is null && !isPet ? new DeskDrawerWindow(host) : new TransparentPropWindow(host);
+        if (isPet) EnablePetAttachmentDrop(window);
+        window.Title = kind switch
+        {
+            DeskPropKind.Focus => "专注怀表",
+            DeskPropKind.Settings => "活页档案夹",
+            DeskPropKind.Journal => "角色手记",
+            DeskPropKind.Todo => "待办夹本",
+            DeskPropKind.Letter => "私人信笺",
+            _ => isPet ? "玛修" : "文具匣",
+        };
+        window.Width = view.Width;
+        window.Height = view.Height;
+        window.Topmost = kind is null ? preferences.Current.PetTop : preferences.Current.PropTop;
+        window.Deactivated += (_, _) =>
+        {
+            if (kind is not null && preferences.Current.Fold)
+                dispatcher.InvokeAsync(() =>
+                {
+                    if (!window.IsActive && window.OwnedWindows.Count == 0 &&
+                        (kind != DeskPropKind.Letter || !choosingLetterImage))
+                        CloseProp(kind.Value, immediate: true);
+                });
+        };
+        host.Ready += (_, _) =>
+        {
+            log.LogInformation("Stage R4 surface ready ({View}).", view.Folder);
+            if (isPet)
+            {
+                lastFrame = default;
+                PublishBubble();
+                PublishReport();
+                PublishPetPreferences();
+            }
+            else if (kind is null) Dock();
+            else PublishOpen(kind.Value);
+        };
+        window.Closed += (_, _) =>
+        {
+            if (kind is { } prop)
+            {
+                if (prop == DeskPropKind.Letter) ClearLetterAttachments();
+                open.Remove(prop);
+                propStates.Remove(prop);
+            }
+            if (!disposed) Dock();
+        };
+        return window;
+    }
+
+    private void Open(DeskPropKind kind, double? dropScreenX = null, double? dropScreenY = null,
+        string initialState = "open")
+    {
+        stowQueue.Remove(kind);
+        if (fetchingProp == kind) CancelFetch();
+        var window = manager!.GetOrCreate(kind, () => Create(kind, Views[kind]));
+        open[kind] = window;
+        propStates[kind] = initialState;
+        var wasOpen = window.IsVisible && !closing.Remove(kind);
+        window.Opacity = 1.0;
+        if (!wasOpen && Screen.PrimaryScreen is { } screen)
+        {
+            var drop = dropScreenX is { } sx && dropScreenY is { } sy ? new Point(sx, sy) : (Point?)null;
+            if (drop is { } target)
+                screen = Screen.FromPoint(new((int)target.X, (int)target.Y));
+            var dpi = VisualTreeHelper.GetDpi(drawer!);
+            var area = screen.WorkingArea;
+            var areaLeft = area.Left / dpi.DpiScaleX;
+            var areaTop = area.Top / dpi.DpiScaleY;
+            var width = area.Width / dpi.DpiScaleX;
+            var height = area.Height / dpi.DpiScaleY;
+            window.Width = Math.Min(Views[kind].Width, Math.Max(260, width - Math.Min(160, width / 4)));
+            window.Height = Math.Min(Views[kind].Height, Math.Max(220, height - 16));
+            var maxLeft = Math.Max(areaLeft, areaLeft + width - window.Width);
+            var maxTop = Math.Max(areaTop, areaTop + height - window.Height);
+            if (drop is { } position)
+            {
+                window.Left = Math.Clamp(position.X / dpi.DpiScaleX - window.Width / 2, areaLeft, maxLeft);
+                window.Top = Math.Clamp(position.Y / dpi.DpiScaleY - window.Height / 2, areaTop, maxTop);
+            }
+            else
+            {
+                var side = preferences.Current.DockSide;
+                var reserve = Math.Min(Drawer.Width, width * 0.35);
+                var usableLeft = side == "left" ? areaLeft + reserve : areaLeft;
+                var usableRight = side == "right" ? areaLeft + width - reserve : areaLeft + width;
+                var usableWidth = Math.Max(window.Width, usableRight - usableLeft);
+                var minLeft = Math.Min(usableLeft, maxLeft);
+                var cascade = (open.Count(kv => kv.Key != kind && kv.Value.IsVisible && !closing.Contains(kv.Key)) % 5) * 28;
+                var idealLeft = usableLeft + (usableWidth - window.Width) / 2 + cascade;
+                var idealTop = areaTop + (height - window.Height) / 2 + (cascade % 80);
+                window.Left = Math.Clamp(idealLeft, minLeft, maxLeft);
+                window.Top = Math.Clamp(idealTop, areaTop, maxTop);
+            }
+            window.Show();
+            if (drop is { } center) MoveCenter(window, center, screen.WorkingArea);
+        }
+        window.Activate();
+        PublishOpen(kind);
+        PublishOccupancy();
+        Dock();
+    }
+
+    private void CloseProp(DeskPropKind kind, bool immediate = false)
+    {
+        if (!open.TryGetValue(kind, out var window) || window.IsClosed) return;
+        propStates.Remove(kind);
+        if (!window.IsVisible)
+        {
+            closing.Remove(kind);
+            PublishOccupancy();
+            Dock();
+            return;
+        }
+        if (immediate || disposed || drawer is null)
+        {
+            closing.Remove(kind);
+            window.Hide();
+            window.Opacity = 1.0;
+            PublishOccupancy();
+            Dock();
+            return;
+        }
+        if (!closing.Add(kind)) return;
+        PublishOccupancy();
+        var startLeft = window.Left;
+        var startTop = window.Top;
+        var w = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+        var h = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+        var stripCenterX = drawer.Left + (preferences.Current.DockSide == "right" ? drawer.Width - 54 : 54);
+        var targetLeft = stripCenterX - w * 0.35;
+        var targetTop = drawer.Top + drawer.Height / 2 - h * 0.35;
+        var sw = Stopwatch.StartNew();
+        const double durationMs = 180.0;
+        DispatcherTimer? anim = null;
+        anim = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) =>
+        {
+            if (disposed || window.IsClosed || !closing.Contains(kind))
+            {
+                anim?.Stop();
+                closing.Remove(kind);
+                return;
+            }
+            var raw = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
+            var t = raw * raw * (3.0 - 2.0 * raw);
+            window.Left = startLeft + (targetLeft - startLeft) * t;
+            window.Top = startTop + (targetTop - startTop) * t;
+            window.Opacity = 1.0 - t;
+            if (raw >= 1.0)
+            {
+                anim?.Stop();
+                closing.Remove(kind);
+                window.Hide();
+                window.Opacity = 1.0;
+                PublishOccupancy();
+                Dock();
+            }
+        }, dispatcher);
+        anim.Start();
+    }
+
+    private void MoveDrawerVertical(double dyDip)
+    {
+        if (disposed || drawer is null || Screen.PrimaryScreen is not { } screen) return;
+        var dpi = VisualTreeHelper.GetDpi(drawer);
+        var maxTop = Math.Max(0, screen.WorkingArea.Height / dpi.DpiScaleY - drawer.Height);
+        drawerTopDip = Math.Clamp(drawerTopDip + dyDip, 0, maxTop);
+        Dock();
+    }
+
+    private bool MovePropWindow(DeskPropKind kind, TransparentPropWindow window, double dxDip, double dyDip)
+    {
+        if (disposed || !window.IsVisible || !TransientSurfacePlacement.TryReadNativeBounds(window, out var bounds)) return false;
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var x = bounds.X + (int)Math.Round(dxDip * dpi.DpiScaleX);
+        var y = bounds.Y + (int)Math.Round(dyDip * dpi.DpiScaleY);
+        MoveNative(window, x, y);
+        var over = IsOverDrawer();
+        DrawerHost?.PostEvent(new { type = "drawer.dropTarget", active = over, kind = kind.ToString().ToLowerInvariant() });
+        return over;
+    }
+
+    private void DropPropWindow(DeskPropKind kind, bool cancelled)
+    {
+        DrawerHost?.PostEvent(new { type = "drawer.dropTarget", active = false, kind = kind.ToString().ToLowerInvariant() });
+        if (cancelled || !IsOverDrawer()) { Dock(); return; }
+        stowQueue.Remove(kind);
+        if (fetchingProp == kind) CancelFetch();
+        else CloseProp(kind, immediate: true);
+    }
+
+    private bool IsOverDrawer()
+    {
+        if (drawer is null || !drawer.IsVisible || !GetCursorPos(out var cursor)) return false;
+        var point = drawer.PointFromScreen(new Point(cursor.X, cursor.Y));
+        if (point.X >= 0 && point.Y >= 0 && point.X < drawer.ActualWidth && point.Y < drawer.ActualHeight &&
+            drawerDropRegions.Any(region => region.Contains(point)))
+            return true;
+        if (Screen.PrimaryScreen is not { } screen) return false;
+        var dpi = VisualTreeHelper.GetDpi(drawer);
+        var area = screen.WorkingArea;
+        var edgeBandPx = 110 * dpi.DpiScaleX;
+        var inEdgeX = preferences.Current.DockSide == "right"
+            ? cursor.X >= area.Right - edgeBandPx && cursor.X <= area.Right
+            : cursor.X >= area.Left && cursor.X <= area.Left + edgeBandPx;
+        if (!inEdgeX || !TransientSurfacePlacement.TryReadNativeBounds(drawer, out var bounds)) return false;
+        return cursor.Y >= bounds.Top - 24 && cursor.Y <= bounds.Bottom + 24;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out System.Drawing.Point point);
+
+    private static string PropName(DeskPropKind kind) => kind.ToString().ToLowerInvariant();
+
+    private bool StartDrawerDrag(DeskPropKind kind)
+    {
+        if (!GetCursorPos(out var cursor)) return false;
+        var name = kind == DeskPropKind.Letter ? "chat" : PropName(kind);
+        var path = Path.Combine(AppContext.BaseDirectory, "Stage", "Web", "shared-r4", "art", "minis", $"{name}-preview.png");
+        var bitmap = new System.Windows.Media.Imaging.BitmapImage(new Uri(path));
+        var image = new System.Windows.Controls.Image
+        {
+            Source = bitmap,
+            Margin = new Thickness(8),
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new RotateTransform(-4),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 9, ShadowDepth = 3, Opacity = 0.32,
+            },
+        };
+        const double size = 124;
+        var dpi = VisualTreeHelper.GetDpi(drawer!);
+        dragGhost = new TransparentPropWindow(image)
+        {
+            ShowActivated = false,
+            Focusable = false,
+            Topmost = true,
+            Width = size,
+            Height = size,
+            Left = cursor.X / dpi.DpiScaleX - size / 2,
+            Top = cursor.Y / dpi.DpiScaleY - size / 2,
+        };
+        try { dragGhost.Show(); }
+        catch (InvalidOperationException) { EndDrawerDrag(); return false; }
+        draggingProp = kind;
+        MoveDrawerDrag();
+        PublishOccupancy();
+        return true;
+    }
+
+    private void MoveDrawerDrag()
+    {
+        if (dragGhost is not null && GetCursorPos(out var cursor))
+            MoveCenter(dragGhost, new(cursor.X, cursor.Y));
+    }
+
+    private void EndDrawerDrag()
+    {
+        var ghost = dragGhost;
+        if (ghost is null && draggingProp is null) return;
+        dragGhost = null;
+        draggingProp = null;
+        if (ghost is { IsClosed: false }) ghost.Close();
+        PublishOccupancy();
+    }
+
+    private string[] OpenPropNames() =>
+        open.Where(kv => kv.Value.IsVisible && !closing.Contains(kv.Key))
+            .Select(kv => kv.Key).Concat(new[] { draggingProp, fetchingProp }.OfType<DeskPropKind>())
+            .Distinct().Select(PropName).ToArray();
+
+    private static Point Center(Window window) =>
+        TransientSurfacePlacement.TryReadNativeBounds(window, out var bounds)
+            ? new(bounds.X + bounds.Width / 2d, bounds.Y + bounds.Height / 2d)
+            : new(window.Left + window.Width / 2, window.Top + window.Height / 2);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    private static void MoveNative(Window window, int x, int y) =>
+        SetWindowPos(new System.Windows.Interop.WindowInteropHelper(window).Handle, 0, x, y, 0, 0, 0x0015);
+
+    private static void MoveCenter(Window window, Point center, System.Drawing.Rectangle? work = null)
+    {
+        if (!TransientSurfacePlacement.TryReadNativeBounds(window, out var bounds)) return;
+        var x = (int)Math.Round(center.X - bounds.Width / 2d);
+        var y = (int)Math.Round(center.Y - bounds.Height / 2d);
+        if (work is { } area)
+        {
+            x = Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - bounds.Width));
+            y = Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - bounds.Height));
+        }
+        MoveNative(window, x, y);
+    }
+
+    private Point DrawerApproach()
+    {
+        var dock = drawer!;
+        var center = Center(dock);
+        var direction = preferences.Current.DockSide == "right" ? -1 : 1;
+        var dpi = VisualTreeHelper.GetDpi(dock);
+        return center + new Vector(direction * (dock.Width / 2 + PetStage.Width / 2 - 20) * dpi.DpiScaleX, 0);
+    }
+
+    private void StowProp(DeskPropKind kind)
+    {
+        if (disposed || fetchingProp == kind || !open.TryGetValue(kind, out var window) || !window.IsVisible) return;
+        if (petStage?.IsVisible != true)
+        {
+            CloseProp(kind, immediate: true);
+            return;
+        }
+        if (!CanFetch)
+        {
+            stowQueue.Add(kind);
+            return;
+        }
+        _ = FetchAndStowProp(kind, Center(window));
+    }
+
+    private bool HasPendingReport => pending is { } request && request.RequestId != shelvedReport &&
+        open.GetValueOrDefault(DeskPropKind.Letter)?.IsVisible != true;
+
+    private bool HasReport => proactive.Bubble is not null || HasPendingReport;
+
+    private void PublishReport()
+    {
+        reportVisible = HasPendingReport;
+        PetHost?.PostEvent(new { type = "character.report", visible = reportVisible });
+    }
+
+    private bool CanFetch => petStage?.IsVisible == true && fetch is null && petGrab is null && !HasReport;
+
+    // Use native desktop coordinates throughout the route, including monitors with a negative origin.
+    private async Task FetchAndStowProp(DeskPropKind kind, Point propCenter)
+    {
+        using var operation = new CancellationTokenSource();
+        fetch = operation;
+        fetchingProp = kind;
+        var token = operation.Token;
+        LogStage("stow.dispatch", "STAGE_STOW_STARTED");
+        try
+        {
+            var stage = petStage!;
+            var direction = propCenter.X >= Center(stage).X ? 1 : -1;
+            var dpi = VisualTreeHelper.GetDpi(stage);
+            var approach = propCenter - new Vector(direction * 68 * dpi.DpiScaleX, 24 * dpi.DpiScaleY);
+            var area = Screen.FromPoint(new((int)propCenter.X, (int)propCenter.Y)).WorkingArea;
+            await Travel(stage, approach, "run", token, area);
+            facing = direction == 1 ? "right" : "left";
+            fetchAction = "catch";
+            CloseProp(kind, immediate: true);
+            await Task.Delay(320, token);
+            await Travel(stage, DrawerApproach(), "run", token);
+            fetchAction = "walk-drawer";
+            await Task.Delay(360, token);
+            fetchingProp = null;
+            PublishOccupancy();
+            await Travel(stage, petHome, "run", token);
+            LogStage("stow.result", "STAGE_STOW_COMPLETED");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            LogStage("stow.result", "STAGE_STOW_CANCELLED");
+        }
+        catch (InvalidOperationException)
+        {
+            LogStage("stow.result", "STAGE_STOW_WINDOW_UNAVAILABLE");
+        }
+        finally
+        {
+            if (ReferenceEquals(fetch, operation)) FinishFetch();
+        }
+    }
+
+    private async Task Travel(Window stage, Point destination, string action, CancellationToken token,
+        System.Drawing.Rectangle? area = null)
+    {
+        var position = Center(stage);
+        var delta = destination - position;
+        if (Math.Abs(delta.X) > 1) facing = delta.X < 0 ? "left" : "right";
+        fetchAction = action;
+        var clock = Stopwatch.StartNew();
+        var previous = 0d;
+        while ((destination - position).Length > 1)
+        {
+            await Task.Delay(16, token);
+            var now = clock.Elapsed.TotalSeconds;
+            var dpi = VisualTreeHelper.GetDpi(stage);
+            var step = 480 * dpi.DpiScaleX * Math.Min(now - previous, 0.05);
+            previous = now;
+            delta = destination - position;
+            position += delta * Math.Min(1, step / delta.Length);
+            var bob = Math.Sin(now * 2 * Math.PI * 5) * (5 * dpi.DpiScaleY);
+            MoveCenter(stage, position + new Vector(0, bob));
+        }
+        MoveCenter(stage, destination, area);
+    }
+
+    private void CancelFetch()
+    {
+        if (fetch is null) return;
+        fetch.Cancel();
+        FinishFetch();
+    }
+
+    private void FinishFetch()
+    {
+        var kind = fetchingProp;
+        fetch = null;
+        fetchingProp = null;
+        fetchAction = null;
+        if (kind is { } prop) CloseProp(prop, immediate: true);
+        if (petStage is { IsClosed: false } stage) MoveCenter(stage, petHome);
+        PublishOccupancy();
+    }
+
+    private void GrabPet()
+    {
+        CancelFetch();
+        if (petStage is not null && GetCursorPos(out var cursor))
+            petGrab = Center(petStage) - new Point(cursor.X, cursor.Y);
+    }
+
+    private void MovePet()
+    {
+        if (petStage is null || petGrab is not { } offset || !GetCursorPos(out var cursor)) return;
+        var center = new Point(cursor.X, cursor.Y) + offset;
+        var dx = center.X - Center(petStage).X;
+        if (Math.Abs(dx) > 1) facing = dx < 0 ? "left" : "right";
+        if (!petDragging) performance.Physical("dragged");
+        petDragging = true;
+        actionUntil = TimeSpan.Zero;
+        MoveCenter(petStage, center);
+    }
+
+    private void ReleasePet()
+    {
+        petGrab = null;
+        if (!petDragging || petStage is null) return;
+        petDragging = false;
+        petHome = Center(petStage);
+        performance.Physical("land");
+        actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(800);
+    }
+
+    private void PublishPetPreferences() =>
+        PetHost?.PostEvent(new { type = "character.preferences", preferences = preferences.Current });
+
+    private void PublishBubble()
+    {
+        lastBubble = proactive.Bubble?.ProactiveId;
+        PetHost?.PostEvent(new { type = "proactive.bubble", id = lastBubble, text = proactive.Bubble?.Text });
+    }
+
+    private async Task<byte[]?> ReadCharacterBundle(CancellationToken token)
+    {
+        LogStage("bundle.receive", "STAGE_BUNDLE_REQUESTED");
+        var role = runtime.ActiveRole;
+        var bundle = await Task.Run(() => pack.ReadChibi(role), token);
+        if (runtime.ActiveRole != role)
+        {
+            LogStage("bundle.result", "STAGE_BUNDLE_STALE");
+            return null;
+        }
+        LogStage("bundle.result", bundle is null ? "STAGE_CHIBI_UNAVAILABLE" : "STAGE_BUNDLE_VERIFIED");
+        return bundle;
+    }
+
+    private void LogStage(string phase, string code) =>
+        log.LogInformation("Stage R4 {TimeUtc} {Phase} {Code}", DateTimeOffset.UtcNow, phase, code);
+
+    private void PublishOccupancy() =>
+        DrawerHost?.PostEvent(new { type = "drawer.occupancy", open = OpenPropNames() });
+
+    private void PublishOpen(DeskPropKind kind)
+    {
+        if (!propStates.TryGetValue(kind, out var initialState)) return;
+        Host(kind)?.PostEvent(new { type = "prop.open", initialState });
+        if (kind == DeskPropKind.Journal && pendingJournalChapter is { } chapter)
+            Host(kind)?.PostEvent(new { type = "journal.open", chapter });
+        if (kind == DeskPropKind.Todo && pendingTodoId is { } id)
+            Host(kind)?.PostEvent(new { type = "todo.open", id });
+        if (kind == DeskPropKind.Letter)
+        {
+            Host(kind)?.PostEvent(new { type = "letter.open", topicRefId = topicId });
+            PublishPending();
+        }
+    }
+
+    private void Dock()
+    {
+        if (disposed || drawer is null || Screen.PrimaryScreen is not { } screen) return;
+        var area = screen.WorkingArea;
+        var dpi = VisualTreeHelper.GetDpi(drawer);
+        var work = new DeviceRect(area.X, area.Y, area.Width, area.Height);
+        var obstacles = open.Values.Where(window => window.IsVisible)
+            .Select(window => TransientSurfacePlacement.TryReadNativeBounds(window, out var bounds) ? bounds : default).ToArray();
+        var side = preferences.Current.DockSide;
+        var width = Math.Min(Drawer.Width, area.Width / dpi.DpiScaleX);
+        var height = Math.Min(Drawer.Height, area.Height / dpi.DpiScaleY);
+        var scale = new Dpi2(dpi.DpiScaleX, dpi.DpiScaleY);
+        var compact = !drawer.TryDock(work, scale, width, height, drawerTopDip, side == "right", obstacles);
+        if (compact)
+        {
+            drawer.TryDock(work, scale, 36, height, drawerTopDip, side == "right", []);
+        }
+        DrawerHost?.PostEvent(new { type = "drawer.placement", side, compact, preferences = preferences.Current, openProps = OpenPropNames() });
+    }
+
+    private void Tick(object? sender, EventArgs args)
+    {
+        var now = elapsed.Elapsed;
+        if (actionUntil != TimeSpan.Zero && now >= actionUntil)
+        {
+            performance.Physical(null);
+            performance.LocalAction(null);
+            actionUntil = TimeSpan.Zero;
+        }
+        if (now >= nextGate)
+        {
+            nextGate = now + TimeSpan.FromMilliseconds(250);
+            proactive.Tick();
+            TickInteraction();
+            var role = runtime.ActiveRole;
+            var key = (role is null ? "" : $"{role.PackageId}/{role.PackageVersion}/{role.AppearanceId}", bridge.ConnectedAdapter);
+            if (lastContext != key)
+            {
+                if (lastContext?.Role != key.Item1)
+                {
+                    topicId = proactiveLetter = null;
+                    run = null;
+                }
+                if (!bridge.IsConnected) run = null;
+                lastContext = key;
+                foreach (var window in open.Values)
+                    if (window.Content is WebView2SurfaceHost host) host.PostEvent(new { type = "stage.changed" });
+                PetHost?.PostEvent(new { type = "character.changed" });
+            }
+            if (proactive.Bubble?.ProactiveId != lastBubble) PublishBubble();
+            if (HasPendingReport != reportVisible) PublishReport();
+        }
+        var snapshot = performance.Snapshot;
+        if (HasReport) CancelFetch();
+        if (CanFetch && stowQueue.Count > 0)
+        {
+            var next = stowQueue.First();
+            stowQueue.Remove(next);
+            StowProp(next);
+        }
+        var projected = StageR4Projection.Action(snapshot);
+        var receiving = now < attachmentCatchUntil && projected is not ("dragged" or "land") && !HasReport;
+        var action = projected is "dragged" or "land" ? projected
+            : HasReport ? "holding_letter" : receiving ? "catch"
+            : fetchAction ?? (projected is "idle" or "holding_letter" ? "sit" : projected);
+        var held = fetchingProp is { } prop && fetchAction is "catch" or "run" or "walk-drawer" &&
+            open.GetValueOrDefault(prop)?.IsVisible != true ? PropName(prop) : receiving ? "carrier" : null;
+        var frame = (action, snapshot.Intent?.Emotion ?? "neutral",
+            StageR4Projection.Mouth(snapshot.MouthLevel), (int)snapshot.Priority, facing, held);
+        if (frame == lastFrame) return;
+        lastFrame = frame;
+        PetHost?.PostEvent(new { type = "character.frame", action = frame.Item1, emotion = frame.Item2,
+            mouth = frame.Item3, priority = frame.Item4, facing, held });
+    }
+
+    private WebView2SurfaceHost? Host(DeskPropKind kind) => open.GetValueOrDefault(kind)?.Content as WebView2SurfaceHost;
+    private WebView2SurfaceHost? PetHost => petStage?.Content as WebView2SurfaceHost;
+    private WebView2SurfaceHost? DrawerHost => drawer?.Content as WebView2SurfaceHost;
+
+    public void Dispose()
+    {
+        dispatcher.VerifyAccess();
+        if (disposed) return;
+        disposed = true;
+        ClearLetterAttachments();
+        ReleaseSentLetterImages(_ => true);
+        shutdown.Cancel();
+        shutdown.Dispose();
+        bridge.TurnEvent -= OnTurn;
+        if (tray is not null)
+        {
+            tray.ChatRequested -= OpenLetterFromTray;
+            tray.RestoreRequested -= RestoreFromTray;
+            tray.ShowHideRequested -= ToggleFromTray;
+            tray.SettingsRequested -= OpenSettingsFromTray;
+            tray.OpenPackFolderRequested -= OpenPackagesFromTray;
+            tray.ExitRequested -= ExitFromTray;
+        }
+        timer?.Stop();
+        stowQueue.Clear();
+        CancelFetch();
+        EndDrawerDrag();
+        approval?.Close();
+        petStage?.Close();
+        drawer?.Close();
+        manager?.Dispose();
+    }
+}

@@ -1,0 +1,414 @@
+'use strict';
+let historyGeneration = 0, stateGeneration = 0, bookSelection = 0;
+const bookLoads = new Map();
+let selectedImage = null, changingImage = false;
+let selectedContexts = [], attachmentRefresh = 0;
+const messageOf = error => ({
+  STAGE_OFFLINE: '连接已断开，旧信保留为只读',
+  LETTER_UNAVAILABLE: '当前连接无法寄信',
+  LETTER_REVISION_CONFLICT: '信笺已变化，请重新核对',
+  CAPABILITY_NOT_SUPPORTED: '当前连接未提供此操作',
+  STALE_REQUEST: '请求已变化或不再有效',
+  LETTER_IMAGE_UNAVAILABLE: '当前连接无法添加图片',
+  LETTER_IMAGE_INVALID: '请选择可读取的 PNG 或 JPEG 图片（发送上限 4 MiB）',
+  LETTER_IMAGE_STALE: '图片已失效，请重新选择',
+  LETTER_IMAGE_STAGING_FAILED: '图片暂时无法寄出，仍保留在草稿中',
+  LETTER_WINDOW_NO_TEXT: '选定窗口没有可读取的文字',
+  LETTER_DOCUMENT_NO_TEXT: '文档没有可提取文字，扫描页暂不支持',
+  LETTER_DOCUMENT_INVALID: '暂时无法读取这份文档，请检查格式和大小'
+})[error.message] || '操作暂未完成';
+
+function renderImageTray() {
+  const tray = $('#imageTray'), preview = $('#letterImagePreview'), thumb = $('#letterImageThumb');
+  tray.hidden = envelope.dataset.state !== 'open' || !state.caps.canAttachLetterImage || !!state.viewing;
+  $('#attachmentSleeve').hidden = tray.hidden;
+  const image = selectedImage;
+  preview.hidden = !image;
+  if (image && thumb.getAttribute('src') !== image.preview) {
+    thumb.src = image.preview;
+    $('#letterImageSize').textContent = image.width + ' × ' + image.height;
+  } else if (!image && thumb.hasAttribute('src')) {
+    thumb.removeAttribute('src');
+    $('#letterImageSize').textContent = '';
+  }
+  $('#chooseLetterImage').textContent = image ? '更换图片' : '添加图片';
+  $('#chooseLetterImage').disabled = changingImage || working() || pending();
+  $('#removeLetterImage').disabled = changingImage || working();
+  for (const [kind, suffix] of [['window', 'Window'], ['file', 'File']]) {
+    const context = selectedContexts.find(item => item.kind === kind);
+    const preview = $('#letter' + suffix + 'Preview');
+    preview.hidden = !context;
+    const title = context ? context.title + (context.truncated ? ' · 摘录' : '') : '';
+    if ($('strong', preview).textContent !== title) $('strong', preview).textContent = title;
+    const excerpt = $('.context-excerpt', preview);
+    excerpt.hidden = !context?.text;
+    if (excerpt.textContent !== (context?.text || '')) excerpt.textContent = context?.text || '';
+    $('#chooseLetter' + suffix).disabled = changingImage || working() || pending();
+    $('#removeLetter' + suffix).disabled = changingImage || working();
+  }
+  const cover = $('#documentTypePreview'), stamp = $('#documentTypeStamp');
+  const type = selectedContexts.find(item => item.kind === 'file')?.fileType;
+  const code = { pdf: 'PDF', docx: 'DOCX', md: 'MD', txt: 'TXT', csv: 'CSV' }[type];
+  cover.hidden = !code;
+  if (stamp.textContent !== (code || '')) stamp.textContent = code || '';
+  if (code) cover.setAttribute('aria-label', code + ' 类型预览');
+  else cover.removeAttribute('aria-label');
+}
+
+function applyAttachments(data) {
+  selectedImage = data?.image || null;
+  selectedContexts = data?.contexts || [];
+}
+
+async function refreshAttachments() {
+  if (!state.caps.canAttachLetterImage) return;
+  const letterId = state.id, roleId = state.roleId, revision = ++attachmentRefresh;
+  try {
+    const data = await StageHost.call('letter.attachment.state', { letterId });
+    if (revision !== attachmentRefresh || roleId !== state.roleId || letterId !== state.id || !state.caps.canAttachLetterImage) return;
+    applyAttachments(data);
+    draw();
+  } catch { /* A renegotiated letter is refreshed by stage.state. */ }
+}
+
+async function changeContext(kind, remove = false) {
+  if (changingImage || working() || state.viewing || !state.caps.canAttachLetterImage || (!remove && pending())) return;
+  const roleId = state.roleId, letterId = state.id;
+  ++attachmentRefresh;
+  changingImage = true;
+  draw();
+  try {
+    const data = await StageHost.call(remove ? 'letter.context.remove' : 'letter.context.choose', { letterId, kind },
+      remove ? undefined : null);
+    if (roleId === state.roleId && letterId === state.id && state.caps.canAttachLetterImage) {
+      ++attachmentRefresh;
+      applyAttachments(data);
+    }
+  } catch (error) { notify(messageOf(error)); }
+  finally { changingImage = false; draw(); }
+}
+$('#chooseLetterWindow').onclick = () => changeContext('window');
+$('#removeLetterWindow').onclick = () => changeContext('window', true);
+$('#chooseLetterFile').onclick = () => changeContext('file');
+$('#removeLetterFile').onclick = () => changeContext('file', true);
+
+async function changeImage(remove = false) {
+  if (changingImage || working() || state.viewing || !state.caps.canAttachLetterImage || (!remove && pending())) return;
+  const roleId = state.roleId, letterId = state.id;
+  ++attachmentRefresh;
+  changingImage = true;
+  draw();
+  try {
+    const image = remove
+      ? await StageHost.call('letter.image.remove', { letterId })
+      : await StageHost.call('letter.image.choose', { letterId }, null);
+    if (roleId === state.roleId && letterId === state.id && state.caps.canAttachLetterImage) {
+      ++attachmentRefresh;
+      if (remove) selectedImage = null;
+      else if (image?.id && image.preview?.startsWith('data:image/png;base64,')) selectedImage = image;
+    }
+  } catch (error) { notify(messageOf(error)); }
+  finally { changingImage = false; draw(); }
+}
+$('#chooseLetterImage').onclick = () => changeImage();
+$('#removeLetterImage').onclick = () => changeImage(true);
+async function refreshState(options = {}) {
+  const generation = ++stateGeneration;
+  try {
+    const data = await StageHost.call('stage.state');
+    if (generation !== stateGeneration) return;
+    const roleChanged = state.roleId !== data.roleId, letterChanged = state.id !== data.activeLetterId;
+    if (roleChanged) {
+      ++historyGeneration;
+      ++bookSelection;
+      state.books.clear();
+      state.stickers.clear();
+      state.roster = [];
+      state.historyPage = 0;
+      state.historyCursor = null;
+      state.revision = null;
+      state.historyQuery = historyQuery.value = '';
+      bookLoads.clear();
+      if (!historyPane.hidden) renderHistory();
+    }
+    if (roleChanged || letterChanged) {
+      ++attachmentRefresh;
+      applyAttachments(null);
+      state.viewing = null;
+      state.runId = data.activeRunId || null;
+      state.sending = false;
+    }
+    state.roleId = data.roleId;
+    state.roleName = data.roleName;
+    state.address = data.profile.identityOverlay.userNickname || '你';
+    state.caps = data;
+    if (!data.canAttachLetterImage) { ++attachmentRefresh; applyAttachments(null); }
+    state.id = data.activeLetterId;
+    state.topic = data.topicRefId;
+    state.topicTitle = data.topicTitle || '';
+    document.documentElement.dataset.theme = data.preferences.theme === 'dark' ? 'dark' : 'light';
+    if (!current()) {
+      const book = makeBook(state.id);
+      book.draft = data.draft || '';
+      state.books.set(state.id, book);
+      const initial = await StageHost.call('letter.history.get', { id: state.id }).catch(() => null);
+      if (generation !== stateGeneration) return;
+      if (initial) updateBook(book, initial);
+    }
+    if (data.proactiveLetter && current().lastProactive !== data.proactiveLetter) {
+      current().lastProactive = data.proactiveLetter;
+      current().turns.push({ id: 'cue-' + crypto.randomUUID(), role: 'assistant', text: data.proactiveLetter });
+    }
+    const owner = state.roleId;
+    for (const sticker of data.stickers || []) {
+      if (state.stickers.has(sticker.id)) continue;
+      state.stickers.set(sticker.id, { label: sticker.label });
+      StageHost.call('sticker.read', { id: sticker.id }).then(src => {
+        if (state.roleId !== owner) return;
+        state.stickers.set(sticker.id, { label: sticker.label, src });
+        draw();
+      }).catch(() => {});
+    }
+    draw(options);
+    if (data.canAttachLetterImage) void refreshAttachments();
+    if (!historyPane.hidden) await refreshHistory();
+  } catch (error) { notify(messageOf(error)); }
+}
+async function refreshHistory({ append = false, showErrors = true } = {}) {
+  const id = ++historyGeneration;
+  try {
+    const data = await StageHost.call('letter.history.list', {
+      query: state.historyQuery.trim(), cursor: append ? state.historyCursor : null
+    });
+    if (id !== historyGeneration) return false;
+    state.revision = data.indexRevision;
+    state.historyCursor = data.nextCursor || null;
+    const items = data.items || [];
+    if (append) {
+      const seen = new Set(state.roster.map(item => item.letterId));
+      state.roster.push(...items.filter(item => !seen.has(item.letterId)));
+    } else {
+      state.roster = items;
+      state.historyPage = Math.min(state.historyPage,
+        Math.max(0, Math.ceil(items.filter(item => item.letterId !== state.id).length / 4) - 1));
+    }
+    if (!historyPane.hidden) renderHistory();
+    return true;
+  } catch (error) {
+    if (showErrors && id === historyGeneration) notify(messageOf(error));
+    return false;
+  }
+}
+
+let pagingHistory = false;
+async function nextHistoryPage() {
+  if (pagingHistory) return;
+  const count = () => state.roster.filter(item => item.letterId !== state.id).length;
+  if ((state.historyPage + 1) * 4 >= count() && state.historyCursor) {
+    pagingHistory = true;
+    try {
+      if (!await refreshHistory({ append: true })) return;
+    } finally { pagingHistory = false; }
+  }
+  state.historyPage = (state.historyPage + 1) * 4 < count() ? state.historyPage + 1 : 0;
+  renderHistory();
+}
+function updateBook(book, data) {
+  const record = data.letter || data;
+  book.title = record.title || book.title;
+  book.updatedAtUtc = record.updatedAtUtc;
+  book.resumedFromTitle = record.resumedFromTitle;
+  if (!Array.isArray(data.turns)) return;
+  book.turns = data.turns.map((turn, i) => ({ ...turn, id: turn.turnId || 'turn-' + i }));
+}
+async function loadBook(id) {
+  if (state.books.has(id)) return state.books.get(id);
+  if (bookLoads.has(id)) return bookLoads.get(id);
+  const owner = state.roleId;
+  const request = StageHost.call('letter.history.get', { id }).then(data => {
+    if (state.roleId !== owner || bookLoads.get(id) !== request) return null;
+    const book = makeBook(id, state.roster.find(record => record.letterId === id)?.title);
+    updateBook(book, data);
+    state.books.set(id, book);
+    return book;
+  }).finally(() => {
+    if (bookLoads.get(id) === request) bookLoads.delete(id);
+  });
+  bookLoads.set(id, request);
+  return request;
+}
+
+async function readBook(id) {
+  const selection = ++bookSelection;
+  try {
+    if (!await loadBook(id) || selection !== bookSelection) return false;
+    state.viewing = id === state.id ? null : id;
+    draw({ reset: true });
+    return true;
+  } catch (error) {
+    if (selection === bookSelection) notify(messageOf(error));
+    return false;
+  }
+}
+
+let changing = false;
+async function changeLetter(action, id) {
+  if (changing || !id) return false;
+  changing = true;
+  const owner = state.roleId;
+  try {
+    if ((state.revision == null || action === 'letter.tear') && !await refreshHistory({ showErrors: false })) {
+      if (state.roleId === owner) notify('暂时无法核对信笺版本');
+      return false;
+    }
+    if (state.roleId !== owner || (action === 'letter.tear' && id !== state.id)) return false;
+    const receipt = await StageHost.call(action, { id, expectedRevision: state.revision });
+    if (state.roleId !== owner) return false;
+    if (receipt?.indexRevision != null) state.revision = receipt.indexRevision;
+    ++bookSelection;
+    if (action === 'letter.history.delete') {
+      state.books.delete(id);
+      bookLoads.delete(id);
+      state.roster = state.roster.filter(item => item.letterId !== id);
+    }
+    state.viewing = null;
+    state.deleteId = null;
+    await refreshState({ reset: true });
+    return state.roleId === owner;
+  } catch (error) {
+    if (state.roleId === owner) {
+      notify(messageOf(error));
+      if (error.message === 'LETTER_REVISION_CONFLICT' || !historyPane.hidden) refreshHistory();
+    }
+    return false;
+  } finally { changing = false; }
+}
+
+async function tear() {
+  if (isOffline()) { notify('离线只读 · 连接后可撕开新信笺'); return; }
+  if (state.viewing) { notify('请先回到当前信笺'); return; }
+  if (working() || pending()) { notify('本轮信笺尚未结束'); return; }
+  if (!state.caps.canEditHistory) {
+    notify('当前连接未提供撕页开新信笺');
+    return;
+  }
+  if (!await changeLetter('letter.tear', state.id)) return;
+  state.historyPage = 0;
+  if (!historyPane.hidden) renderHistory();
+  animateTopSheet('tear');
+}
+let sendWatchdog;
+async function send() {
+  if (!state.caps.canSendLetter || state.viewing || pending() || working() || changingImage) return;
+  const book = current(), text = book?.draft.trim();
+  if (!text) return;
+  const turn = { id: 'local-' + crypto.randomUUID(), role: 'user', text };
+  state.sending = true;
+  clearTimeout(draftTimer);
+  book.turns.push(turn);
+  draw({ stream: true });
+  try {
+    await StageHost.call('letter.send', { letterId: book.id, text, attachmentId: selectedImage?.id,
+      contextIds: selectedContexts.filter(item => !item.fileType).map(item => item.id) });
+    if (current() === book) {
+      ++attachmentRefresh;
+      selectedImage = null;
+      selectedContexts = selectedContexts.filter(item => item.fileType);
+    }
+    book.draft = '';
+    state.topic = null;
+    state.topicTitle = '';
+    if (state.sending) {
+      clearTimeout(sendWatchdog);
+      sendWatchdog = setTimeout(() => { state.sending = false; draw(); }, 30000);
+    }
+  } catch (error) {
+    state.sending = false;
+    if (current() === book && error.message === 'LETTER_IMAGE_STALE') void refreshAttachments();
+    book.turns = book.turns.filter(candidate => candidate !== turn);
+    notify(messageOf(error));
+  }
+  draw({ stream: true });
+}
+async function stop() {
+  try { await StageHost.call('letter.stop'); }
+  catch (error) { notify(messageOf(error)); }
+}
+async function replyToInteraction(native) {
+  const request = current()?.request;
+  if (!request || !pending()) return;
+  try {
+    await StageHost.call(native ? 'letter.approval' : 'letter.answer', {
+      id: request.requestId, revision: request.revision, answers: [...request.answers.values()]
+    });
+    if (current()?.request === request) current().request = null;
+    draw();
+  } catch (error) { notify(messageOf(error)); }
+}
+function renderEvent(type, event) {
+  const data = event.data;
+  if (!data || data.roleId !== state.roleId || data.letterId !== state.id) return;
+  const book = current();
+  if (!book) return;
+  if (type === 'turn.started') {
+    clearTimeout(sendWatchdog);
+    state.sending = false;
+    state.runId = data.runId;
+  } else if (data.runId !== state.runId && (state.runId || !['turn.ask', 'turn.approval'].includes(type))) {
+    return;
+  }
+  if (['turn.delta', 'turn.tool', 'turn.completed'].includes(type)) {
+    let turn = book.turns.find(item => item.runId === data.runId);
+    if (!turn) {
+      turn = { id: data.messageId || data.runId, runId: data.runId, role: 'assistant', text: '', toolReceipts: [] };
+      book.turns.push(turn);
+    }
+    if (type === 'turn.delta') turn.text += data.delta || '';
+    else if (type === 'turn.tool') {
+      const index = turn.toolReceipts.findIndex(row => row.toolCallId === data.toolCallId);
+      if (index < 0) turn.toolReceipts.push(data);
+      else turn.toolReceipts[index] = data;
+    } else {
+      if (typeof data.finalText === 'string') turn.text = data.finalText;
+      if (typeof data.stickerId === 'string') turn.stickerId = data.stickerId;
+    }
+  }
+  if (type === 'turn.approval' || type === 'turn.ask') {
+    if (book.request?.requestId !== data.requestId || book.request.revision !== data.revision)
+      book.request = { ...data, kind: type === 'turn.ask' ? 'ask' : 'approval', status: 'pending', answers: new Map() };
+  }
+  if (type === 'turn.completed' || type === 'turn.failed') {
+    const turn = book.turns.find(item => item.runId === data.runId);
+    if (turn) {
+      for (const receipt of turn.toolReceipts) {
+        if (receipt.status === 'running') {
+          receipt.status = 'interrupted';
+          receipt.summary = receipt.summary.replace(/进行中$/, '') + '（未确认完成）';
+        }
+      }
+      if (type === 'turn.failed') turn.stopped = data.errorCode === 'TURN_CANCELLED';
+    }
+    clearTimeout(sendWatchdog);
+    state.runId = null;
+    state.sending = false;
+    book.request = null;
+    if (type === 'turn.failed') notify('本轮信笺未完成');
+  }
+  if (!state.viewing) draw({ stream: true });
+}
+for (const type of ['turn.started', 'turn.delta', 'turn.tool', 'turn.ask', 'turn.approval', 'turn.completed', 'turn.failed'])
+  StageHost.on(type, event => renderEvent(type, event));
+StageHost.on('interaction.expired', () => { if (current()) current().request = null; draw(); });
+StageHost.on('letter.open', () => refreshState());
+StageHost.on('letter.attachment.received', event => {
+  if (event.roleId !== state.roleId || event.letterId !== state.id) return;
+  ++bookSelection;
+  const wasViewing = !!state.viewing;
+  state.viewing = null;
+  if (!historyPane.hidden) setHistory(false);
+  draw({ reset: wasViewing });
+  void refreshAttachments();
+});
+StageHost.on('stage.changed', () => refreshState());
+StageHost.ready(footprintRegions);
+refreshState();

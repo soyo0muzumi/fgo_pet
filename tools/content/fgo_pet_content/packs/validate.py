@@ -18,7 +18,7 @@ from .models import (
 
 
 MAX_ENTRIES = 1024
-MAX_ENTRY_BYTES = 32 * 1024 * 1024
+MAX_ENTRY_BYTES = 64 * 1024 * 1024
 MAX_EXPANDED_BYTES = 512 * 1024 * 1024
 ALLOWED_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".json", ".md", ".txt", ".moc3"})
 LIVE2D_SUFFIXES = (

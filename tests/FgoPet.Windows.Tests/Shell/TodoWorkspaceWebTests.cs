@@ -71,7 +71,9 @@ public sealed class TodoWorkspaceWebTests
             await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.step-editor input').value='second step'; document.querySelector('.step-editor').requestSubmit()");
             await WaitUntil(() => service.Get(created.Id)?.Steps.Count == 2);
             await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.step-list li').length") == "2");
-            await WaitUntil(async () => (await Script(web, "document.querySelector('.step-list li:first-child').textContent")).Contains("first step", StringComparison.Ordinal));
+            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.step-list li:nth-child(2) .step-actions button:nth-child(3)').click()");
+            await WaitUntil(() => service.Get(created.Id)?.Steps[0].Title == "second step");
+            await WaitUntil(async () => (await Script(web, "document.querySelector('.step-list li:first-child').textContent")).Contains("second step", StringComparison.Ordinal));
             await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.step-list li:first-child input[type=checkbox]').click()");
             await WaitUntil(() => service.Get(created.Id)?.Steps[0].IsCompleted == true);
             await WaitUntil(async () => await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.step-list li:first-child input[type=checkbox]').checked") == "true");
@@ -176,7 +178,7 @@ public sealed class TodoWorkspaceWebTests
             await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('#back-to-navigation').click()");
             Assert.Equal("navigation", await Script(web, "document.body.dataset.mobileStage"));
             Assert.NotEqual("none", await Script(web, "getComputedStyle(document.querySelector('.workspace-tabs')).display"));
-            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('#active-tab').click()");
+            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('#inbox-tab').click()");
             Assert.Equal("list", await Script(web, "document.body.dataset.mobileStage"));
             await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.task-heading button').click()");
             Assert.Equal("detail", await Script(web, "document.body.dataset.mobileStage"));

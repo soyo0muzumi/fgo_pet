@@ -1,6 +1,6 @@
-using FgoPet.App.Servants;
 using FgoPet.Character.Settings;
-using FgoPet.Core.Packs;
+using FgoPet.App.Servants;
+using FgoPet.Kernel.Companion;
 using FgoPet.Core.Portraits;
 using FgoPet.Extensibility;
 using Microsoft.Extensions.Logging;
@@ -23,7 +23,7 @@ public interface IDesktopAppUi
 /// </summary>
 public sealed class DesktopAppShell : IAppShell
 {
-    private readonly IArtPackageRepository _repository;
+    private readonly IStartupPortraitResolver _portraits;
     private readonly IPortraitController _controller;
     private readonly ICharacterSettingsStore _characterSettings;
     private readonly IDesktopAppUi _ui;
@@ -33,7 +33,7 @@ public sealed class DesktopAppShell : IAppShell
     private readonly IRoleActivationService? _activation;
 
     public DesktopAppShell(
-        IArtPackageRepository repository,
+        IStartupPortraitResolver repository,
         IPortraitController controller,
         ICharacterSettingsStore characterSettings,
         IDesktopAppUi ui,
@@ -44,7 +44,7 @@ public sealed class DesktopAppShell : IAppShell
         PluginRuntime? plugins = null,
         IRoleActivationService? activation = null)
     {
-        _repository = repository;
+        _portraits = repository;
         _controller = controller;
         _characterSettings = characterSettings;
         _ui = ui;
@@ -99,17 +99,12 @@ public sealed class DesktopAppShell : IAppShell
 
         var requested = _characterSettings.Load().Selection;
         var firstStart = requested is null;
-        var location = await _repository.ResolveStartupSelectionAsync(requested, cancellationToken);
-        if (location is null)
+        var resolved = await _portraits.ResolveStartupPortraitAsync(requested, cancellationToken);
+        if (resolved is null)
         {
             _ui.ShowLibrary();
             return;
         }
-
-        var resolved = new PortraitSelection(
-            location.Identity.PackageId,
-            location.AppearanceId,
-            location.Identity.PackageVersion);
 
         await _controller.ActivateAsync(resolved, cancellationToken);
 

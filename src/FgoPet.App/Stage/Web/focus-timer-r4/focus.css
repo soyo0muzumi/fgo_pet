@@ -1,0 +1,79 @@
+* { box-sizing: border-box; user-select: none; }
+html, body { margin: 0; overflow: hidden; background: transparent; }
+[hidden] { display: none !important; }
+
+#rigShell {
+  position: relative;
+  width: 462px;
+  height: 436px;
+  pointer-events: none;
+}
+#stage {
+  position: absolute;
+  width: 825px;
+  height: var(--body-height, 542px);
+  transform: scale(var(--stage-scale, .56));
+  transform-origin: top left;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+#stage:active { cursor: grabbing; }
+
+.layer, .layer img, .rod-clip {
+  position: absolute;
+  pointer-events: none;
+}
+.layer { overflow: hidden; }
+.layer img { max-width: none; }
+.rod-clip { inset: 0; }
+
+#drums {
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  pointer-events: none;
+}
+.drum {
+  position: absolute;
+  top: 98px;
+  height: 104px;
+  overflow: hidden;
+  color: #72323e;
+  font: 96px/104px Georgia, serif;
+  text-align: center;
+}
+.drum[tabindex] { pointer-events: auto; }
+.drum[aria-disabled=false] { cursor: ns-resize; }
+.drum[aria-disabled=true] { cursor: default; }
+.drum-track { position: absolute; inset: 0; }
+.digit { display: block; height: 104px; }
+
+button {
+  position: absolute;
+  z-index: 24;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: none;
+}
+button:disabled { cursor: default; }
+button:focus-visible, .drum:focus-visible {
+  outline: 3px dashed #72323e;
+  outline-offset: 2px;
+}
+#ruby { left: 630px; top: 97px; width: 116px; height: 116px; border-radius: 50%; }
+#reset { left: 5px; top: 124px; width: 37px; height: 55px; border-radius: 8px; }
+#shutterLatch { left: 766px; top: 262px; width: 57px; height: 73px; }
+#shutterHandle { left: 323px; top: 491px; width: 180px; height: 32px; }
+.shutter-control { border-radius: 6px; cursor: ns-resize; }
+#stow { left: 325px; top: 525px; width: 175px; height: 17px; border-radius: 5px; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

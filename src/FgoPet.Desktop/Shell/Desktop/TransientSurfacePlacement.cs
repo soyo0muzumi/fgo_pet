@@ -6,7 +6,7 @@ using System.Windows.Interop;
 
 namespace FgoPet.App.Windowing;
 
-internal static class TransientSurfacePlacement
+public static class TransientSurfacePlacement
 {
     internal static MonitorInfo? SelectMonitor(DeviceRect anchor, IReadOnlyList<MonitorInfo> monitors) =>
         monitors.Where(item => item.WorkArea.Width > 0 && item.WorkArea.Height > 0)
@@ -38,7 +38,7 @@ internal static class TransientSurfacePlacement
             && point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
     }
 
-    internal static bool TryReadNativeBounds(Window window, out DeviceRect bounds)
+    public static bool TryReadNativeBounds(Window window, out DeviceRect bounds)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (handle != 0 && GetWindowRect(handle, out var rect))
@@ -50,7 +50,7 @@ internal static class TransientSurfacePlacement
         return false;
     }
 
-    internal static void ApplyNativeBounds(Window window, DeviceRect bounds)
+    public static void ApplyNativeBounds(Window window, DeviceRect bounds)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (handle != 0 && !SetWindowPos(handle, 0, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0014))
@@ -64,7 +64,7 @@ internal static class TransientSurfacePlacement
             System.Diagnostics.Trace.TraceWarning("MARGIN_WINDOW_PLACEMENT_FAILED");
     }
 
-    public static DeviceRect Place(DeviceRect anchor, DeviceRect workArea, Dpi2 dpi,
+    internal static DeviceRect Place(DeviceRect anchor, DeviceRect workArea, Dpi2 dpi,
         double widthDip, double heightDip, double marginDip = 0)
     {
         if (!double.IsFinite(dpi.X) || dpi.X <= 0 || !double.IsFinite(dpi.Y) || dpi.Y <= 0)
@@ -80,7 +80,7 @@ internal static class TransientSurfacePlacement
         return ScreenLayout.ClampFullyVisible(new DeviceRect(x, anchor.Top, width, height), workArea);
     }
 
-    internal static DeviceRect Constrain(DeviceRect bounds, DeviceRect workArea, Dpi2 dpi,
+    public static DeviceRect Constrain(DeviceRect bounds, DeviceRect workArea, Dpi2 dpi,
         double widthDip, double heightDip, double marginDip = 0)
     {
         workArea = Inset(workArea, dpi, marginDip);

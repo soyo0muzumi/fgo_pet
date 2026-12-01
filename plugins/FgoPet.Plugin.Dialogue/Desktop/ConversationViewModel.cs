@@ -31,7 +31,7 @@ public enum CapabilityNoticeKind
     Fallback,
 }
 
-public sealed partial class ConversationViewModel : ObservableObject, IDisposable
+public sealed partial class ConversationViewModel : ObservableObject, IDisposable, IConversationSurfaceContext
 {
     // Legacy tool-only turns have no user-facing text. This exact assistant/completed
     // sentinel is the only history entry hidden here; ordinary user text is untouched.
@@ -613,8 +613,7 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
                 servant,
                 text,
                 cancellationToken,
-                SessionContext.ToRequestContext(desktopInput ? _windowSelection?.CurrentContent : null,
-                    desktopInput ? _fileSelection?.Current : null), requestId);
+                SessionContext.ToRequestContext(desktopInput ? _windowSelection?.CurrentContent : null), requestId);
             if (!IsCurrent()) return null;
             result = await ApplyInputResultAsync(result);
             if (!IsCurrent()) return null;
@@ -796,7 +795,6 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
 
     private static bool SupportedApproval(ApprovalRequest approval) => (approval.Tool.PluginId, approval.Tool.ToolName) switch
     {
-        ("firstparty.todo", "todo.create") => approval.Tool.BusinessConfirmation is not null,
         ("reminders", "reminder.create" or "reminder.cancel") =>
             !string.IsNullOrWhiteSpace(approval.Tool.BusinessConfirmation?.PlainTextSummary),
         ("firstparty.focus", "focus.resume") => approval.Tool.Resource is not null,
@@ -804,19 +802,6 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
             && !string.IsNullOrWhiteSpace(approval.Tool.BusinessConfirmation?.PlainTextSummary),
         _ => false,
     };
-
-    public (string RequestId, string ToolName, DateTimeOffset ExpiresAtUtc)? ReadPendingAttention()
-    {
-        if (_disposed || IsInputSubmitting || _waitingGeneration != _sessionGeneration
-            || _waitingScope != CurrentInputScope()) return null;
-        var now = _time.GetUtcNow();
-        if (PendingInput is { } input && input.Binding.ExpiresAt > now)
-            return (input.Binding.RequestId, "user.ask", input.Binding.ExpiresAt);
-        if (PendingApproval is { } approval && approval.Binding.ExpiresAt > now
-            && (approval.Tool.PluginId, approval.Tool.ToolName) is ("firstparty.todo", "todo.create") or ("reminders", "reminder.create"))
-            return (approval.Binding.RequestId, approval.Tool.ToolName, approval.Binding.ExpiresAt);
-        return null;
-    }
 
     internal ChatWebApproval? ReadApproval() => PendingApproval is { } approval ? new(
         approval.Binding.Identity.RunId, approval.Binding.RequestId, approval.Binding.WaitingRevision,
@@ -833,14 +818,13 @@ public sealed partial class ConversationViewModel : ObservableObject, IDisposabl
             ActionTitle = approval.Tool.ToolName switch
             {
                 "reminder.create" => "Create reminder", "reminder.cancel" => "Cancel reminder",
-                "todo.create" => "Create Todo",
                 "focus.resume" => "Resume focus session",
                 "browser.click" => "Click webpage element", "browser.fill" => "Fill webpage text",
                 _ => null,
             },
             PlainTextSummary = approval.Tool.ToolName switch
             {
-                "todo.create" or "reminder.create" or "reminder.cancel" => approval.Tool.BusinessConfirmation?.PlainTextSummary,
+                "reminder.create" or "reminder.cancel" => approval.Tool.BusinessConfirmation?.PlainTextSummary,
                 "browser.click" or "browser.fill" => approval.Tool.BusinessConfirmation?.PlainTextSummary,
                 "focus.resume" when approval.Tool.Resource is { } frozen =>
                     $"Resume this paused focus session, keeping its phase, remaining time and cycle. No new session or plan change.\nSession: {frozen.Id}\nRevision: {frozen.Revision}",

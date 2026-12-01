@@ -117,8 +117,7 @@ public sealed class MaterialResearchActivityTests : IDisposable
     private sealed class Source : IMaterialResearchSource
     {
         public int Calls; public Action? AfterSearch; public bool Fail;
-        public Task<IReadOnlyList<MaterialSearchResult>> SearchAsync(ToolScope scope, string query, CancellationToken token,
-            string? activityId = null, string searchRecipient = "duckduckgo")
+        public Task<IReadOnlyList<MaterialSearchResult>> SearchAsync(ToolScope scope, string query, CancellationToken token, string? activityId = null)
         {
             Calls++; AfterSearch?.Invoke(); if (Fail) throw new HttpRequestException("synthetic failure");
             return Task.FromResult<IReadOnlyList<MaterialSearchResult>>([new("Article", "https://example.org/article", "Selective forgetting limits conflicting memories.")]);

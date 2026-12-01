@@ -1,0 +1,274 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Windows;
+using FgoPet.App.Windowing;
+using System.IO;
+using FgoPet.Kernel.Companion;
+using FgoPet.UiSdk;
+
+namespace FgoPet.App.Stage;
+
+internal sealed partial class StageR4Desktop
+{
+    private static IEnumerable<string> Commands(DeskPropKind? kind, bool isPet) => isPet
+        ? ["window.regions", "character.diagnostic", "character.grab", "character.move", "character.release",
+            "proactive.click", "proactive.open", "proactive.dismiss", "report.dismiss"]
+        : new[] { "stage.state", "window.regions", "window.close", "window.move", "window.drop" }
+        .Concat(kind is null ? [] : new[] { "prop.state", "prop.stow" })
+        .Concat(kind switch
+        {
+            null => ["drawer.open", "drawer.collect", "drawer.side", "drawer.move",
+                "drawer.drag.start", "drawer.drag.move", "drawer.drag.end",
+                "character.action", "focus.state", "focus.command"],
+            DeskPropKind.Focus => ["focus.state", "focus.command"],
+            DeskPropKind.Settings => ["settings.preferences", "settings.profile", "settings.link", "settings.pack.list",
+                "settings.pack.import", "settings.pack.activate", "settings.profile.export", "drawer.open"],
+            DeskPropKind.Journal => ["journal.read", "journal.correct", "journal.source", "journal.discuss", "sticker.read"],
+            DeskPropKind.Todo => ["todo.list", "todo.create", "todo.update", "todo.completion", "todo.delete"],
+            DeskPropKind.Letter => ["letter.draft", "letter.send", "letter.stop", "letter.tear", "letter.topic.clear", "letter.history.list",
+                "letter.history.get", "letter.history.delete", "letter.history.continue", "letter.approval", "letter.answer",
+                "sticker.read", "drawer.open", "letter.image.choose", "letter.image.remove",
+                "letter.attachment.state", "letter.context.choose", "letter.context.remove"],
+            _ => [],
+        });
+
+    private async ValueTask<WebSurfaceCommandResult> ExecuteAsync(DeskPropKind? kind, TransparentPropWindow window,
+        WebSurfacePolicy policy, WebSurfaceMessage message, CancellationToken token)
+    {
+        var data = message.Payload;
+        var action = message.Type;
+        var id = Field(data, "id");
+        switch (action)
+        {
+            case "window.regions":
+                if (!data.TryGetProperty("regions", out var value) || ReadRegions(value) is not { } regions) return Fail();
+                if (window == drawer)
+                {
+                    var targets = data.TryGetProperty("drawerRegions", out var target) ? ReadRegions(target) : [];
+                    if (targets is null || targets.Length > 2 || targets.Any(rect => !regions.Contains(rect))) return Fail();
+                    drawerDropRegions = targets;
+                }
+                if (window == petStage) petAttachmentRegion = regions.FirstOrDefault();
+                window.UpdateHitRegions(regions);
+                return Ok();
+            case "window.close" when kind is not null:
+                _ = dispatcher.InvokeAsync(() => StowProp(kind.Value));
+                return Ok();
+            case "prop.state" when kind is { } stateKind:
+                var stateName = Field(data, "state");
+                if (stateName is not ("folded" or "open")) return Fail();
+                if (!propStates.ContainsKey(stateKind)) return Fail();
+                propStates[stateKind] = stateName;
+                return Ok();
+            case "prop.stow" when kind is not null:
+                if (data.TryGetProperty("screenX", out _) && DoubleField(data, "screenX") is null ||
+                    data.TryGetProperty("screenY", out _) && DoubleField(data, "screenY") is null) return Fail();
+                _ = dispatcher.InvokeAsync(() => StowProp(kind.Value));
+                return Ok();
+            case "window.move" when kind is not null:
+                if (DoubleField(data, "dx") is not { } dx || DoubleField(data, "dy") is not { } dy) return Fail();
+                var overDrawer = await dispatcher.InvokeAsync(() => MovePropWindow(kind.Value, window, dx, dy));
+                return Ok(new { overDrawer });
+            case "window.drop" when kind is not null:
+                var cancelled = data.TryGetProperty("cancelled", out var cancel) && cancel.ValueKind == JsonValueKind.True;
+                _ = dispatcher.InvokeAsync(() => DropPropWindow(kind.Value, cancelled));
+                return Ok();
+            case "character.diagnostic":
+                if (id is not ("STAGE_BUNDLE_RECEIVED" or "STAGE_BUNDLE_TRANSPORT_FAILED" or
+                    "STAGE_CHIBI_READY" or "STAGE_CHIBI_DECODE_FAILED" or "STAGE_CHIBI_RENDER_FAILED" or "STAGE_BUNDLE_RETRY" or
+                    "STAGE_CHIBI_UNKNOWN_ACTION" or "STAGE_CHIBI_ACTION_ASSET_MISSING")) return Fail();
+                LogStage("renderer", id);
+                return Ok();
+            case "character.grab":
+                GrabPet();
+                return Ok();
+            case "character.move":
+                MovePet();
+                return Ok();
+            case "character.release":
+                ReleasePet();
+                return Ok();
+            case "report.dismiss":
+                shelvedReport = pending?.RequestId;
+                PublishReport();
+                return Ok();
+            case "drawer.open":
+                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var prop) || !Views.ContainsKey(prop)) return Fail();
+                if (prop == DeskPropKind.Journal)
+                    pendingJournalChapter = Field(data, "chapter") is "diary" or "memo" or "topics" ? Field(data, "chapter") : null;
+                if (prop == DeskPropKind.Todo) pendingTodoId = id;
+                Open(prop, initialState: kind is null && Field(data, "initialState") == "folded" ? "folded" : "open");
+                return Ok();
+            case "drawer.collect":
+                _ = dispatcher.InvokeAsync(() =>
+                {
+                    foreach (var openKind in open.Keys.ToArray()) StowProp(openKind);
+                });
+                return Ok();
+            case "drawer.move" when kind is null:
+                if (DoubleField(data, "dy") is not { } drawerDy) return Fail();
+                _ = dispatcher.InvokeAsync(() => MoveDrawerVertical(drawerDy));
+                return Ok();
+            case "drawer.drag.start" when kind is null:
+                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var dragKind) || !Views.ContainsKey(dragKind) ||
+                    draggingProp is not null || OpenPropNames().Contains(PropName(dragKind))) return Fail();
+                return StartDrawerDrag(dragKind) ? Ok() : Fail();
+            case "drawer.drag.move" when kind is null:
+                MoveDrawerDrag();
+                return Ok();
+            case "drawer.drag.end" when kind is null:
+                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var dropKind) || !Views.ContainsKey(dropKind) ||
+                    draggingProp != dropKind) return Fail();
+                var outside = data.TryGetProperty("outside", out var outProp) && outProp.ValueKind == JsonValueKind.True;
+                EndDrawerDrag();
+                if (outside && !IsOverDrawer() && GetCursorPos(out var cursor))
+                    Open(dropKind, cursor.X, cursor.Y, initialState: "folded");
+                return Ok();
+            case "drawer.side":
+                foreach (var item in open.Values) item.Hide();
+                propStates.Clear();
+                preferences.TryUpdate(current => current with { DockSide = current.DockSide == "left" ? "right" : "left" });
+                Dock();
+                performance.LocalAction("run");
+                actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1400);
+                return Ok(preferences.Current);
+
+            case "settings.link":
+                return OpenExternal(policy, id switch
+                {
+                    "settings" => bridge.ConnectedAdapter?.SettingsUrl?.AbsoluteUri,
+                    "workbench" => bridge.ConnectedAdapter?.WorkbenchUrl?.AbsoluteUri,
+                    _ => null,
+                });
+            case "journal.read": return Ok(bridge.ReadJournal());
+            case "journal.correct" when id is { Length: > 0 and <= 128 }:
+                var fact = Field(data, "correctedFact");
+                if (!data.TryGetProperty("correctedFact", out var correction) ||
+                    correction.ValueKind is not (JsonValueKind.String or JsonValueKind.Null) ||
+                    fact is not null && (fact.Length is < 1 or > 500 || string.IsNullOrWhiteSpace(fact))) return Fail();
+                try { await bridge.CorrectMemoAsync(id, fact, token); }
+                catch (KeyNotFoundException) { return Fail("MEMO_NOT_FOUND"); }
+                return Ok(bridge.ReadJournal());
+            case "journal.source":
+            case "journal.discuss":
+                var topic = bridge.ReadJournal("topics").FirstOrDefault(entry => Field(entry, "id") == id);
+                if (topic.ValueKind == JsonValueKind.Undefined) return Fail();
+                if (action == "journal.source") return OpenExternal(policy, Field(topic, "sourceUrl") ?? Field(topic, "url") ?? NestedField(topic, "source", "url"));
+                topicId = id;
+                topicTitle = Field(topic, "title") ?? Field(topic, "sourceTitle") ?? NestedField(topic, "source", "title");
+                Open(DeskPropKind.Letter);
+                return Ok();
+            case "sticker.read" when id is not null: return Ok(pack.Sticker(runtime.ActiveRole, id));
+            case "character.action":
+                if (id is not ("dragged" or "land" or "walk-drawer" or "run" or "catch" or "sit" or "sleep")) return Fail();
+                if (id is "dragged" or "land") performance.Physical(id);
+                else performance.LocalAction(id);
+                actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(id == "dragged" ? 15000 : 1600);
+                return Ok();
+            case "proactive.click":
+                CancelFetch();
+                proactive.Tick();
+                if (proactive.Bubble is { } waiting)
+                    ReceiveBubble(waiting.ProactiveId);
+                else if (HasReport)
+                    Open(DeskPropKind.Letter);
+                else if (!proactive.ClickCue())
+                {
+                    performance.LocalAction("greet_proactive");
+                    actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1600);
+                }
+                PublishReport();
+                return Ok();
+            case "proactive.open":
+            case "proactive.dismiss":
+                proactive.Tick();
+                var taken = action == "proactive.open" ? ReceiveBubble(id) : proactive.TakeBubble(id, dismissed: true) is not null;
+                if (taken && action == "proactive.dismiss") performance.StopSpeech();
+                PublishBubble();
+                return taken ? Ok() : Fail();
+            case "focus.state":
+            case "focus.command":
+            case "todo.list":
+            case "todo.create":
+            case "todo.update":
+            case "todo.completion":
+                var result = await routes.ExecuteAsync(new(action, data, Local, id), token);
+                return new(result.Ok, result.Data, result.Error?.Code);
+            case "todo.delete" when id is not null && Field(data, "expectedEtag") is { Length: 64 } etag:
+                try { routes.DeleteLocalTodo(id, etag, token); return Ok(); }
+                catch (InvalidOperationException) { return Fail("TODO_CONFLICT"); }
+                catch (KeyNotFoundException) { return Fail("TODO_NOT_FOUND"); }
+        }
+
+        var state = bridge.GetViewState();
+        if (action == "stage.state") return Ok(ViewState(state));
+        if (kind == DeskPropKind.Settings) return await SettingsCommand(window, state, action, data, token);
+        return kind == DeskPropKind.Letter ? await LetterCommand(window, state, action, data, id, token) : Fail();
+    }
+
+    private bool ReceiveBubble(string? id)
+    {
+        if (proactive.TakeBubble(id, dismissed: false) is not { } bubble) return false;
+        topicId = bubble.TopicRefId;
+        topicTitle = null;
+        proactiveLetter = bubble.Text;
+        Open(DeskPropKind.Letter);
+        PublishBubble();
+        return true;
+    }
+
+    private string? proactiveLetter;
+
+    private object ViewState(CompanionStageViewState state)
+    {
+        var adapter = bridge.ConnectedAdapter;
+        var roleData = pack.Read(runtime.ActiveRole);
+        return new
+        {
+            state.RoleId, state.MainChannelId, state.ActiveLetterId, state.CanSendLetter, state.CanEditHistory,
+            state.CanPlaySpeech, state.Profile, Preferences = preferences.Current, TopicRefId = topicId, TopicTitle = topicTitle, proactiveLetter,
+            Draft = bridge.GetDraft(state.RoleId, state.ActiveLetterId), ActiveRunId = run,
+            CanAttachLetterImage = CanAttachLetterImage(state),
+            Speech = new { speech.Load().Connection.DoNotDisturb, speech.Load().Connection.Volume },
+            EndpointReady = File.Exists(Path.Combine(StageApplicationRuntime.ResolveStageRoot(paths), "runtime", "stage-endpoint.json")),
+            PackageVersion = runtime.ActiveRole?.PackageVersion,
+            AppearanceId = runtime.ActiveRole?.AppearanceId,
+            RoleName = roleData.Name ?? (state.RoleId == "official.mash" ? "玛修" : state.RoleId),
+            Actions = roleData.Stage?.Actions, Emotions = roleData.Stage?.Emotions,
+            Stickers = roleData.Stage?.Stickers.Select(sticker => new { sticker.Id, sticker.Label, sticker.Intent }),
+            Adapter = adapter is null ? null : new
+            {
+                adapter.AdapterName, adapter.HarnessKind, adapter.AdapterVersion,
+                Tier = adapter.Tier.ToString(), adapter.Capabilities,
+                HasSettings = adapter.SettingsUrl is not null, HasWorkbench = adapter.WorkbenchUrl is not null,
+                SelectedProtocolVersion = "1.0",
+            },
+        };
+    }
+
+    private static WebSurfaceCommandResult OpenExternal(WebSurfacePolicy policy, string? url)
+    {
+        if (!policy.TryGetExternalLink(url, true, out var uri)) return Fail("LINK_UNAVAILABLE");
+        try { Process.Start(new ProcessStartInfo(uri!.AbsoluteUri) { UseShellExecute = true }); return Ok(); }
+        catch (System.ComponentModel.Win32Exception) { return Fail("LINK_UNAVAILABLE"); }
+    }
+
+    private static string? Field(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object &&
+        value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+    private static Rect[]? ReadRegions(JsonElement value)
+    {
+        var rectangles = value.Deserialize<double[][]>(Json) ?? [];
+        if (rectangles.Length > 128 || rectangles.Any(rect => rect is not { Length: 4 } ||
+            rect.Any(n => !double.IsFinite(n) || Math.Abs(n) > 8192) || rect[2] <= 0 || rect[3] <= 0)) return null;
+        return rectangles.Select(r => new Rect(r[0], r[1], r[2], r[3])).ToArray();
+    }
+    private static string? NestedField(JsonElement value, string outer, string inner) => value.ValueKind == JsonValueKind.Object &&
+        value.TryGetProperty(outer, out var nested) ? Field(nested, inner) : null;
+    private static long? Number(JsonElement value, string name) => value.TryGetProperty(name, out var field) &&
+        field.ValueKind == JsonValueKind.Number && field.TryGetInt64(out var number) ? number : null;
+    private static double? DoubleField(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object &&
+        value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.Number &&
+        field.TryGetDouble(out var number) && double.IsFinite(number) ? number : null;
+    private static WebSurfaceCommandResult Ok(object? data = null) => new(true, data);
+    private static WebSurfaceCommandResult Fail(string code = "INVALID_REQUEST") => new(false, ErrorCode: code);
+}

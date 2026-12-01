@@ -1,0 +1,253 @@
+"use strict";
+let group="deadline",edit=null,original=null,undo=null,undoTimer,pulseTimer;
+let writing=false,completion=null,refreshNumber=0,lastAppliedRefresh=0;
+const conflict=()=>!!edit?.id&&byId(edit.id)?.version!==edit.version;
+const dirty=()=>edit&&JSON.stringify(edit)!==JSON.stringify(original);
+function render(turn=false){
+  const scroll=$(".roll").scrollTop;
+  const count=sections(group).reduce((sum,s)=>sum+s[1].length,0);
+  const title=edit?(edit.id?"待办详情":"新建待办"):"待办夹本";
+  const date=new Date(),month=String(date.getMonth()+1).padStart(2,"0"),day=String(date.getDate()).padStart(2,"0");
+  $("#frame").dataset.mode=edit?"editor":"list";
+  TodoRig.select(group);
+  renderArchive();
+  $("#heading").innerHTML=`<h1>${edit?title:groupNames[group]}</h1><span class="date">${month} / ${day}${edit?"":" · "+count+" 项"}</span>`;
+  $("#content").innerHTML=edit?editorHTML():listHTML(group);
+  foot();if(turn)Desk.turn();else{$(".roll").scrollTo({top:scroll,behavior:"instant"});Desk.folds()}
+}
+function foot(){
+  const f=$(".paper-foot");if(!f)return;
+  f.hidden=!edit;
+  if(edit){
+    const locked=edit.status&&edit.status!=="Planned";
+    f.innerHTML=(edit.id?button("delete","删除","danger",edit.status==="Active"||conflict()?"disabled":""):"")+
+      '<span class="push"></span>'+button("cancel","取消")+button("write","写好","primary",locked||conflict()?"disabled":"");return;
+  }
+  f.replaceChildren();
+}
+function openEditor(item){
+  TodoRig.setOpen(true);
+  edit=item?copy(item):{...blank(),status:"Planned"};original=copy(edit);render(true);
+  const title=$(".title-input");if(!title.disabled)title.focus({preventScroll:true});
+}
+function exitEditor(){edit=null;original=null;render(true)}
+function leave(next){
+  if(!dirty()){next();return}
+  Desk.dialog("保留这张草稿？","<p>这张待办纸页尚有修改。写好后再离开，或将修改放弃。</p>",
+    [["写好",()=>{saveEdit().then(ok=>{if(ok)next()})},"primary"],["放弃修改",()=>{exitEditor();next()},"danger"],["留在此页"]],2);
+}
+async function saveEdit(reviewedVersion){
+  if(!edit||writing)return false;
+  const remote=edit.id?byId(edit.id):null;
+  if(edit.id&&(!remote||remote.status!=="Planned"||remote.version!==(reviewedVersion??edit.version))){
+    boundary("todo.write","rejected","TODO_CONFLICT");
+    render(true);Desk.notice("版本或状态已变化，请核对最新版本");return false;
+  }
+  if(!edit.title.trim()||edit.steps.some(s=>!s.title.trim())){Desk.notice("请填写任务标题和每条子步骤名称");return false}
+  if(edit.steps.length>20||!priorities.includes(edit.priority)||!validDate(edit.due)){Desk.notice("请检查日期、优先级与子步骤");return false}
+  const v=copy(edit);v.title=v.title.trim();v.steps.forEach(s=>s.title=s.title.trim());
+  const payload={title:v.title,description:v.description,priority:["low","normal","high"][priorities.indexOf(v.priority)],
+    dueAtUtc:v.due?new Date(v.due+"T23:59:00").toISOString():null,
+    steps:v.steps.map((step,position)=>({id:step.id||"step-"+crypto.randomUUID(),title:step.title,order:position,isCompleted:step.done}))};
+  if(remote)Object.assign(payload,{id:remote.id,expectedEtag:reviewedVersion??edit.version});
+  writing=true;
+  boundary("todo.write","pending");
+  try {
+    upsertItem(await StageHost.call(remote?"todo.update":"todo.create",payload));
+    boundary("todo.write");
+    exitEditor();$("#pencil-hit").focus({preventScroll:true});return true;
+  } catch {
+    boundary("todo.write","rejected","TODO_WRITE_FAILED");
+    await refreshItems();render();Desk.notice("保存失败，请核对最新待办");return false;
+  } finally {writing=false}
+}
+function validDate(v){
+  if(v==="")return true;
+  if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
+  const d=new Date(v+"T12:00:00Z");return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v;
+}
+function remaining(){return undo?Math.max(0,Math.ceil((undo.until-Date.now())/1000)):0}
+function clearUndo(){
+  clearTimeout(undoTimer);
+  undo=null;
+  TodoRig.setSlip(false);
+}
+function startUndo(item){
+  undo={id:item.id,version:item.etag,until:Date.now()+8000};
+  TodoRig.setSlip(true);
+  undoTimer=setTimeout(()=>{clearUndo();renderArchive()},8000);
+}
+function renderArchive(){
+  TodoRig.archive(items.filter(item=>item.status==="Completed"&&item.id!==undo?.id&&item.id!==completion?.archivingId).length);
+}
+async function changeStatus(id,version,confirmed=false){
+  if(completion)return;
+  const x=byId(id);
+  if(!x||x.version!==version||x.status==="Active"){Desk.notice("任务已变化或正在进行，请重新核对");return}
+  const completed=x.status!=="Completed";
+  const control=$(`[data-act=complete][data-id="${CSS.escape(id)}"]`);
+  const motion=new AbortController();
+  completion={archivingId:completed?id:null,motion};
+  boundary("todo.completion","pending");
+  try {
+    const result=await StageHost.call("todo.completion",{id,expectedEtag:version,completed,confirmIncompleteSteps:confirmed});
+    boundary("todo.completion");
+    upsertItem(result);
+    if(completed){
+      clearUndo();
+      renderArchive();
+      if(TodoRig.open()&&control?.isConnected){
+        control.classList.add("inking");
+        await new Promise(resolve=>setTimeout(resolve,matchMedia("(prefers-reduced-motion: reduce)").matches?0:210));
+        await TodoRig.dropSlip(control.closest(".task"),motion.signal);
+      }
+      if(!motion.signal.aborted&&byId(id)?.version===result.etag)startUndo(result);
+    }else if(undo?.id===id)clearUndo();
+  } catch {
+    boundary("todo.completion","rejected","TODO_COMPLETION_FAILED");
+    await refreshItems();
+    Desk.notice("待办已变化，请重新核对");
+  } finally {
+    completion=null;
+    renderArchive();
+    if(!edit)render();
+  }
+}
+function complete(id){
+  const x=byId(id);if(!x)return;
+  if(x.status==="Active"){Desk.notice("进行中任务受保护，结束执行后再操作");return}
+  const version=x.version,n=x.steps.filter(s=>!s.done).length;
+  if(n&&x.status!=="Completed"){
+    Desk.dialog("还有 "+n+" 个未完成步骤","<p>确认后将整项收入完成记录，并保留子步骤原有进度。</p>",
+      [["确认完成",()=>changeStatus(id,version,true),"primary"],["取消"]],1);return;
+  }
+  changeStatus(id,version);
+}
+function undoCompletion(){
+  if(!undo||completion)return;
+  const x=byId(undo.id);
+  if(!remaining()||!x||x.version!==undo.version||x.status!=="Completed"){clearUndo();renderArchive();Desk.notice("撤销已失效，任务已变化或超时");return}
+  changeStatus(x.id,x.version);
+}
+function locate(id){
+  const x=byId(id);if(!x){Desk.notice("信笺中的待办已不存在");return}
+  leave(()=>{
+    TodoRig.setOpen(true);
+    edit=null;original=null;group=x.status==="Completed"?"completed":isToday(x)?"today":"deadline";render(true);
+    requestAnimationFrame(()=>{const r=$(`[data-item="${CSS.escape(id)}"]`);if(!r)return;
+      r.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
+      r.classList.add("pulse");$("button.title",r).focus({preventScroll:true});clearTimeout(pulseTimer);pulseTimer=setTimeout(()=>r.classList.remove("pulse"),2100);
+    });
+  });
+}
+function localDate(value){
+  if(!value)return "";
+  const d=new Date(value);
+  const pad=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+}
+function toItem(t){
+  return {
+    id:t.id,title:t.title,description:t.description||"",due:localDate(t.dueAtUtc),version:t.etag,
+    priority:({low:"低",normal:"普通",high:"高"})[t.priority]||"普通",
+    status:({planned:"Planned",active:"Active",completed:"Completed"})[t.status]||"Planned",
+    created:localDate(t.createdAt),completedAt:t.completedAt?Date.parse(t.completedAt):null,
+    steps:t.steps.map(step=>({id:step.id,title:step.title,done:step.isCompleted}))
+  };
+}
+function upsertItem(result){
+  lastAppliedRefresh=refreshNumber;
+  const index=items.findIndex(item=>item.id===result.id);
+  if(index<0)items.push(toItem(result));
+  else items[index]=toItem(result);
+}
+async function refreshItems(){
+  const number=++refreshNumber;
+  const list=await StageHost.call("todo.list").catch(()=>null);
+  if(!Array.isArray(list)||number<=lastAppliedRefresh)return false;
+  lastAppliedRefresh=number;
+  const next=list.map(toItem);
+  if(JSON.stringify(next)===JSON.stringify(items))return false;
+  items.splice(0,items.length,...next);
+  return true;
+}
+function actions(a,b){
+  const i=Number(b.dataset.i);
+  if(writing)return;
+  if(a==="group"){leave(()=>{group=b.dataset.group;exitEditor()});return}
+  if(a==="new"||a==="edit"){
+    leave(()=>{
+      const item=a==="edit"?byId(b.dataset.id):null;
+      if(a==="edit"&&!item){Desk.notice("待办已不存在");return}
+      TodoRig.hopPencil();
+      openEditor(item);
+    });return;
+  }
+  if(a==="cancel"){leave(exitEditor);return}
+  if(a==="write"){saveEdit();return}
+  if(a==="complete"){complete(b.dataset.id);return}
+  if(a==="undo"){undoCompletion();return}
+  if(a==="reload"){const item=byId(edit.id);if(item)openEditor(item);else exitEditor();return}
+  if(a==="keep"){
+    const version=byId(edit.id)?.version;if(!version)return;
+    Desk.dialog("保留本地草稿？","<p>将使用本地字段替换刚核对的版本。若版本再次变化，需要重新核对。</p>",
+      [["保留草稿保存",()=>saveEdit(version),"primary"],["取消"]],1);return;
+  }
+  if(a==="delete"){
+    const {id,version}=edit;
+    Desk.dialog("删除这项待办？","<p>任务及其子步骤将被删除。</p>",[["删除",async()=>{
+      const x=byId(id);if(!x||x.version!==version||x.status==="Active"){Desk.notice("版本已变化，请重新核对");return}
+      try {await StageHost.call("todo.delete",{id,expectedEtag:version});await refreshItems();if(undo?.id===id)clearUndo();exitEditor()}
+      catch {await refreshItems();render();Desk.notice("删除失败，请重新核对")}
+    },"danger"],["取消"]],1);return;
+  }
+  if(!edit||edit.status!=="Planned")return;
+  if(a==="due")edit.due=i===3?"":localDay([0,1,(7-new Date().getDay())%7][i]);
+  if(a==="priority")edit.priority=b.dataset.value;
+  if(a==="add-step"&&edit.steps.length<20)edit.steps.push({title:"",done:false});
+  if(a==="step-check")edit.steps[i].done=!edit.steps[i].done;
+  if(a==="drop")edit.steps.splice(i,1);
+  if(a==="up"||a==="down"){
+    const to=i+(a==="up"?-1:1);if(to>=0&&to<edit.steps.length)[edit.steps[i],edit.steps[to]]=[edit.steps[to],edit.steps[i]];
+  }
+  render();if(a==="add-step")$("[data-step='"+(edit.steps.length-1)+"']")?.focus();
+}
+function toggleClipboard(){
+  if(writing)return;
+  if(!TodoRig.open()){TodoRig.setOpen(true);return}
+  leave(()=>{
+    exitEditor();
+    TodoRig.setOpen(false);
+  });
+}
+function stowClipboard(){
+  if(writing)return;
+  leave(async()=>{
+    try {
+      await StageHost.call("prop.stow");
+      completion?.motion.abort();
+      TodoRig.setOpen(false,false);
+      exitEditor();
+    } catch {Desk.notice("夹本未能收回")}
+  });
+}
+TodoRig.mount({action:actions,toggle:toggleClipboard,stow:stowClipboard});
+document.addEventListener("input",e=>{
+  if(!edit||edit.status!=="Planned")return;
+  if(e.target.hasAttribute("data-field"))edit[e.target.dataset.field]=e.target.value;
+  if(e.target.hasAttribute("data-step"))edit.steps[Number(e.target.dataset.step)].title=e.target.value;
+  if(conflict()&&$(".compare"))$(".compare").outerHTML=conflictHTML();
+});
+render(true);
+StageHost.on("todo.open",async e=>{await refreshItems();locate(e.id)});
+StageHost.on("prop.open",event=>{
+  TodoRig.setOpen(event.initialState==="open",false);
+  refreshItems().then(changed=>{if(changed&&!edit&&!completion)render()});
+});
+StageHost.ready(TodoRig.regions);
+refreshItems().then(changed=>{if(changed&&!edit&&!completion)render()});
+setInterval(async()=>{
+  if(document.hidden||completion||writing||!await refreshItems()||completion||writing)return;
+  if(!edit)render();
+  else if(conflict()||$(".compare"))render();
+},2000);

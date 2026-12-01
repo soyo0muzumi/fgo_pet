@@ -5,6 +5,7 @@ using FgoPet.Character.Settings;
 using FgoPet.Core.Packs;
 using FgoPet.Core.Portraits;
 using FgoPet.Core.Settings;
+using FgoPet.Kernel.Companion;
 
 namespace FgoPet.App.Servants;
 
@@ -12,7 +13,7 @@ namespace FgoPet.App.Servants;
 /// Drives embedded role-package browsing, appearance selection, install, activation,
 /// uninstall, rescan, diagnostics, and opening the pack folder.
 /// </summary>
-public sealed partial class ServantLibraryViewModel : ObservableObject
+public sealed partial class ServantLibraryViewModel : ObservableObject, IRoleLibraryPresentation
 {
     private readonly IArtPackageRepository _repository;
     private readonly IPackInstaller _installer;
@@ -103,6 +104,15 @@ public sealed partial class ServantLibraryViewModel : ObservableObject
     public IAsyncRelayCommand OpenPackFolderCommand { get; }
 
     public IAsyncRelayCommand SaveAddressCommand { get; }
+
+    public RoleLibrarySelection? SelectedRole => SelectedServant is { } role
+        ? new(role.ServantId, role.DisplayName, role.PreviewSource)
+        : null;
+
+    void IRoleLibraryPresentation.OfferPack(string path) => PackFilePath = path;
+
+    Task IRoleLibraryPresentation.EnsureLoadedAsync() =>
+        Servants.Count == 0 && !IsBusy ? LoadAsync() : Task.CompletedTask;
 
     public async Task LoadAsync()
     {
@@ -297,6 +307,7 @@ public sealed partial class ServantLibraryViewModel : ObservableObject
 
     partial void OnSelectedServantChanged(ServantCardViewModel? value)
     {
+        OnPropertyChanged(nameof(SelectedRole));
         CurrentAppearance = value?.SelectedAppearance;
         LoadAddressPreference(value?.ServantId);
         UninstallCommand.NotifyCanExecuteChanged();

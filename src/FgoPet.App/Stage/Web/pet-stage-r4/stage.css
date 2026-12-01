@@ -1,0 +1,27 @@
+html,body { margin:0; width:100%; height:100%; overflow:hidden; background:transparent; }
+[hidden] { display:none !important; }
+button { font:inherit; cursor:pointer; }
+#pet { position:absolute; bottom:0; left:50%; width:calc(100% * var(--role-scale, 1)); aspect-ratio:1;
+  transform:translateX(-50%); padding:0; border:0; background:none; cursor:grab; touch-action:none; }
+#pet:active { cursor:grabbing; }
+#pet[data-drop-target=true]::before {
+  content:''; position:absolute; inset:11% 15% 6%; border:2px dashed #d3a875;
+  border-radius:45%; background:#fff4de26; pointer-events:none;
+}
+#pet img,#pet canvas { position:absolute; pointer-events:none; }
+#portrait { inset:9% 13% 4%; width:74%; height:87%; object-fit:contain; }
+#petCanvas { display:none; inset:0; width:100%; height:100%; }
+.chibi-live #petCanvas { display:block; }
+.chibi-live #portrait { display:none; }
+#sealed { display:none; width:32%; left:44%; bottom:20%; filter:drop-shadow(0 2px 3px #31202977); }
+#pet:not(.chibi-live)[data-state=holding_letter] #sealed,
+#pet:not(.chibi-live)[data-held]:not([data-held=""]) #sealed { display:block; }
+#pet:not(.chibi-live)[data-facing=left] #portrait { transform:scaleX(-1); }
+aside { position:absolute; top:6px; left:8px; right:8px; display:flex; gap:4px; padding:5px;
+  border:1px solid #ac7f53; border-radius:9px; background:#fff4de; box-shadow:0 3px 9px #33222766;
+  font:13px 'Microsoft YaHei UI',sans-serif; color:#473039; }
+aside button { border:0; background:transparent; color:inherit; padding:5px; }
+aside button:first-child { flex:1; text-align:left; max-height:64px; overflow:hidden; overflow-wrap:anywhere; }
+#dropError { pointer-events:none; }
+#pet:not(.chibi-live)[data-state=holding_letter]::after { content:''; position:absolute; width:5%; height:8%;
+  left:67%; bottom:23%; background:#963444; clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%); }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -20,11 +21,14 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     private readonly WebSurfacePolicy _policy;
     private readonly string _assetsDirectory;
     private readonly string _profileDirectory;
+    private readonly WebView2EnvironmentPool? _environmentPool;
     private readonly Func<WebSurfaceMessage, CancellationToken, ValueTask<WebSurfaceCommandResult>> _commandHandler;
     private readonly Action<string>? _diagnostics;
     private readonly Action<Uri>? _openExternalLink;
     private readonly Func<Uri, CancellationToken, Task<string?>>? _loadImagePreview;
     private readonly Func<string, CancellationToken, Task<string?>>? _loadLocalImage;
+    private readonly (string Url, Func<CancellationToken, Task<byte[]?>> Read)? _localJsonResource;
+    private readonly Dictionary<string, (string Path, string MediaType)> _localAssets = new(StringComparer.Ordinal);
     private int _imageLoads;
     private readonly WebSurfacePolicy? _externalLinkPolicy;
     private readonly string _externalLinkToken = Guid.NewGuid().ToString("N");
@@ -44,24 +48,74 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         Action<string>? diagnostics = null, Action<Uri>? openExternalLink = null,
         Func<Uri, CancellationToken, Task<string?>>? loadImagePreview = null,
         Func<string, CancellationToken, Task<string?>>? loadLocalImage = null,
-        bool useTransparentComposition = false)
+        bool useTransparentComposition = false,
+        WebView2EnvironmentPool? environmentPool = null,
+        (string FileName, Func<CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource = null)
+        : this(policy, assetsDirectory, profileDirectory, commandHandler, diagnostics, openExternalLink,
+            loadImagePreview, loadLocalImage, useTransparentComposition, environmentPool, localJsonResource, captureMouse: false)
+    {
+    }
+
+    public static WebView2SurfaceHost CreateDraggableComposition(WebSurfacePolicy policy, string assetsDirectory,
+        string profileDirectory, Func<WebSurfaceMessage, CancellationToken, ValueTask<WebSurfaceCommandResult>> commandHandler,
+        WebView2EnvironmentPool environmentPool, Action<string>? diagnostics = null,
+        (string FileName, Func<CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource = null) =>
+        new(policy, assetsDirectory, profileDirectory, commandHandler, diagnostics, openExternalLink: null,
+            loadImagePreview: null, loadLocalImage: null, useTransparentComposition: true, environmentPool,
+            localJsonResource, captureMouse: true);
+
+    private WebView2SurfaceHost(WebSurfacePolicy policy, string assetsDirectory, string profileDirectory,
+        Func<WebSurfaceMessage, CancellationToken, ValueTask<WebSurfaceCommandResult>> commandHandler,
+        Action<string>? diagnostics, Action<Uri>? openExternalLink,
+        Func<Uri, CancellationToken, Task<string?>>? loadImagePreview,
+        Func<string, CancellationToken, Task<string?>>? loadLocalImage, bool useTransparentComposition,
+        WebView2EnvironmentPool? environmentPool,
+        (string FileName, Func<CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource,
+        bool captureMouse)
     {
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         _assetsDirectory = Path.GetFullPath(assetsDirectory ?? throw new ArgumentNullException(nameof(assetsDirectory)));
         _profileDirectory = Path.GetFullPath(profileDirectory ?? throw new ArgumentNullException(nameof(profileDirectory)));
+        _environmentPool = environmentPool;
         _commandHandler = commandHandler ?? throw new ArgumentNullException(nameof(commandHandler));
         _diagnostics = diagnostics;
         _openExternalLink = openExternalLink;
         _loadImagePreview = loadImagePreview;
         _loadLocalImage = loadLocalImage;
+        if (localJsonResource is { } resource)
+        {
+            if (resource.FileName.Length is < 1 or > 64 || resource.FileName is "." or ".." ||
+                !resource.FileName.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+                throw new ArgumentException("WEB_INVALID_LOCAL_RESOURCE_NAME", nameof(localJsonResource));
+            var document = new Uri(_policy.DocumentUrl);
+            _localJsonResource = (new Uri(document, resource.FileName).AbsoluteUri, resource.Read);
+            foreach (var asset in resource.Assets)
+            {
+                if (asset.Split('/').Any(piece => piece.Length == 0 || piece is "." or ".." ||
+                    !piece.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+                    throw new ArgumentException("WEB_INVALID_LOCAL_ASSET_NAME", nameof(localJsonResource));
+                var mediaType = Path.GetExtension(asset) switch
+                {
+                    ".html" => "text/html; charset=utf-8",
+                    ".css" => "text/css; charset=utf-8",
+                    ".js" => "text/javascript; charset=utf-8",
+                    ".png" => "image/png",
+                    ".webp" => "image/webp",
+                    _ => throw new ArgumentException("WEB_INVALID_LOCAL_ASSET_TYPE", nameof(localJsonResource)),
+                };
+                _localAssets.Add(new Uri(document, "/" + asset).AbsoluteUri, (Path.Combine(_assetsDirectory, asset), mediaType));
+            }
+        }
         if (openExternalLink is not null || loadImagePreview is not null || loadLocalImage is not null)
             _externalLinkPolicy = new(policy.DocumentUrl, ["web.externalLink", "web.imagePreview", "web.localImage"]);
         if (useTransparentComposition)
-            _compositionWebView = new WebView2CompositionControl
-            {
-                DefaultBackgroundColor = System.Drawing.Color.Transparent,
-                AllowExternalDrop = false,
-            };
+        {
+            _compositionWebView = captureMouse
+                ? new CapturingCompositionControl { CancelPointer = () => PostEvent(new { type = "window.pointerCancel" }) }
+                : new WebView2CompositionControl();
+            _compositionWebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+            _compositionWebView.AllowExternalDrop = false;
+        }
         else
             _hwndWebView = new WebView2();
         Children.Add(WebElement);
@@ -73,6 +127,38 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     public bool UsesTransparentComposition => _compositionWebView is not null;
     private UIElement WebElement => (UIElement?)_hwndWebView ?? _compositionWebView!;
     private CoreWebView2? CoreWebView => _hwndWebView?.CoreWebView2 ?? _compositionWebView?.CoreWebView2;
+
+    private sealed class CapturingCompositionControl : WebView2CompositionControl
+    {
+        internal required Action CancelPointer { get; init; }
+        private bool releasingCapture;
+
+        protected override void OnMouseDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.StylusDevice is null && e.ChangedButton == MouseButton.Left &&
+                e.LeftButton == MouseButtonState.Pressed && Mouse.Captured is null)
+                CaptureMouse();
+        }
+
+        protected override void OnMouseUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.StylusDevice is not null || e.ChangedButton != MouseButton.Left || !IsMouseCaptured) return;
+            releasingCapture = true;
+            try { ReleaseMouseCapture(); }
+            finally { releasingCapture = false; }
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            if (!releasingCapture && ReferenceEquals(e.OriginalSource, this)) CancelPointer();
+        }
+
+        // The SDK forwards a second mouse-down for this routed event. Chromium already counts the two down/up pairs.
+        protected override void OnMouseDoubleClick(MouseButtonEventArgs e) { }
+    }
 
     private Task EnsureCoreAsync(CoreWebView2Environment environment) => _hwndWebView is not null
         ? _hwndWebView.EnsureCoreWebView2Async(environment)
@@ -108,7 +194,9 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         try
         {
             Directory.CreateDirectory(_profileDirectory);
-            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: _profileDirectory);
+            var environment = _environmentPool is null
+                ? await CoreWebView2Environment.CreateAsync(userDataFolder: _profileDirectory)
+                : await _environmentPool.GetAsync(_profileDirectory);
             if (_disposed) return;
             await EnsureCoreAsync(environment);
             if (_disposed) return;
@@ -121,8 +209,16 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
-            core.SetVirtualHostNameToFolderMapping(_policy.DocumentHost, _assetsDirectory,
-                CoreWebView2HostResourceAccessKind.DenyCors);
+            // Virtual-host mappings resolve inside WebView2 and bypass WebResourceRequested.
+            if (_localJsonResource is null)
+                core.SetVirtualHostNameToFolderMapping(_policy.DocumentHost, _assetsDirectory,
+                    CoreWebView2HostResourceAccessKind.DenyCors);
+            else
+            {
+                core.AddWebResourceRequestedFilter($"https://{_policy.DocumentHost}/*", CoreWebView2WebResourceContext.All,
+                    CoreWebView2WebResourceRequestSourceKinds.Document);
+                core.WebResourceRequested += OnLocalResourceRequested;
+            }
             core.NavigationStarting += OnNavigationStarting;
             core.FrameNavigationStarting += OnFrameNavigationStarting;
             core.NewWindowRequested += OnNewWindowRequested;
@@ -219,6 +315,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         try
         {
             if (CoreWebView is not { } core) return;
+            if (_localJsonResource is not null) core.WebResourceRequested -= OnLocalResourceRequested;
             core.NavigationStarting -= OnNavigationStarting;
             core.FrameNavigationStarting -= OnFrameNavigationStarting;
             core.NewWindowRequested -= OnNewWindowRequested;
@@ -235,6 +332,63 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
 
     private void OnLoaded(object sender, RoutedEventArgs e) => _ = InitializeAsync();
     private void OnUnloaded(object sender, RoutedEventArgs e) => Dispose();
+
+    private async void OnLocalResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        if (_disposed || _localJsonResource is not { } resource || CoreWebView is not { } core) return;
+        using var deferral = e.GetDeferral();
+        var token = _lifetime.Token;
+        var url = e.Request.Uri;
+        var mediaType = "text/plain; charset=utf-8";
+
+        void Respond(int status, string reason, byte[]? bytes = null)
+        {
+            const string headers = "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\n" +
+                "X-Content-Type-Options: nosniff\r\n";
+            e.Response = core.Environment.CreateWebResourceResponse(
+                bytes is null ? null : new MemoryStream(bytes, writable: false), status, reason,
+                headers + $"Content-Type: {mediaType}");
+        }
+
+        try
+        {
+            if (e.Request.Method != "GET")
+            {
+                Respond(403, "Forbidden");
+                return;
+            }
+
+            byte[]? bytes = null;
+            if (url == resource.Url)
+            {
+                if (core.Source != _policy.DocumentUrl || e.ResourceContext is not
+                    (CoreWebView2WebResourceContext.Fetch or CoreWebView2WebResourceContext.XmlHttpRequest))
+                {
+                    Respond(403, "Forbidden");
+                    return;
+                }
+                mediaType = "application/json; charset=utf-8";
+                bytes = await resource.Read(token);
+            }
+            else if (_localAssets.TryGetValue(url, out var asset))
+            {
+                mediaType = asset.MediaType;
+                bytes = await File.ReadAllBytesAsync(asset.Path, token);
+            }
+
+            if (_disposed || token.IsCancellationRequested) return;
+            if (bytes is null) Respond(404, "Not Found");
+            else Respond(200, "OK", bytes);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _diagnostics?.Invoke("WEB_LOCAL_RESOURCE_CANCELLED");
+        }
+        catch (Exception)
+        {
+            if (!_disposed) _diagnostics?.Invoke("WEB_LOCAL_RESOURCE_FAILED");
+        }
+    }
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {

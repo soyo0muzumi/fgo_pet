@@ -121,8 +121,8 @@ internal static class MashExpressionV02
         "\\A(?:(?:玛修|Mash)[，,\\s]*)?(?:你好|您好|嗨|哈喽|早上好|晚上好|早安|下午好|上午好|中午好|hello|hi)[，,。.!！~～\\s]*\\z",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
     private static readonly Regex OpenChatInvitation = new(
-        "\\A(?:(?:来|我们|一起|咱们|陪我|和我|跟我)?(?:聊聊天|聊会儿天|聊一会儿|随便聊聊|聊点什么)|(?:你来|帮我|你)?(?:找|挑|想)个(?:轻松的)?话题(?:聊聊)?|(?:(?:你|玛修|Mash)?(?:今天|现在)?)(?:有什么想聊的(?:话题|事)|想聊(?:点)?什么|想聊(?:哪个|什么)话题)|聊什么都行|聊什么都可以|讲什么都可以|随便说点什么)(?:吧|呀|啊|呢|吗)?\\z",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
+        "\\A(?:(?:来|我们|一起|咱们|陪我|和我|跟我)?(?:聊聊天|聊会儿天|聊一会儿|随便聊聊|聊点什么)|(?:你来|帮我|你)?(?:找|挑|想)个(?:轻松的)?话题(?:聊聊)?|聊什么都行|聊什么都可以|讲什么都可以|随便说点什么)(?:吧|呀|啊|呢)?\\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
     private static readonly Regex RestClosure = new(
         "\\A(?:算了[，,\\s]*)?(?:(?:我)?(?:先|想先|要先)(?:去)?(?:歇(?:会儿|一会儿|一下)|休息(?:一下|一会儿|会儿)|睡(?:觉)?)|我去睡(?:觉)?)(?:吧|了|啦)?[，,。.!！~～\\s]*\\z",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
@@ -132,7 +132,7 @@ internal static class MashExpressionV02
 
     // Recognize complete invitations, not an inviting phrase buried in a task or refusal.
     // Unrecognized mixed clauses fall through to the normal Replyer, which still sees the user text.
-    internal static bool IsOpenConversation(string text, bool requireInvitation = false)
+    private static bool IsOpenConversation(string text)
     {
         var clauses = Regex.Split(text, "[，,。.!！?？;；\\r\\n]+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50))
             .Select(c => Regex.Replace(c, "\\s", "", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
@@ -142,10 +142,8 @@ internal static class MashExpressionV02
             || text.Contains("休息", StringComparison.Ordinal);
         var positive = text.Contains("开心", StringComparison.Ordinal) || text.Contains("高兴", StringComparison.Ordinal)
             || text.Contains("轻松", StringComparison.Ordinal) || text.Contains("快乐", StringComparison.Ordinal);
-        return (invited || !requireInvitation && leisure && positive)
-            && clauses.All(c => OpenChatInvitation.IsMatch(c) || LeisureOpening.IsMatch(c)
-                || Greeting.IsMatch(c) || c.Equals("Mash", StringComparison.OrdinalIgnoreCase)
-                || c is "玛修" or "有点累" or "我有点累" or "不想听建议" or "不用给建议" or "不需要建议");
+        return (invited || leisure && positive) && clauses.All(c => OpenChatInvitation.IsMatch(c) || LeisureOpening.IsMatch(c)
+            || Greeting.IsMatch(c) || c is "有点累" or "我有点累" or "不想听建议" or "不用给建议" or "不需要建议");
     }
 
     private sealed record TurnCue(ResponseIntent Intent, string? Primary, bool Backchannel, bool UnclassifiedFollowUp,
@@ -209,14 +207,13 @@ internal static class MashExpressionV02
         {
             act = "answer"; focus = "current_request"; primary = null;
         }
-        var openConversation = IsOpenConversation(text);
-        if (openConversation && !explicitlyWantsSpace && act is not ("answer" or "close" or "greet" or "acknowledge" or "continue"))
+        if (IsOpenConversation(text) && !explicitlyWantsSpace && act is not ("answer" or "close" or "greet" or "acknowledge" or "continue"))
         {
             act = "initiative"; focus = "open_topic"; depth = "brief"; primary = "initiative-relevant";
             avoid.AddRange(["advice", "action_plan", "reassurance", "over_explanation", "service_offer", "preference_survey"]);
         }
         var taskTurn = focus is "debug" or "architecture" or "technical" or "capability" or "current_request"
-            || primary == "technical-failed-experiment" || specificRequest || seekingHelp && !openConversation;
+            || primary == "technical-failed-experiment" || specificRequest || seekingHelp;
         if (taskTurn && !explicitlyWantsSpace && act is "share" or "listen" or "react")
         {
             act = "answer"; focus = "current_request"; primary = null; tone = "familiar";

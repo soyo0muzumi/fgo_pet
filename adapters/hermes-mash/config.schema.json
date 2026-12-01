@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hermes Mash adapter settings",
+  "type": "object",
+  "properties": {
+    "role_id": {"type": "string", "default": "official.mash"},
+    "settings_url": {"type": "string", "format": "uri"},
+    "workbench_url": {"type": "string", "format": "uri"},
+    "tts_mode": {"enum": ["off", "proactive_only", "all_replies"], "default": "off"},
+    "proactive": {
+      "type": "object",
+      "properties": {
+        "mode": {"enum": ["off", "gentle", "active"], "default": "gentle"},
+        "min_cooldown_minutes": {"type": "integer", "minimum": 0, "maximum": 180, "default": 30},
+        "daily_budget": {"type": "integer", "minimum": 0, "maximum": 100, "default": 8}
+      }
+    },
+    "diary": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean", "default": true},
+        "daily_summary_cron": {"type": "string", "default": "30 22 * * *"}
+      }
+    },
+    "patrol": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean", "default": true},
+        "cron": {"type": "string", "default": "0 9 * * *"},
+        "catch_up_on_startup": {"type": "boolean", "default": true},
+        "topics": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 300}, "maxItems": 20, "default": []},
+        "search_tool": {"const": "web_search", "default": "web_search"}
+      }
+    }
+  }
+}

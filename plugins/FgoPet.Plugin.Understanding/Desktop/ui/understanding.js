@@ -744,7 +744,7 @@ export async function mount(container, context) {
       add(heading, "span", `已停用 ${removedIds.size} 条`, "understanding-mat-pill is-muted");
     }
     add(heroCopy, "p", `可用素材 ${data.availableCount} 条 · 最近核验 ${data.verifiedOn}`, "understanding-mat-metrics");
-    add(heroCopy, "p", "启用后，聊到匹配主题或请她选个话题时，符合条件的公开素材可作为聊天参考。可随时单条移除或调整主题范围。", "understanding-caption");
+    add(heroCopy, "p", "启用后，匹配的公开素材可能随对话提供给当前模型；可随时单条移除或调整主题范围。", "understanding-caption");
 
     if (data.errorCode) {
       add(hero, "p", "设置读取失败，素材已暂停。", "understanding-mat-error-note");

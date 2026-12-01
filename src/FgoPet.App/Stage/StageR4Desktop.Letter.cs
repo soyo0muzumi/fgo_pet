@@ -1,0 +1,269 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using FgoPet.App.Dialogue;
+using FgoPet.App.Windowing;
+using FgoPet.Dialogue.Contracts;
+using FgoPet.Kernel.Companion;
+using FgoPet.UiSdk;
+
+namespace FgoPet.App.Stage;
+
+internal sealed partial class StageR4Desktop
+{
+    private StagePendingInteraction? pending;
+    private NativeApprovalDialog? approval;
+    private string? run;
+
+    private async ValueTask<WebSurfaceCommandResult> LetterCommand(Window window, CompanionStageViewState state,
+        string action, JsonElement data, string? id, CancellationToken token)
+    {
+        var letter = state.ActiveLetterId;
+        switch (action)
+        {
+            case "letter.attachment.state" when Field(data, "letterId") == letter:
+                return Ok(LetterAttachments(state));
+            case "letter.image.choose" when Field(data, "letterId") == letter:
+                return await ChooseLetterImageAsync(window, state, token);
+            case "letter.image.remove" when Field(data, "letterId") == letter:
+                ClearLetterImage();
+                return Ok();
+            case "letter.context.choose" when Field(data, "letterId") == letter &&
+                Field(data, "kind") is "window" or "file":
+                return await ChooseLetterContextAsync(window, state, Field(data, "kind")!, token);
+            case "letter.context.remove" when Field(data, "letterId") == letter &&
+                Field(data, "kind") is "window" or "file":
+                letterImageRevision++;
+                letterContexts.Remove(Field(data, "kind")!);
+                return Ok(LetterAttachments(state));
+            case "letter.draft":
+                if (Field(data, "text") is not { Length: <= 16000 } draft || Field(data, "letterId") != letter) return Fail();
+                bridge.SaveDraft(state.RoleId, letter, draft);
+                return Ok();
+            case "letter.send":
+                if (Field(data, "text") is not { Length: > 0 and <= 16000 } text || string.IsNullOrWhiteSpace(text) ||
+                    Field(data, "letterId") != letter || !state.CanSendLetter) return Fail("LETTER_UNAVAILABLE");
+                var selected = Field(data, "attachmentId");
+                var attached = selected is null ? null : letterImage;
+                var adapter = bridge.ConnectedAdapter;
+                var contexts = new List<LetterContext>();
+                if (data.TryGetProperty("contextIds", out var contextIds))
+                {
+                    if (contextIds.ValueKind != JsonValueKind.Array || contextIds.GetArrayLength() > 2) return Fail();
+                    foreach (var value in contextIds.EnumerateArray())
+                    {
+                        if (value.ValueKind != JsonValueKind.String ||
+                            letterContexts.Values.FirstOrDefault(context => context.Id == value.GetString()) is not { } context ||
+                            !context.Matches(state, adapter) || context.FileType is not null || contexts.Contains(context))
+                            return Fail("LETTER_IMAGE_STALE");
+                        contexts.Add(context);
+                    }
+                }
+                if ((selected is not null || contexts.Count != 0) &&
+                    (!CanAttachLetterImage(state) || adapter is null || run is not null || choosingLetterImage))
+                    return Fail("LETTER_IMAGE_STALE");
+                if (selected is not null && (attached is null || selected != attached.Id ||
+                    !attached.Matches(state, adapter) ||
+                    sentLetterImages.Any(image => image.LetterId == letter && image.RoleId == state.RoleId)))
+                    return Fail("LETTER_IMAGE_STALE");
+                var clientMessageId = $"msg_{Guid.NewGuid():N}";
+                var attachments = new List<object>();
+                string? staged = null;
+                if (attached is not null)
+                {
+                    try { staged = StageLetterImage(attached); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        return Fail("LETTER_IMAGE_STAGING_FAILED");
+                    }
+                    attachments.Add(new { kind = "image", mime = attached.Mime, localPath = staged });
+                }
+                foreach (var context in contexts)
+                    attachments.Add(new { kind = context.Kind, mime = "text/plain", textExcerpt = context.Text });
+                if (attachments.Count > 0)
+                {
+                    if (!bridge.TrySendLetter(new
+                        {
+                            state.RoleId, state.MainChannelId, letterId = letter, clientMessageId, modality = "text", text,
+                            topicRefId = topicId, attachments,
+                        }, adapter!))
+                    {
+                        if (staged is not null) DeleteStagedLetterImage(staged);
+                        return Fail("STAGE_OFFLINE");
+                    }
+                    if (staged is not null) sentLetterImages.Add(new(state.RoleId, letter, staged, DateTimeOffset.UtcNow.AddMinutes(20)));
+                    if (attached is not null) ClearLetterImage();
+                    foreach (var context in contexts) letterContexts.Remove(context.Kind);
+                    LogStage("letter.attachment.dispatch", "LETTER_ATTACHMENT_SENT");
+                }
+                else if (!bridge.TrySendLetter(new
+                    {
+                        state.RoleId, state.MainChannelId, letterId = letter, clientMessageId,
+                        modality = "text", text, topicRefId = topicId,
+                    })) return Fail("STAGE_OFFLINE");
+                performance.StopSpeech(FgoPet.Core.Speech.StageSpeechInterruption.NewTurn);
+                bridge.SaveDraft(state.RoleId, letter, "");
+                topicId = topicTitle = proactiveLetter = null;
+                return Ok();
+            case "letter.topic.clear":
+                topicId = topicTitle = null;
+                return Ok();
+            case "letter.stop":
+                performance.StopSpeech();
+                return bridge.TryStopLetter(new { state.RoleId, state.MainChannelId, letterId = letter, runId = run })
+                    ? Ok() : Fail("STAGE_OFFLINE");
+            case "letter.approval":
+            case "letter.answer":
+                return HandleInteraction(window, action, state, data);
+            case "letter.tear":
+            case "letter.history.list":
+            case "letter.history.get":
+            case "letter.history.delete":
+            case "letter.history.continue":
+                var result = await bridge.RequestLetterAsync(action, JsonSerializer.SerializeToElement(new
+                {
+                    state.RoleId, state.MainChannelId, letterId = action == "letter.tear" ? letter : id,
+                    query = Field(data, "query"), cursor = Field(data, "cursor"), limit = 50,
+                    expectedRevision = Number(data, "expectedRevision"), reason = action == "letter.tear" ? "user_tear" : null,
+                    mode = action == "letter.history.continue" ? "branch_new" : null,
+                }, Json), token);
+                if (result.Ok && action is "letter.tear" or "letter.history.continue" or "letter.history.delete" &&
+                    bridge.GetViewState().ActiveLetterId != letter) ClearLetterAttachments();
+                return new(result.Ok, result.Data, result.ErrorCode);
+            default: return Fail();
+        }
+    }
+
+    private WebSurfaceCommandResult HandleInteraction(Window owner, string action, CompanionStageViewState state, JsonElement data)
+    {
+        if (pending is not { } request || request.RoleId != state.RoleId || request.LetterId != state.ActiveLetterId ||
+            request.RequestId != Field(data, "id") || request.Revision != Number(data, "revision")) return Fail("STALE_REQUEST");
+        if (action == "letter.approval" && request.Approval is { } frozen && approval is null)
+        {
+            var dialog = new NativeApprovalDialog(frozen) { Owner = owner };
+            approval = dialog;
+            try { dialog.ShowDialog(); }
+            finally { approval = null; }
+            if (pending != request) return Fail("STALE_REQUEST");
+            pending = null;
+            var decision = dialog.Decision switch
+            {
+                ChatApprovalDecision.Allow => "allow_once", ChatApprovalDecision.Deny => "deny", _ => "cancel",
+            };
+            return Decide(state, request, decision) ? Ok() : Fail("STAGE_OFFLINE");
+        }
+        if (action == "letter.answer" && request.Questions is { } && request.Expires > DateTimeOffset.UtcNow &&
+            data.TryGetProperty("answers", out var answers) && answers.ValueKind == JsonValueKind.Array &&
+            answers.GetArrayLength() is > 0 and <= 20 && bridge.TryPublishInteraction("interaction.answer_ask", new
+            {
+                state.RoleId, state.MainChannelId, request.LetterId, request.RunId, request.RequestId, request.Revision, answers,
+            }))
+        {
+            pending = null;
+            return Ok();
+        }
+        return Fail();
+    }
+
+    private bool Decide(CompanionStageViewState state, StagePendingInteraction request, string decision) =>
+        bridge.TryPublishInteraction("interaction.decide_approval", new
+        {
+            request.RoleId, state.MainChannelId, request.LetterId, request.RunId, request.RequestId, request.Revision, decision,
+        });
+
+    private void OnTurn(string type, JsonElement data) => dispatcher.InvokeAsync(() =>
+    {
+        if (disposed) return;
+        var eventRun = Field(data, "runId");
+        var eventRole = Field(data, "roleId");
+        var eventLetter = Field(data, "letterId");
+        if (type == "turn.started")
+        {
+            foreach (var image in sentLetterImages.Where(image => image.RoleId == eventRole && image.LetterId == eventLetter))
+                image.RunId ??= eventRun;
+        }
+        else if (type is "turn.completed" or "turn.failed" && eventRun is not null && sentLetterImages.Count > 0)
+            ReleaseSentLetterImages(image => image.RunId == eventRun && image.RoleId == eventRole && image.LetterId == eventLetter);
+        var state = bridge.GetViewState();
+        if (Field(data, "roleId") != state.RoleId || Field(data, "letterId") != state.ActiveLetterId) return;
+        if (type == "turn.started") run = Field(data, "runId");
+        if (type is "turn.approval" or "turn.ask")
+        {
+            if (Field(data, "runId") is not { } runId || Field(data, "requestId") is not { } id ||
+                Number(data, "revision") is not { } revision || !DateTimeOffset.TryParse(Field(data, "expiresAtUtc"), out var expires))
+                return;
+            var title = Field(data, "title");
+            ChatWebApproval? frozen = null;
+            JsonElement? questions = null;
+            if (type == "turn.approval")
+            {
+                if (!data.TryGetProperty("frozenCommandOrArgs", out var details)) return;
+                frozen = new ChatWebApproval(runId, id, revision, expires, title ?? "", details.ValueKind == JsonValueKind.String
+                    ? details.GetString()! : details.GetRawText(), false, "")
+                    { ActionTitle = title, PlainTextSummary = Field(data, "description") };
+            }
+            else if (data.TryGetProperty("questions", out var items) && items.ValueKind == JsonValueKind.Array &&
+                items.GetArrayLength() is > 0 and <= 20) questions = items;
+            else return;
+            if (pending is { } existing && existing.RequestId == id && existing.Revision >= revision) return;
+            approval?.Close();
+            pending = new(state.RoleId, state.ActiveLetterId, runId, id, revision, expires, title, frozen, questions);
+            PublishPending();
+            return;
+        }
+        if (type is "turn.completed" or "turn.failed")
+        {
+            if (run == Field(data, "runId")) run = null;
+            if (pending?.RunId == Field(data, "runId"))
+            {
+                pending = null;
+                approval?.Close();
+            }
+        }
+        if (type == "turn.delta" && Field(data, "channel") != "text") return;
+        Host(DeskPropKind.Letter)?.PostEvent(new { type, data });
+    });
+
+    private void PublishPending()
+    {
+        if (pending is { } request)
+            Host(DeskPropKind.Letter)?.PostEvent(new
+            {
+                type = request.Approval is null ? "turn.ask" : "turn.approval",
+                data = new { request.RoleId, request.LetterId, request.RunId, request.RequestId, request.Revision,
+                    expiresAtUtc = request.Expires, request.Title, request.Questions },
+            });
+    }
+
+    private void TickInteraction()
+    {
+        var show = open.GetValueOrDefault(DeskPropKind.Letter)?.IsVisible == true;
+        performance.SetHoldingLetter(pending is not null && !show);
+        if (sentLetterImages.Count > 0)
+        {
+            var now = DateTimeOffset.UtcNow;
+            ReleaseSentLetterImages(image => image.Expires <= now);
+        }
+        if (letterImage is { } attachment && !attachment.Matches(bridge.GetViewState(), bridge.ConnectedAdapter))
+            ClearLetterImage();
+        if (letterContexts.Count > 0)
+        {
+            var current = bridge.GetViewState();
+            foreach (var kind in letterContexts.Where(item => !item.Value.Matches(current, bridge.ConnectedAdapter))
+                .Select(item => item.Key).ToArray())
+                letterContexts.Remove(kind);
+        }
+        if (pending is not { } request) return;
+        var state = bridge.GetViewState();
+        var same = bridge.IsConnected && state.RoleId == request.RoleId && state.ActiveLetterId == request.LetterId;
+        if (same && request.Expires > DateTimeOffset.UtcNow) return;
+        if (approval is not null && same) return;
+        pending = null;
+        approval?.Close();
+        if (same && request.Approval is not null) Decide(state, request, "cancel");
+        Host(DeskPropKind.Letter)?.PostEvent(new { type = "interaction.expired" });
+    }
+
+    private sealed record StagePendingInteraction(string RoleId, string LetterId, string RunId, string RequestId,
+        long Revision, DateTimeOffset Expires, string? Title, ChatWebApproval? Approval, JsonElement? Questions);
+}

@@ -96,13 +96,12 @@ svg { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; st
 .composer { flex: none; }
 .pending-slot {
   flex: none;
-  interpolate-size: allow-keywords;
-  height: 0; overflow: hidden;
+  max-height: 0; overflow: hidden;
   background: var(--paper-sunk);
   border-top: 1px solid transparent;
-  transition: height .32s cubic-bezier(.2,.85,.2,1), border-color .2s;
+  transition: max-height .32s cubic-bezier(.2,.85,.2,1), border-color .2s;
 }
-.pending-slot.on { height: auto; max-height: 320px; border-top-color: var(--rule); }
+.pending-slot.on { max-height: 320px; border-top-color: var(--rule); }
 .pending-slot > * { margin: 0; border: 0; border-radius: 0; background: none; padding: 13px 16px 14px; }
 .pending-slot .approval { border-left: 2px solid var(--accent); }
 .pending-slot .ap-list li { border-top-color: var(--rule-2); }

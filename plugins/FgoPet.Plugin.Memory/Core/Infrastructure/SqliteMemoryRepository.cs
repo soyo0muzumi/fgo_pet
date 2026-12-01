@@ -11,7 +11,7 @@ namespace FgoPet.Infrastructure.Memory;
 
 /// <summary>Receipt, review, quota and version checks share a SQLite write transaction.</summary>
 public sealed class SqliteMemoryRepository : IConversationMemory, IMemoryCandidateSink, IMemoryWriteLifetime, IMemorySearchReader,
-    IConversationMemoryReviewNotices
+    IConversationMemoryReviewNotices, IConversationMemoryPrivacy
 {
     private const string EnabledScope = "memories.is_enabled=1 AND (memories.project_id IS NULL OR memories.project_id=$project)";
     private readonly RuntimeDatabase _database;
@@ -29,6 +29,9 @@ public sealed class SqliteMemoryRepository : IConversationMemory, IMemoryCandida
     private bool AutoRecordEnabled() =>
         _settings?.Load() is { Enabled: true, AutoRecordEpisodic: true };
     public void StartSession() => InvalidateWrites();
+
+    void IConversationMemoryPrivacy.DeleteMemory(string memoryId, string servantId, DateTimeOffset updatedAtUtc)
+        => ReviewMemory(memoryId, servantId, MemoryReviewAction.Delete, null, updatedAtUtc);
     public void InvalidateWrites()
     {
         using var db = _database.Open();

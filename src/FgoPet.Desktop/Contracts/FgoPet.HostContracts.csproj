@@ -22,7 +22,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="BackupContracts.cs" Link="Contracts/BackupContracts.cs" />
-    <Compile Include="CardDeckContracts.cs" Link="Contracts/CardDeckContracts.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../FgoPet.Kernel/FgoPet.Kernel.csproj" />
