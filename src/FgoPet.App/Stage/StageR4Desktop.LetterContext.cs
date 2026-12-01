@@ -1,6 +1,4 @@
-using System.Globalization;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
@@ -8,9 +6,7 @@ using System.Windows.Controls;
 using FgoPet.App.Windowing;
 using FgoPet.Core.Dialogue;
 using FgoPet.Kernel.Companion;
-using FgoPet.Platform.Processes;
 using FgoPet.Platform.WindowText;
-using FgoPet.Plugin.Documents;
 using FgoPet.StageRpc;
 using FgoPet.UiSdk;
 
@@ -29,7 +25,7 @@ internal sealed partial class StageR4Desktop
     {
         var picker = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "选择文档 · 本机提取正文",
+            Title = "选择文档 · 寄信时发送给 Hermes",
             Filter = "可读文档|*.pdf;*.docx;*.md;*.txt;*.csv",
             CheckFileExists = true,
             Multiselect = false,
@@ -212,12 +208,12 @@ internal sealed partial class StageR4Desktop
             return Ok(LetterAttachments(state));
         }
         catch (Exception error) when (IsAttachmentReadFailure(error))
-        { return Fail(error is DocumentExtractionException { Code: "DOCUMENT_NO_TEXT" } ? "LETTER_DOCUMENT_NO_TEXT" : "LETTER_DOCUMENT_INVALID"); }
+        { return Fail(error is EmptyLetterDocumentException ? "LETTER_DOCUMENT_NO_TEXT" : "LETTER_DOCUMENT_INVALID"); }
         finally { choosingLetterImage = false; }
     }
 
     private static bool IsAttachmentReadFailure(Exception error) => error is SelectedImageException or IOException
-        or UnauthorizedAccessException or ArgumentException or FormatException or NotSupportedException or DocumentExtractionException
+        or UnauthorizedAccessException or ArgumentException or FormatException or NotSupportedException or InvalidDataException
         or JsonException or InvalidOperationException or KeyNotFoundException or System.Runtime.InteropServices.COMException;
 
     private async Task<LetterContext> ReadLetterDocumentAsync(string path, CompanionStageViewState state,
@@ -226,78 +222,41 @@ internal sealed partial class StageR4Desktop
         if (DroppableAttachmentKind(path) != "file" || !Path.IsPathFullyQualified(path) ||
             path.StartsWith(@"\\", StringComparison.Ordinal) ||
             (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-            throw new DocumentExtractionException("DOCUMENT_UNSUPPORTED");
+            throw new IOException("Unsupported attachment file.");
         RejectImageReparseDirectories(Path.GetDirectoryName(path)!);
         await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, true);
         if (input.Length is <= 0 or > SelectedImageFormat.MaxSourceBytes)
-            throw new DocumentExtractionException("DOCUMENT_INPUT_TOO_LARGE");
+            throw new IOException("Attachment size is outside the accepted range.");
         var bytes = new byte[(int)input.Length];
         await input.ReadExactlyAsync(bytes, token);
-        if (input.ReadByte() != -1) throw new DocumentExtractionException("DOCUMENT_INPUT_TOO_LARGE");
+        if (input.ReadByte() != -1) throw new IOException("Attachment grew during reading.");
         var extension = Path.GetExtension(path).ToLowerInvariant();
         var title = Path.GetFileName(path);
-        try
+        var mime = extension switch
         {
-            var (text, partial) = extension == ".pdf" ? await ReadLetterPdfAsync(bytes, token) : extension == ".docx"
-                ? (await Task.Run(() => DocxTextExtractor.Extract(bytes, token), token), false)
-                : (new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'), false);
-            if (string.IsNullOrWhiteSpace(text) || text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
-                throw new DocumentExtractionException("DOCUMENT_NO_TEXT");
-            return LetterContext.Create(state, adapter, "file", title, text, partial);
-        }
-        catch (Exception error) when (IsAttachmentReadFailure(error))
-        {
-            LogStage("letter.document.preview", "LETTER_DOCUMENT_TYPE_PREVIEW");
-            return LetterContext.Create(state, adapter, "file", title, "", false, extension[1..]);
-        }
+            ".pdf" => "application/pdf",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            _ => null,
+        };
+        if (mime is not null)
+            return LetterContext.Create(state, adapter, "file", title, "", false, extension[1..]) with
+                { Bytes = bytes, Mime = mime };
+
+        var text = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
+        if (string.IsNullOrWhiteSpace(text)) throw new EmptyLetterDocumentException();
+        if (text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
+            throw new InvalidDataException("Unsupported text control character.");
+        return LetterContext.Create(state, adapter, "file", title, text, false);
     }
 
-    private async Task<(string Text, bool Partial)> ReadLetterPdfAsync(byte[] bytes, CancellationToken token)
-    {
-        const int maxPages = 5;
-        var parser = Path.Combine(AppContext.BaseDirectory, "FgoPet.DocumentParser.exe");
-        if (!File.Exists(parser)) throw new DocumentExtractionException("DOCUMENT_PARSER_UNAVAILABLE");
-        var text = new StringBuilder();
-        var version = Convert.ToHexString(SHA256.HashData(bytes));
-        var total = maxPages;
-        var skipped = false;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(10));
-        for (var page = 1; page <= Math.Min(total, maxPages) && text.Length < LetterExcerptLimit; page++)
-        {
-            BoundedProcessResult result;
-            try
-            {
-                result = await documentRunner.RunAsync(new(parser, [page.ToString(CultureInfo.InvariantCulture)],
-                    AppContext.BaseDirectory, TimeSpan.FromSeconds(5), MaxOutputBytes: 2097152, MaxProcesses: 1)
-                    { StandardInput = bytes }, deadline.Token);
-            }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested)
-            { throw new DocumentExtractionException("DOCUMENT_PARSE_TIMEOUT"); }
-            token.ThrowIfCancellationRequested();
-            if (!result.Started || result.Exit != BoundedProcessExit.Completed || result.Truncated)
-                throw new DocumentExtractionException("DOCUMENT_PARSE_FAILED");
-            using var output = JsonDocument.Parse(result.StandardOutput, new() { MaxDepth = 8 });
-            var data = output.RootElement;
-            if (!data.GetProperty("success").GetBoolean())
-            {
-                var error = data.GetProperty("errorCode").GetString();
-                if (error == "DOCUMENT_NO_TEXT") { skipped = true; continue; }
-                if (error == "DOCUMENT_PAGE_NOT_FOUND") { total = page - 1; break; }
-                throw new DocumentExtractionException("DOCUMENT_PARSE_FAILED");
-            }
-            if (result.ExitCode != 0 || data.GetProperty("page").GetInt32() != page ||
-                data.GetProperty("sourceVersion").GetString() != version)
-                throw new DocumentExtractionException("DOCUMENT_PARSE_FAILED");
-            total = data.GetProperty("totalPages").GetInt32();
-            text.AppendLine(data.GetProperty("content").GetString());
-        }
-        return (text.ToString(), skipped || total > maxPages || text.Length >= LetterExcerptLimit);
-    }
+    private sealed class EmptyLetterDocumentException() : IOException("The document has no readable text.");
 
     private sealed record LetterContext(string Id, string RoleId, string LetterId, StageAdapterConnection Adapter,
         string Kind, string Title, string Text, bool Truncated, string? FileType)
     {
+        internal byte[]? Bytes { get; init; }
+        internal string? Mime { get; init; }
+
         internal static LetterContext Create(CompanionStageViewState state, StageAdapterConnection adapter,
             string kind, string title, string text, bool truncated, string? fileType = null)
         {

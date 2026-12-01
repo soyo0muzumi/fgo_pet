@@ -12,7 +12,7 @@ namespace FgoPet.App.Stage;
 internal sealed partial class StageR4Desktop
 {
     private LetterImage? letterImage;
-    private readonly List<SentLetterImage> sentLetterImages = [];
+    private readonly List<SentLetterAttachment> sentLetterAttachments = [];
     private bool choosingLetterImage;
     private int letterImageRevision;
 
@@ -102,23 +102,23 @@ internal sealed partial class StageR4Desktop
                 throw new IOException("Attachment directory is a reparse point.");
     }
 
-    private string StageLetterImage(LetterImage image)
+    private string StageLetterAttachment(string name, byte[] bytes)
     {
         var directory = Path.Combine(StageApplicationRuntime.ResolveStageRoot(paths), "runtime", "staged");
         RejectImageReparseDirectories(directory);
         Directory.CreateDirectory(directory);
         RejectImageReparseDirectories(directory);
-        var file = Path.Combine(directory, "letter-image-" + image.Id + (image.Mime == "image/png" ? ".png" : ".jpg"));
+        var file = Path.Combine(directory, name);
         using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
-            stream.Write(image.Bytes);
+            stream.Write(bytes);
             stream.Flush();
         }
         catch (IOException)
         {
             stream.Dispose();
-            DeleteStagedLetterImage(file);
+            DeleteStagedLetterAttachment(file);
             throw;
         }
         return file;
@@ -130,7 +130,7 @@ internal sealed partial class StageR4Desktop
         letterImage = null;
     }
 
-    private void DeleteStagedLetterImage(string file)
+    private void DeleteStagedLetterAttachment(string file)
     {
         try
         {
@@ -138,17 +138,17 @@ internal sealed partial class StageR4Desktop
             File.Delete(file);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { LogStage("letter.image.cleanup", "LETTER_IMAGE_CLEANUP_FAILED"); }
+        { LogStage("letter.attachment.cleanup", "LETTER_ATTACHMENT_CLEANUP_FAILED"); }
     }
 
-    private void ReleaseSentLetterImages(Func<SentLetterImage, bool> release)
+    private void ReleaseSentLetterAttachments(Func<SentLetterAttachment, bool> release)
     {
-        for (var i = sentLetterImages.Count - 1; i >= 0; i--)
+        for (var i = sentLetterAttachments.Count - 1; i >= 0; i--)
         {
-            var image = sentLetterImages[i];
-            if (!release(image)) continue;
-            DeleteStagedLetterImage(image.File);
-            sentLetterImages.RemoveAt(i);
+            var item = sentLetterAttachments[i];
+            if (!release(item)) continue;
+            DeleteStagedLetterAttachment(item.File);
+            sentLetterAttachments.RemoveAt(i);
         }
     }
 
@@ -159,7 +159,8 @@ internal sealed partial class StageR4Desktop
             RoleId == state.RoleId && LetterId == state.ActiveLetterId && ReferenceEquals(Adapter, adapter);
     }
 
-    private sealed record SentLetterImage(string RoleId, string LetterId, string File, DateTimeOffset Expires)
+    private sealed record SentLetterAttachment(string RoleId, string LetterId, StageAdapterConnection Adapter,
+        string File, DateTimeOffset Expires)
     {
         internal string? RunId { get; set; }
     }

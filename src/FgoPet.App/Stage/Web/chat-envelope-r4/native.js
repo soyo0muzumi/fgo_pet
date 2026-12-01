@@ -12,7 +12,7 @@ const messageOf = error => ({
   LETTER_IMAGE_UNAVAILABLE: '当前连接无法添加图片',
   LETTER_IMAGE_INVALID: '请选择可读取的 PNG 或 JPEG 图片（发送上限 4 MiB）',
   LETTER_IMAGE_STALE: '图片已失效，请重新选择',
-  LETTER_IMAGE_STAGING_FAILED: '图片暂时无法寄出，仍保留在草稿中',
+  LETTER_ATTACHMENT_STAGING_FAILED: '附件暂时无法寄出，仍保留在草稿中',
   LETTER_WINDOW_NO_TEXT: '选定窗口没有可读取的文字',
   LETTER_DOCUMENT_NO_TEXT: '文档没有可提取文字，扫描页暂不支持',
   LETTER_DOCUMENT_INVALID: '暂时无法读取这份文档，请检查格式和大小'
@@ -309,11 +309,11 @@ async function send() {
   draw({ stream: true });
   try {
     await StageHost.call('letter.send', { letterId: book.id, text, attachmentId: selectedImage?.id,
-      contextIds: selectedContexts.filter(item => !item.fileType).map(item => item.id) });
+      contextIds: selectedContexts.map(item => item.id) });
     if (current() === book) {
       ++attachmentRefresh;
       selectedImage = null;
-      selectedContexts = selectedContexts.filter(item => item.fileType);
+      selectedContexts = [];
     }
     book.draft = '';
     state.topic = null;

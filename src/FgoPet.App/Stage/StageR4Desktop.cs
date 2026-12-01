@@ -16,7 +16,6 @@ using FgoPet.Speech.Settings;
 using FgoPet.App.Settings;
 using FgoPet.App.Windowing;
 using FgoPet.Core.Geometry;
-using FgoPet.Platform.Processes;
 using FgoPet.Platform.WindowText;
 using FgoPet.StageRpc;
 using FgoPet.UiSdk;
@@ -30,8 +29,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     StageDeskKitRoutes routes, StagePerformanceRoutes performance, StageProactiveRoutes proactive,
     StageR4PreferenceStore preferences, StageRolePackData pack, IArtPackageRepository packages, IPackInstaller installer,
     IRoleActivationService activation, ICharacterSettingsStore characterSettings, ISpeechSettingsStore speech, ILogger<StageR4Desktop> log,
-    Func<TrayService> createTray, IAppLifetime lifetime, IWindowTextReader windowReader,
-    IBoundedProcessRunner documentRunner) : IDesktopAppUi, IDisposable
+    Func<TrayService> createTray, IAppLifetime lifetime, IWindowTextReader windowReader) : IDesktopAppUi, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly StageAdapterConnection Local = new("stage", "Mash Stage", "1", "local",
@@ -789,7 +787,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         if (disposed) return;
         disposed = true;
         ClearLetterAttachments();
-        ReleaseSentLetterImages(_ => true);
+        ReleaseSentLetterAttachments(_ => true);
         shutdown.Cancel();
         shutdown.Dispose();
         bridge.TurnEvent -= OnTurn;

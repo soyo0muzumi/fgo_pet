@@ -272,7 +272,7 @@ class Adapter:
             await self.client.command("turn.started", {**fields, "mainChannelId": payload["mainChannelId"]})
             context = letter.get("context")
             body = {
-                "input": gateway_input(text, payload.get("attachments") or [], self.root),
+                "input": await asyncio.to_thread(gateway_input, text, payload.get("attachments") or [], self.root),
                 "instructions": prompt_for(self.persona, self.profile, self.state.corrections(role), context, topic),
             }
             if context and context["recent"]:

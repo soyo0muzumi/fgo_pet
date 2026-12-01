@@ -54,7 +54,7 @@ internal sealed partial class StageR4Desktop
                     {
                         if (value.ValueKind != JsonValueKind.String ||
                             letterContexts.Values.FirstOrDefault(context => context.Id == value.GetString()) is not { } context ||
-                            !context.Matches(state, adapter) || context.FileType is not null || contexts.Contains(context))
+                            !context.Matches(state, adapter) || contexts.Contains(context))
                             return Fail("LETTER_IMAGE_STALE");
                         contexts.Add(context);
                     }
@@ -63,23 +63,39 @@ internal sealed partial class StageR4Desktop
                     (!CanAttachLetterImage(state) || adapter is null || run is not null || choosingLetterImage))
                     return Fail("LETTER_IMAGE_STALE");
                 if (selected is not null && (attached is null || selected != attached.Id ||
-                    !attached.Matches(state, adapter) ||
-                    sentLetterImages.Any(image => image.LetterId == letter && image.RoleId == state.RoleId)))
+                    !attached.Matches(state, adapter)))
+                    return Fail("LETTER_IMAGE_STALE");
+                if ((attached is not null || contexts.Any(context => context.Bytes is not null)) &&
+                    sentLetterAttachments.Any(item => item.LetterId == letter && item.RoleId == state.RoleId))
                     return Fail("LETTER_IMAGE_STALE");
                 var clientMessageId = $"msg_{Guid.NewGuid():N}";
                 var attachments = new List<object>();
-                string? staged = null;
-                if (attached is not null)
+                var staged = new List<string>();
+                try
                 {
-                    try { staged = StageLetterImage(attached); }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    if (attached is not null)
                     {
-                        return Fail("LETTER_IMAGE_STAGING_FAILED");
+                        var name = "letter-image-" + attached.Id + (attached.Mime == "image/png" ? ".png" : ".jpg");
+                        var file = StageLetterAttachment(name, attached.Bytes);
+                        staged.Add(file);
+                        attachments.Add(new { kind = "image", mime = attached.Mime, localPath = file });
                     }
-                    attachments.Add(new { kind = "image", mime = attached.Mime, localPath = staged });
+                    foreach (var context in contexts)
+                    {
+                        if (context.Bytes is { } bytes)
+                        {
+                            var file = StageLetterAttachment($"letter-file-{context.Id}.{context.FileType}", bytes);
+                            staged.Add(file);
+                            attachments.Add(new { kind = "file", mime = context.Mime, localPath = file, title = context.Title });
+                        }
+                        else attachments.Add(new { kind = context.Kind, mime = "text/plain", textExcerpt = context.Text });
+                    }
                 }
-                foreach (var context in contexts)
-                    attachments.Add(new { kind = context.Kind, mime = "text/plain", textExcerpt = context.Text });
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    foreach (var file in staged) DeleteStagedLetterAttachment(file);
+                    return Fail("LETTER_ATTACHMENT_STAGING_FAILED");
+                }
                 if (attachments.Count > 0)
                 {
                     if (!bridge.TrySendLetter(new
@@ -88,10 +104,11 @@ internal sealed partial class StageR4Desktop
                             topicRefId = topicId, attachments,
                         }, adapter!))
                     {
-                        if (staged is not null) DeleteStagedLetterImage(staged);
+                        foreach (var file in staged) DeleteStagedLetterAttachment(file);
                         return Fail("STAGE_OFFLINE");
                     }
-                    if (staged is not null) sentLetterImages.Add(new(state.RoleId, letter, staged, DateTimeOffset.UtcNow.AddMinutes(20)));
+                    foreach (var file in staged)
+                        sentLetterAttachments.Add(new(state.RoleId, letter, adapter!, file, DateTimeOffset.UtcNow.AddMinutes(20)));
                     if (attached is not null) ClearLetterImage();
                     foreach (var context in contexts) letterContexts.Remove(context.Kind);
                     LogStage("letter.attachment.dispatch", "LETTER_ATTACHMENT_SENT");
@@ -179,11 +196,11 @@ internal sealed partial class StageR4Desktop
         var eventLetter = Field(data, "letterId");
         if (type == "turn.started")
         {
-            foreach (var image in sentLetterImages.Where(image => image.RoleId == eventRole && image.LetterId == eventLetter))
-                image.RunId ??= eventRun;
+            foreach (var item in sentLetterAttachments.Where(item => item.RoleId == eventRole && item.LetterId == eventLetter))
+                item.RunId ??= eventRun;
         }
-        else if (type is "turn.completed" or "turn.failed" && eventRun is not null && sentLetterImages.Count > 0)
-            ReleaseSentLetterImages(image => image.RunId == eventRun && image.RoleId == eventRole && image.LetterId == eventLetter);
+        else if (type is "turn.completed" or "turn.failed" && eventRun is not null)
+            ReleaseSentLetterAttachments(item => item.RunId == eventRun && item.RoleId == eventRole && item.LetterId == eventLetter);
         var state = bridge.GetViewState();
         if (Field(data, "roleId") != state.RoleId || Field(data, "letterId") != state.ActiveLetterId) return;
         if (type == "turn.started") run = Field(data, "runId");
@@ -239,10 +256,12 @@ internal sealed partial class StageR4Desktop
     {
         var show = open.GetValueOrDefault(DeskPropKind.Letter)?.IsVisible == true;
         performance.SetHoldingLetter(pending is not null && !show);
-        if (sentLetterImages.Count > 0)
+        if (sentLetterAttachments.Count > 0)
         {
+            var current = bridge.GetViewState();
             var now = DateTimeOffset.UtcNow;
-            ReleaseSentLetterImages(image => image.Expires <= now);
+            ReleaseSentLetterAttachments(item => item.Expires <= now || item.RoleId != current.RoleId ||
+                item.LetterId != current.ActiveLetterId || !ReferenceEquals(item.Adapter, bridge.ConnectedAdapter));
         }
         if (letterImage is { } attachment && !attachment.Matches(bridge.GetViewState(), bridge.ConnectedAdapter))
             ClearLetterImage();

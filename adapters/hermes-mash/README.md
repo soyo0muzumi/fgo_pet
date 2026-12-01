@@ -51,6 +51,7 @@ Enable `proactive_only` or `all_replies` to use the configured Hermes TTS provid
 ## State and protocol
 
 - Stage discovery uses `runtime/stage-endpoint.json` below `FGO_PET_STAGE_ROOT` or the standard Windows Stage root. Audio goes under the same root at `runtime/tts-cache/`.
+- Selected PDF and DOCX files are staged under the same root at `runtime/staged/` when sending a letter. The adapter supplies only a bounded excerpt to Hermes. DOCX uses the standard library. PDF requires `pypdf` in the adapter's Python environment, available through the `hermes-mash[pdf]` extra. If it is absent, the turn returns `DOCUMENT_PARSER_UNAVAILABLE`.
 - Adapter data lives in `HERMES_HOME/mash-data/<roleId>/`. Each role's history and revision are stored together in an atomically replaced `letters.json`. The journal and its correction records are committed together in `journal.json`.
 - Main Channel identity stays stable across letters. Tear and branch create a new Hermes API session with a bounded source preview and recent turns. Hermes keeps its own context window and memory retention. Deleting a letter removes the adapter archive and returns a versioned Stage receipt.
 - A memo receipt acknowledges the durable adapter journal and correction overlay. Every turn includes the overlay and current Stage profile. Exact matches in native curated memory are also updated or removed when possible.

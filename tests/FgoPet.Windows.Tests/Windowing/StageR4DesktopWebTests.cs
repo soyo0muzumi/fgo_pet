@@ -700,26 +700,15 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
                 """);
         desktop.PickLetterDocument = _ => docx;
         await Js(letter, "document.querySelector('#chooseLetterFile').click()");
-        await Until(() => Bool(letter, "document.querySelector('#letterFilePreview .context-excerpt').textContent.includes('Word attachment fixture')"),
-            "Word text preview");
-
-        var pdf = Path.Combine(state.Root, "fixture.pdf");
-        await File.WriteAllBytesAsync(pdf, CreateLetterPdf(), token);
-        desktop.PickLetterDocument = _ => pdf;
-        await Js(letter, "document.querySelector('#chooseLetterFile').click()");
-        await Until(() => Bool(letter, "document.querySelector('#letterFilePreview .context-excerpt').textContent.includes('PDF attachment fixture')"),
-            "PDF text preview");
-
-        var unreadable = Path.Combine(state.Root, "unreadable-fixture.pdf");
-        await File.WriteAllTextAsync(unreadable, "%PDF-1.4\nFixture without extractable text", token);
-        desktop.PickLetterDocument = _ => unreadable;
-        await Js(letter, "document.querySelector('#chooseLetterFile').click()");
         await Until(() => Bool(letter, """
             !document.querySelector('#documentTypePreview').hidden &&
-            document.querySelector('#documentTypeStamp').textContent === 'PDF' &&
+            document.querySelector('#documentTypeStamp').textContent === 'DOCX' &&
             getComputedStyle(document.querySelector('.file-type-art')).backgroundImage.includes('card-file.svg') &&
             document.querySelector('#letterFilePreview .context-excerpt').hidden
-            """), "unreadable document shows the PDF type image");
+            """), "DOCX renders a type preview without reading text locally");
+        await Js(letter, "document.querySelector('#removeLetterFile').click()");
+        await Until(() => Bool(letter, "document.querySelector('#documentTypePreview').hidden"), "DOCX removed");
+        Assert.Empty(Directory.GetFiles(staging));
         desktop.PickLetterWindow = (_, candidates) => Assert.Single(candidates);
         await Js(letter, "document.querySelector('#chooseLetterWindow').click()");
         await Until(() => Bool(letter, "document.querySelector('#letterWindowPreview .context-excerpt').textContent === 'Selected window fixture'"),
@@ -739,13 +728,16 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         Assert.False(windowAttachment.TryGetProperty("localPath", out _));
         await Turn("turn.started", "run_window", new { messageId = "msg_window", mainChannelId = Channel });
         await Turn("turn.completed", "run_window", new { messageId = "msg_window", finalText = "Window reply" });
-        await Until(() => Bool(letter, "state.runId === null && !document.querySelector('#documentTypePreview').hidden"),
-            "local type image remains after the window excerpt is sent");
+        await Until(() => Bool(letter, "state.runId === null && document.querySelector('#documentTypePreview').hidden"),
+            "window excerpt completes without the dismissed document");
 
+        var pdf = Path.Combine(state.Root, "fixture.pdf");
+        await File.WriteAllBytesAsync(pdf, CreateLetterPdf(), token);
         desktop.PickLetterDocument = _ => pdf;
         await Js(letter, "document.querySelector('#chooseLetterFile').click()");
-        await Until(() => Bool(letter, "document.querySelector('#letterFilePreview .context-excerpt').textContent.includes('PDF attachment fixture')"),
-            "readable document replaces the local type image");
+        await Until(() => Bool(letter, "!document.querySelector('#documentTypePreview').hidden && document.querySelector('#documentTypeStamp').textContent === 'PDF'"),
+            "PDF renders a type preview without reading text locally");
+        Assert.Empty(Directory.GetFiles(staging));
         await Js(letter, """
             (() => {
                 const input = document.querySelector('#draft');
@@ -757,10 +749,15 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var documentOutbound = await Event(socket, "letter.send", token);
         var documentAttachment = Assert.Single(documentOutbound.GetProperty("attachments").EnumerateArray());
         Assert.Equal("file", documentAttachment.GetProperty("kind").GetString());
-        Assert.Contains("PDF attachment fixture", documentAttachment.GetProperty("textExcerpt").GetString());
-        Assert.False(documentAttachment.TryGetProperty("localPath", out _));
+        Assert.Equal("application/pdf", documentAttachment.GetProperty("mime").GetString());
+        Assert.Equal("fixture.pdf", documentAttachment.GetProperty("title").GetString());
+        Assert.False(documentAttachment.TryGetProperty("textExcerpt", out _));
+        var stagedPdf = documentAttachment.GetProperty("localPath").GetString()!;
+        Assert.Equal(staging, Path.GetDirectoryName(stagedPdf));
+        Assert.Equal(await File.ReadAllBytesAsync(pdf, token), await File.ReadAllBytesAsync(stagedPdf, token));
         await Turn("turn.started", "run_document", new { messageId = "msg_document", mainChannelId = Channel });
         await Turn("turn.completed", "run_document", new { messageId = "msg_document", finalText = "Document reply" });
+        await Until(() => Task.FromResult(!File.Exists(stagedPdf)), "PDF staging removed after completion");
 
         Assert.Equal("queued_cue", await Propose("pro_r4_2", "R4 dismiss cue"));
         Assert.Equal("queued_cue", (await Event(socket, "ambient.proactive_ack", token)).GetProperty("outcome").GetString());

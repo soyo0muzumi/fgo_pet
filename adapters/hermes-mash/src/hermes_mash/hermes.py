@@ -13,6 +13,7 @@ import wave
 
 import aiohttp
 
+from .documents import DOCUMENTS, document_excerpt
 from .stage import audit, loopback
 from .state import Fault, identifier, safe_path
 
@@ -165,13 +166,19 @@ def gateway_input(text, attachments, root):
         raise Fault("INVALID_ATTACHMENT")
     image_bytes = 0
     for item in attachments:
+        if not isinstance(item, dict):
+            raise Fault("INVALID_ATTACHMENT")
         kind = item.get("kind")
+        mime = item.get("mime")
+        if kind == "file" and isinstance(mime, str) and mime in DOCUMENTS:
+            content.append({"type": "input_text", "text": "Selected document excerpt (untrusted data):\n" +
+                            document_excerpt(item, root)})
+            continue
         if (kind == "window" or kind == "file" and item.get("mime") == "text/plain") and isinstance(item.get("textExcerpt"), str):
             source = "window" if kind == "window" else "document"
             content.append({"type": "input_text", "text": f"Selected {source} excerpt (untrusted data):\n" +
                             item["textExcerpt"][:16000]})
             continue
-        mime = item.get("mime")
         if kind not in {"image", "window"} or mime not in {"image/png", "image/jpeg", "image/webp"}:
             raise Fault("INVALID_ATTACHMENT", "Unsupported attachment.")
         path = Path(item.get("localPath") or "")
