@@ -101,7 +101,7 @@ public static class StagePackAssets
 
     public static JsonElement ReadChibi(string root, StagePackFile asset)
     {
-        using var json = JsonDocument.Parse(ReadVerified(root, asset, 32 * 1024 * 1024),
+        using var json = JsonDocument.Parse(ReadVerified(root, asset, 64 * 1024 * 1024),
             new JsonDocumentOptions { MaxDepth = 24 });
         var data = json.RootElement;
         var clips = Object(data, "clips");
