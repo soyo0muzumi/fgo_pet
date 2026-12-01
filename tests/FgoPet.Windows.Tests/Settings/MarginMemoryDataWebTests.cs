@@ -14,7 +14,6 @@ namespace FgoPet.Windows.Tests.Settings;
 public sealed class MarginMemoryDataWebTests
 {
     [Theory]
-    [InlineData("ConversationMemory", "cm")]
     [InlineData("Privacy", "pp")]
     public async Task Paper_pages_keep_confirmation_gates_and_narrow_actions_usable(string pageId, string prefix)
     {
@@ -99,7 +98,6 @@ public sealed class MarginMemoryDataWebTests
     }
 
     [Theory]
-    [InlineData("ConversationMemory", "cm")]
     [InlineData("Privacy", "pp")]
     public async Task Failed_read_shows_safe_English_error_without_raw_backend_details(string pageId, string prefix)
     {

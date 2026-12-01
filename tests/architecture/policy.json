@@ -20,16 +20,10 @@
       "role": "host"
     },
     {
-      "path": "plugins/FgoPet.Plugin.Reminders/FgoPet.Plugin.Reminders.csproj",
-      "module": "reminders",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "tests/FgoPet.Plugin.Reminders.Tests/FgoPet.Plugin.Reminders.Tests.csproj",
-      "module": "tests",
-      "layer": "test",
-      "role": "test"
+      "path": "tools/scripts/mash-hermes/launcher/Mash.Hermes.Launcher.csproj",
+      "module": "mash-launcher",
+      "layer": "host",
+      "role": "host"
     },
     {
       "path": "tools/integrations/token-meter-validation/FgoPet.TokenMeter.Validation.csproj",
@@ -50,85 +44,13 @@
       "role": "host"
     },
     {
-      "path": "plugins/FgoPet.Plugin.Understanding/Core/FgoPet.Plugin.Understanding.Core.csproj",
-      "module": "understanding",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Understanding/Desktop/FgoPet.Plugin.Understanding.Desktop.csproj",
-      "module": "understanding",
-      "layer": "desktop",
-      "role": "production"
-    },
-    {
-      "path": "tests/FgoPet.Plugin.Understanding.Tests/FgoPet.Plugin.Understanding.Tests.csproj",
-      "module": "tests",
-      "layer": "test",
-      "role": "test"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.WebSearch/FgoPet.Plugin.WebSearch.csproj",
-      "module": "web-search",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.SocialSources/FgoPet.Plugin.SocialSources.csproj",
-      "module": "social-sources",
-      "layer": "application",
-      "role": "production"
-    },
-    {
       "path": "plugins/FgoPet.Plugin.DesktopContext/FgoPet.Plugin.DesktopContext.csproj",
       "module": "desktop-context",
       "layer": "application",
       "role": "production"
     },
     {
-      "path": "plugins/FgoPet.Plugin.Browser/FgoPet.Plugin.Browser.csproj",
-      "module": "browser",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Documents/Parser/FgoPet.DocumentParser.csproj",
-      "module": "documents",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Workspace/FgoPet.Plugin.Workspace.csproj",
-      "module": "workspace",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Shell/FgoPet.Plugin.Shell.csproj",
-      "module": "shell",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Documents/FgoPet.Plugin.Documents.csproj",
-      "module": "documents",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Skills/FgoPet.Plugin.Skills.csproj",
-      "module": "skills",
-      "layer": "application",
-      "role": "production"
-    },
-    {
       "path": "tests/FgoPet.Capability.Tests/FgoPet.Capability.Tests.csproj",
-      "module": "tests",
-      "layer": "test",
-      "role": "test"
-    },
-    {
-      "path": "tests/FgoPet.Agent.Tests/FgoPet.Agent.Tests.csproj",
       "module": "tests",
       "layer": "test",
       "role": "test"
@@ -182,54 +104,6 @@
       "role": "host"
     },
     {
-      "path": "plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentProtocol/FgoPet.AgentProtocol.csproj",
-      "module": "agent-backend",
-      "layer": "contract",
-      "role": "production"
-    },
-    {
-      "path": "plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentRelay/FgoPet.AgentRelay.csproj",
-      "module": "agent-backend",
-      "layer": "implementation",
-      "role": "production"
-    },
-    {
-      "path": "plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentRuntime/FgoPet.AgentRuntime.csproj",
-      "module": "agent-backend",
-      "layer": "implementation",
-      "role": "production"
-    },
-    {
-      "path": "plugins/providers/FgoPet.Provider.Codex/FgoPet.CodexAdapter/FgoPet.CodexAdapter.csproj",
-      "module": "agent-backend",
-      "layer": "implementation",
-      "role": "production"
-    },
-    {
-      "path": "tests/FgoPet.AgentProtocol.Tests/FgoPet.AgentProtocol.Tests.csproj",
-      "module": "tests",
-      "layer": "test",
-      "role": "test"
-    },
-    {
-      "path": "tests/FgoPet.AgentRelay.Tests/FgoPet.AgentRelay.Tests.csproj",
-      "module": "tests",
-      "layer": "test",
-      "role": "test"
-    },
-    {
-      "path": "tests/FgoPet.AgentRuntime.Tests/FgoPet.AgentRuntime.Tests.csproj",
-      "module": "tests",
-      "layer": "test",
-      "role": "test"
-    },
-    {
-      "path": "tests/FgoPet.CodexAdapter.Tests/FgoPet.CodexAdapter.Tests.csproj",
-      "module": "tests",
-      "layer": "test",
-      "role": "test"
-    },
-    {
       "path": "plugins/FgoPet.Plugin.Content/Desktop/FgoPet.Character.csproj",
       "module": "character",
       "layer": "desktop",
@@ -238,12 +112,6 @@
     {
       "path": "plugins/FgoPet.Plugin.Dialogue/FgoPet.Dialogue.csproj",
       "module": "conversation",
-      "layer": "desktop",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Memory/Desktop/FgoPet.Memory.csproj",
-      "module": "memory",
       "layer": "desktop",
       "role": "production"
     },
@@ -374,45 +242,9 @@
       "role": "production"
     },
     {
-      "path": "plugins/FgoPet.Plugin.Memory/Core/FgoPet.Plugin.Memory.Core.csproj",
-      "module": "memory",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "tests/FgoPet.Plugin.Memory.Tests/FgoPet.Plugin.Memory.Tests.csproj",
-      "module": "memory-tests",
-      "layer": "test",
-      "role": "test"
-    },
-    {
       "path": "plugins/FgoPet.Plugin.Speech/Core/FgoPet.Plugin.Speech.Core.csproj",
       "module": "speech",
       "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/providers/FgoPet.Provider.IndexTts/FgoPet.Provider.IndexTts.csproj",
-      "module": "speech-provider",
-      "layer": "implementation",
-      "role": "production"
-    },
-    {
-      "path": "plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentBackend.Contracts/FgoPet.AgentBackend.Contracts.csproj",
-      "module": "agent-backend",
-      "layer": "contract",
-      "role": "production"
-    },
-    {
-      "path": "plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentBackend.Windows/FgoPet.AgentBackend.Windows.csproj",
-      "module": "agent-backend",
-      "layer": "implementation",
-      "role": "production"
-    },
-    {
-      "path": "plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentBackend.Desktop/FgoPet.AgentBackend.Desktop.csproj",
-      "module": "agent-backend",
-      "layer": "desktop",
       "role": "production"
     },
     {
@@ -444,42 +276,44 @@
       "module": "platform",
       "layer": "implementation",
       "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Qq/FgoPet.Plugin.Qq.csproj",
-      "module": "qq",
-      "layer": "application",
-      "role": "production"
-    },
-    {
-      "path": "plugins/FgoPet.Plugin.Qq/Desktop/FgoPet.Plugin.Qq.Desktop.csproj",
-      "module": "qq",
-      "layer": "desktop",
-      "role": "production"
-    },
-    {
-      "path": "tests/FgoPet.Qq.Tests/FgoPet.Qq.Tests.csproj",
-      "module": "tests",
-      "layer": "test",
-      "role": "test"
     }
   ],
   "dependencyRules": [
     {
       "id": "stage-conformance-to-rpc",
-      "fromModules": ["stage-conformance"],
-      "fromLayers": ["host"],
-      "toModules": ["stage-rpc"],
-      "toLayers": ["application"],
-      "kinds": ["compile"]
+      "fromModules": [
+        "stage-conformance"
+      ],
+      "fromLayers": [
+        "host"
+      ],
+      "toModules": [
+        "stage-rpc"
+      ],
+      "toLayers": [
+        "application"
+      ],
+      "kinds": [
+        "compile"
+      ]
     },
     {
       "id": "stage-rpc-to-companion-contracts",
-      "fromModules": ["stage-rpc"],
-      "fromLayers": ["application"],
-      "toModules": ["kernel"],
-      "toLayers": ["application"],
-      "kinds": ["compile"]
+      "fromModules": [
+        "stage-rpc"
+      ],
+      "fromLayers": [
+        "application"
+      ],
+      "toModules": [
+        "kernel"
+      ],
+      "toLayers": [
+        "application"
+      ],
+      "kinds": [
+        "compile"
+      ]
     },
     {
       "id": "todo-ui-to-owned-application",
@@ -557,25 +391,13 @@
     {
       "id": "capabilities-to-neutral-contracts",
       "fromModules": [
-        "qq",
-        "web-search",
-        "social-sources",
         "desktop-context",
-        "browser",
-        "shell",
-        "documents",
-        "workspace",
-        "skills",
         "conversation",
         "character",
         "todo",
         "focus",
-        "memory",
         "speech",
-        "agent-backend",
-        "kernel",
-        "understanding",
-        "reminders"
+        "kernel"
       ],
       "fromLayers": [
         "application",
@@ -598,17 +420,13 @@
     {
       "id": "capability-ui-to-ui-sdk",
       "fromModules": [
-        "qq",
         "character",
         "todo",
         "focus",
-        "memory",
         "speech",
         "conversation",
         "desktop",
-        "agent-backend",
-        "rendering",
-        "understanding"
+        "rendering"
       ],
       "fromLayers": [
         "desktop",
@@ -656,7 +474,6 @@
         "host"
       ],
       "toModules": [
-        "qq",
         "desktop",
         "kernel",
         "stage-rpc",
@@ -665,24 +482,13 @@
         "ui",
         "todo",
         "focus",
-        "memory",
         "character",
         "speech",
-        "agent-backend",
         "content",
         "rendering",
         "conversation",
         "settings-host",
-        "documents",
-        "workspace",
-        "shell",
-        "skills",
-        "browser",
-        "web-search",
-        "social-sources",
-        "desktop-context",
-        "understanding",
-        "reminders"
+        "desktop-context"
       ],
       "toLayers": [
         "host",
@@ -751,60 +557,6 @@
       ]
     },
     {
-      "id": "memory-to-owned-storage",
-      "fromModules": [
-        "memory"
-      ],
-      "fromLayers": [
-        "application"
-      ],
-      "toModules": [
-        "platform"
-      ],
-      "toLayers": [
-        "implementation"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "memory-to-kernel-lifetime",
-      "fromModules": [
-        "memory"
-      ],
-      "fromLayers": [
-        "application"
-      ],
-      "toModules": [
-        "kernel"
-      ],
-      "toLayers": [
-        "application"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "memory-ui-to-owned-application",
-      "fromModules": [
-        "memory"
-      ],
-      "fromLayers": [
-        "desktop"
-      ],
-      "toModules": [
-        "memory"
-      ],
-      "toLayers": [
-        "application"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
       "id": "extensibility-to-neutral-platform-contracts",
       "fromModules": [
         "extensibility"
@@ -841,24 +593,6 @@
       ]
     },
     {
-      "id": "speech-providers-to-published-contracts",
-      "fromModules": [
-        "speech-provider"
-      ],
-      "fromLayers": [
-        "implementation"
-      ],
-      "toModules": [
-        "speech"
-      ],
-      "toLayers": [
-        "contract"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
       "id": "speech-provider-neutral-secrets",
       "fromModules": [
         "speech"
@@ -869,116 +603,6 @@
       ],
       "toModules": [
         "platform"
-      ],
-      "toLayers": [
-        "contract"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "app-to-statically-selected-speech-providers",
-      "fromModules": [
-        "bootstrap"
-      ],
-      "fromLayers": [
-        "host"
-      ],
-      "toModules": [
-        "speech-provider"
-      ],
-      "toLayers": [
-        "implementation"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "agent-backend-to-owned-platform-storage",
-      "fromModules": [
-        "agent-backend"
-      ],
-      "fromLayers": [
-        "implementation"
-      ],
-      "toModules": [
-        "platform"
-      ],
-      "toLayers": [
-        "implementation"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "agent-backend-internal-services",
-      "fromModules": [
-        "agent-backend"
-      ],
-      "fromLayers": [
-        "implementation"
-      ],
-      "toModules": [
-        "agent-backend"
-      ],
-      "toLayers": [
-        "contract",
-        "implementation"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "agent-backend-to-process-lifecycle",
-      "fromModules": [
-        "agent-backend"
-      ],
-      "fromLayers": [
-        "implementation"
-      ],
-      "toModules": [
-        "kernel"
-      ],
-      "toLayers": [
-        "application"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "backend-administration-to-owned-backend",
-      "fromModules": [
-        "agent-backend"
-      ],
-      "fromLayers": [
-        "desktop"
-      ],
-      "toModules": [
-        "agent-backend"
-      ],
-      "toLayers": [
-        "contract",
-        "implementation"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "settings-document-to-backend-settings-contract",
-      "fromModules": [
-        "desktop"
-      ],
-      "fromLayers": [
-        "host"
-      ],
-      "toModules": [
-        "agent-backend"
       ],
       "toLayers": [
         "contract"
@@ -1065,24 +689,6 @@
       ]
     },
     {
-      "id": "memory-presentation-to-conversation-lifetime-owner",
-      "fromModules": [
-        "memory"
-      ],
-      "fromLayers": [
-        "desktop"
-      ],
-      "toModules": [
-        "kernel"
-      ],
-      "toLayers": [
-        "application"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
       "id": "data-management-to-package-reader",
       "fromModules": [
         "desktop"
@@ -1146,8 +752,6 @@
       ],
       "toModules": [
         "kernel",
-        "memory",
-        "agent-backend",
         "platform",
         "speech"
       ],
@@ -1226,83 +830,6 @@
       ],
       "toLayers": [
         "contract"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "understanding-to-owner-ports-and-storage",
-      "fromModules": [
-        "understanding"
-      ],
-      "fromLayers": [
-        "application"
-      ],
-      "toModules": [
-        "kernel",
-        "platform"
-      ],
-      "toLayers": [
-        "application",
-        "implementation"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "understanding-presentation-to-owned-core-and-source-ports",
-      "fromModules": [
-        "understanding"
-      ],
-      "fromLayers": [
-        "desktop"
-      ],
-      "toModules": [
-        "understanding",
-        "kernel"
-      ],
-      "toLayers": [
-        "application"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "reminders-to-owned-storage-and-lifetime",
-      "fromModules": [
-        "reminders"
-      ],
-      "fromLayers": [
-        "application"
-      ],
-      "toModules": [
-        "kernel",
-        "platform"
-      ],
-      "toLayers": [
-        "application",
-        "implementation"
-      ],
-      "kinds": [
-        "compile"
-      ]
-    },
-    {
-      "id": "qq-presentation-to-owned-channel",
-      "fromModules": [
-        "qq"
-      ],
-      "fromLayers": [
-        "desktop"
-      ],
-      "toModules": [
-        "qq"
-      ],
-      "toLayers": [
-        "application"
       ],
       "kinds": [
         "compile"

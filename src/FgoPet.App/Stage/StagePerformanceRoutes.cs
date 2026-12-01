@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Windows.Threading;
 using FgoPet.App.Runtime;
 using FgoPet.App.Speech;
-using FgoPet.App.Windowing;
 using FgoPet.Core.Portraits;
 using FgoPet.Core.Speech;
 using FgoPet.Kernel.Companion;
@@ -20,7 +19,6 @@ internal sealed class StagePerformanceRoutes : IDisposable
     private readonly AppRuntime runtime;
     private readonly Dispatcher dispatcher;
     private readonly CompanionPresentation presentation;
-    private readonly PortraitWindowCoordinator portrait;
     private readonly ISpeechSettingsStore settings;
     private readonly ProcessLifetime lifetime;
     private readonly StageAnimationCoordinator animation;
@@ -30,13 +28,12 @@ internal sealed class StagePerformanceRoutes : IDisposable
     private readonly ConcurrentDictionary<string, Playback> speaking = new(StringComparer.Ordinal);
 
     internal StagePerformanceRoutes(AppRuntime runtime, Dispatcher dispatcher, CompanionPresentation presentation,
-        PortraitWindowCoordinator portrait, ISpeechSettingsStore settings, ProcessLifetime lifetime,
+        ISpeechSettingsStore settings, ProcessLifetime lifetime,
         StageAnimationCoordinator animation, StageAudioCache cache, StageAudioMouthPlayer player, Func<bool> voiceEnabled)
     {
         this.runtime = runtime;
         this.dispatcher = dispatcher;
         this.presentation = presentation;
-        this.portrait = portrait;
         this.settings = settings;
         this.lifetime = lifetime;
         this.animation = animation;
@@ -44,7 +41,6 @@ internal sealed class StagePerformanceRoutes : IDisposable
         this.player = player;
         this.voiceEnabled = voiceEnabled;
         player.Interrupted += OnSpeechInterrupted;
-        portrait.DragStateChanged += OnDragStateChanged;
         runtime.ActiveRoleChanged += OnRoleChanged;
     }
 
@@ -147,12 +143,6 @@ internal sealed class StagePerformanceRoutes : IDisposable
     private void OnRoleChanged(object? sender, AppStateChangedEventArgs<ActiveRoleState> args) =>
         player.Interrupt(StageSpeechInterruption.RoleSwitched);
 
-    private void OnDragStateChanged(bool dragged)
-    {
-        animation.SetPhysicalInteraction(dragged ? "dragged" : null);
-        if (dragged) player.Interrupt(StageSpeechInterruption.UserStop);
-    }
-
     private void OnSpeechInterrupted(string speechId, StageSpeechInterruption reason)
     {
         if (!speaking.TryGetValue(speechId, out var playback)) return;
@@ -169,7 +159,6 @@ internal sealed class StagePerformanceRoutes : IDisposable
     public void Dispose()
     {
         runtime.ActiveRoleChanged -= OnRoleChanged;
-        portrait.DragStateChanged -= OnDragStateChanged;
         player.Interrupted -= OnSpeechInterrupted;
         player.Dispose();
     }

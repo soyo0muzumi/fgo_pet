@@ -7,15 +7,15 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.1"><PrivateAssets>all</PrivateAssets></PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.WebSearch/FgoPet.Plugin.WebSearch.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.SocialSources/FgoPet.Plugin.SocialSources.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Browser/FgoPet.Plugin.Browser.csproj" />
+
+
+
     <ProjectReference Include="../../plugins/FgoPet.Plugin.DesktopContext/FgoPet.Plugin.DesktopContext.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Skills/FgoPet.Plugin.Skills.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Workspace/FgoPet.Plugin.Workspace.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Documents/FgoPet.Plugin.Documents.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Shell/FgoPet.Plugin.Shell.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Memory/Core/FgoPet.Plugin.Memory.Core.csproj" />
+
+
+
+
+
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Focus/Core/FgoPet.Plugin.Focus.Core.csproj" />
     <ProjectReference Include="../../src/FgoPet.Platform/Windows/FgoPet.Platform.Windows.csproj" />
     <ProjectReference Include="../../src/FgoPet.Kernel/FgoPet.Kernel.csproj" />

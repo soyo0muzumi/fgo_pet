@@ -2,12 +2,9 @@ using System.Text.Json;
 using FgoPet.Character.Settings;
 using FgoPet.Core.Settings;
 using FgoPet.Core.Speech;
-using FgoPet.Dialogue.Settings;
-using FgoPet.Memory.Settings;
 using FgoPet.Platform.Settings;
 using FgoPet.Speech.Settings;
 using FgoPet.UiFoundation.Theming;
-using FgoPet.Work.Execution.Settings;
 using Xunit;
 
 namespace FgoPet.SettingsHost.Tests;
@@ -26,22 +23,6 @@ public sealed class ApplicationSettingsCoordinatorTests
         { "{\"mash_kyrielight\":{\"show_status\":null}}" },
         { $"{{\"mash_kyrielight\":{{\"greeting\":\"{new string('x', 257)}\"}}}}" },
     };
-
-    [Fact]
-    public void Saving_dialogue_preserves_every_other_section()
-    {
-        var json = ReadFixture("settings-v2-complete.json");
-        var document = new MemoryDocumentStore(json);
-        var coordinator = new ApplicationSettingsCoordinator(document);
-        var dialogue = (IDialogueSettingsStore)coordinator;
-
-        dialogue.Save(dialogue.Load() with { ShowReasoning = true });
-
-        var decoded = new SettingsDocumentV2Codec().Deserialize(document.Read()!);
-        Assert.True(decoded.Dialogue.ShowReasoning);
-        Assert.Equal("fixture.package", decoded.Character.Selection!.PackageId);
-        Assert.True(decoded.WorkExecution.AgentConnection.Enabled);
-    }
 
     [Fact]
     public void Invalid_live_document_is_quarantined_but_invalid_restore_is_not()
@@ -86,8 +67,6 @@ public sealed class ApplicationSettingsCoordinatorTests
         Assert.Equal(1, live.QuarantineCount);
         Assert.Null(live.Read());
 
-        Assert.True(((IDialogueSettingsStore)coordinator).Load().ShowReasoning);
-        Assert.True(((IMemorySettingsStore)coordinator).Load().Enabled);
         Assert.Equal(AppTheme.FgoLight, ((IThemeSettingsStore)coordinator).Load().Theme);
         Assert.Equal(1, live.QuarantineCount);
     }
@@ -120,9 +99,9 @@ public sealed class ApplicationSettingsCoordinatorTests
         var json = ReadFixture("settings-v2-complete.json");
         var document = new MemoryDocumentStore(json) { FailWrites = true };
         var coordinator = new ApplicationSettingsCoordinator(document);
-        var memory = (IMemorySettingsStore)coordinator;
+        var speech = (ISpeechSettingsStore)coordinator;
 
-        Assert.Throws<IOException>(() => memory.Save(new MemorySettings(true)));
+        Assert.Throws<IOException>(() => speech.Save(SpeechSettings.Defaults));
         Assert.Equal(json, document.Read());
     }
 
@@ -132,9 +111,6 @@ public sealed class ApplicationSettingsCoordinatorTests
         Action<ApplicationSettingsCoordinator>[] saveNull =
         [
             coordinator => ((ICharacterSettingsStore)coordinator).Save(null!),
-            coordinator => ((IDialogueSettingsStore)coordinator).Save(null!),
-            coordinator => ((IMemorySettingsStore)coordinator).Save(null!),
-            coordinator => ((IWorkExecutionSettingsStore)coordinator).Save(null!),
             coordinator => ((ISpeechSettingsStore)coordinator).Save(null!),
             coordinator => ((IThemeSettingsStore)coordinator).Save(null!),
         ];
@@ -152,77 +128,6 @@ public sealed class ApplicationSettingsCoordinatorTests
     }
 
     [Fact]
-    public void Concurrent_section_writes_block_before_the_store_and_preserve_both_updates()
-    {
-        var initialDocument = ReadFixture("settings-v2-complete.json");
-        Assert.False(new SettingsDocumentV2Codec().Deserialize(initialDocument).Memory.Enabled);
-        var document = new BlockingFirstReadDocumentStore(initialDocument);
-        var coordinator = new ApplicationSettingsCoordinator(document);
-        Exception? firstFailure = null;
-        Exception? secondFailure = null;
-        using var secondOperationAttempting = new ManualResetEventSlim(false);
-        var first = new Thread(() =>
-        {
-            try
-            {
-                ((IMemorySettingsStore)coordinator).Save(new MemorySettings(true));
-            }
-            catch (Exception error)
-            {
-                firstFailure = error;
-            }
-        }) { IsBackground = true };
-        var second = new Thread(() =>
-        {
-            secondOperationAttempting.Set();
-            try
-            {
-                ((IDialogueSettingsStore)coordinator).Save(new DialogueSettings(null, true));
-            }
-            catch (Exception error)
-            {
-                secondFailure = error;
-            }
-        }) { IsBackground = true };
-
-        first.Start();
-        var firstEntered = document.FirstReadEntered.Wait(TimeSpan.FromSeconds(5));
-        var secondStarted = false;
-        if (firstEntered)
-        {
-            second.Start();
-            secondStarted = true;
-        }
-
-        var secondAttempting = secondStarted
-            && secondOperationAttempting.Wait(TimeSpan.FromSeconds(5));
-        var contentionObserved = secondAttempting
-            && SpinWait.SpinUntil(
-                () => IsWaiting(second) || document.ReadCount > 1 || !second.IsAlive,
-                TimeSpan.FromSeconds(5));
-        var secondBlocked = secondStarted && IsWaiting(second);
-        var readsWhileFirstBlocked = document.ReadCount;
-
-        document.ReleaseFirstRead.Set();
-        var firstCompleted = first.Join(TimeSpan.FromSeconds(5));
-        var secondCompleted = !secondStarted || second.Join(TimeSpan.FromSeconds(5));
-
-        Assert.True(firstEntered, "First write did not enter the document read.");
-        Assert.True(secondAttempting, "Second write did not start attempting the coordinator.");
-        Assert.True(contentionObserved, "Second write neither blocked nor reached the document store.");
-        Assert.True(secondBlocked, "Second write was not blocked by the coordinator lock.");
-        Assert.Equal(1, readsWhileFirstBlocked);
-        Assert.True(firstCompleted, "First write did not complete after release.");
-        Assert.True(secondCompleted, "Second write did not complete after the first write.");
-        Assert.Null(firstFailure);
-        Assert.Null(secondFailure);
-
-        var decoded = new SettingsDocumentV2Codec().Deserialize(document.Read()!);
-        Assert.True(decoded.Memory.Enabled);
-        Assert.True(decoded.Dialogue.ShowReasoning);
-    }
-
-    [Fact]
     public void Document_facade_exports_the_live_document_and_reports_restore_pairing()
     {
         var document = new MemoryDocumentStore(ReadFixture("settings-v2-complete.json"));
@@ -233,7 +138,7 @@ public sealed class ApplicationSettingsCoordinatorTests
 
         Assert.Equal("memory://settings.json", facade.Location);
         Assert.Equal("fixture.package", exported.Character.Selection!.PackageId);
-        Assert.True(metadata.AgentPairingRequired);
+        Assert.False(metadata.AgentPairingRequired);
     }
 
     [Fact]
@@ -311,7 +216,7 @@ public sealed class ApplicationSettingsCoordinatorTests
         var restored = new ApplicationSettingsCoordinator(restoredStore);
         AssertMetadataOnlyVoices(((ISpeechSettingsStore)restored).Load().Connection);
 
-        ((IMemorySettingsStore)restored).Save(new MemorySettings(false));
+        ((IThemeSettingsStore)restored).Save(new ThemeSettings(AppTheme.FgoLight));
 
         AssertMetadataOnlyVoices(((ISpeechSettingsStore)restored).Load().Connection);
         Assert.DoesNotContain(firstPath, restoredStore.Read(), StringComparison.Ordinal);

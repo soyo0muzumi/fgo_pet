@@ -4,7 +4,6 @@ param(
     [string]$OutputDirectory = 'artifacts/releases/wp4',
     [string]$StandaloneZip,
     [string]$Live2DRuntime,
-    [string]$LegacyWebSearchRuntime = $env:FGOPET_WEB_SEARCH_RUNTIME,
     [Parameter(Mandatory)][string]$HermesSource,
     [Parameter(Mandatory)][string]$PythonHome,
     [Parameter(Mandatory)][string]$HermesSitePackages
@@ -16,7 +15,7 @@ $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $output = [IO.Path]::GetFullPath($OutputDirectory, $repo)
 $staging = New-MashReleaseDirectory -Repository $repo -OutputDirectory $output
 if (!$StandaloneZip) {
-    $StandaloneZip = & (Join-Path $PSScriptRoot 'build-mash-stage-standalone.ps1') -OutputDirectory $output -Live2DRuntime $Live2DRuntime -LegacyWebSearchRuntime $LegacyWebSearchRuntime
+    $StandaloneZip = & (Join-Path $PSScriptRoot 'build-mash-stage-standalone.ps1') -OutputDirectory $output -Live2DRuntime $Live2DRuntime
 }
 $payload = Join-Path $staging 'payload'
 [IO.Compression.ZipFile]::ExtractToDirectory([IO.Path]::GetFullPath($StandaloneZip, $repo), $payload)

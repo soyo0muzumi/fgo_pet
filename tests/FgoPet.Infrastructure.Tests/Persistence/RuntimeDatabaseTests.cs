@@ -398,12 +398,9 @@ public sealed class RuntimeDatabaseTests : IDisposable
             Execute(connection, "INSERT INTO conversation_summaries(summary_id,conversation_id,servant_id,summary_text,covered_through_sequence,created_at_utc,updated_at_utc,covered_through_message_id) VALUES('summary','old','mash','旧拼接摘要',1,'2026-09-23','2026-09-23','old-message')");
         }
         new RuntimeDatabaseMigrator(database).Migrate();
-        var memory = Assert.Single(new FgoPet.Infrastructure.Memory.SqliteMemoryRepository(database).ListMemories("mash"));
-        Assert.Null(memory.ProjectId);
-        Assert.Null(memory.Source);
-        Assert.Equal(1, memory.Version);
-        Assert.Equal("已确认的旧偏好", memory.Text);
         using var verify = database.Open();
+        Assert.Equal(1L, Scalar<long>(verify, "SELECT COUNT(*) FROM memories WHERE memory_id='memory' AND project_id IS NULL AND origin_message_id IS NULL AND version=1 AND is_enabled=1"));
+        Assert.Equal("已确认的旧偏好", Scalar<string>(verify, "SELECT memory_text FROM memories WHERE memory_id='memory'"));
         Assert.Equal(0L, Scalar<long>(verify, "SELECT COUNT(*) FROM conversation_contexts"));
         Assert.Equal(1L, Scalar<long>(verify, "SELECT COUNT(*) FROM conversation_summaries"));
         Assert.Equal(1L, Scalar<long>(verify, "SELECT COUNT(*) FROM memory_write_state WHERE length(generation)>0"));

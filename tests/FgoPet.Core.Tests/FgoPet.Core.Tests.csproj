@@ -30,12 +30,6 @@
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Focus/Core/FgoPet.Plugin.Focus.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Memory/Core/FgoPet.Plugin.Memory.Core.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="../../plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentBackend.Contracts/FgoPet.AgentBackend.Contracts.csproj" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="../../src/FgoPet.Desktop/Contracts/FgoPet.HostContracts.csproj" />
   </ItemGroup>
   <ItemGroup>

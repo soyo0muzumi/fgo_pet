@@ -1,12 +1,9 @@
 using FgoPet.Character.Settings;
-using FgoPet.Core.Agents;
 using FgoPet.Core.Settings;
 using FgoPet.Core.Speech;
 using FgoPet.Dialogue.Settings;
-using FgoPet.Memory.Settings;
 using FgoPet.Speech.Settings;
 using FgoPet.UiFoundation.Theming;
-using FgoPet.Work.Execution.Settings;
 using System.Collections.Immutable;
 using Xunit;
 
@@ -26,24 +23,6 @@ public sealed class ModuleSettingsDefaultsTests
         Assert.Null(settings.UserProfile);
         AssertImmutableOrdinalEmptyDictionary(settings.ServantPreferences);
         AssertImmutableOrdinalEmptyDictionary(settings.PackageSettings);
-    }
-
-    [Fact]
-    public void Dialogue_and_memory_section_defaults_are_literal()
-    {
-        Assert.Null(DialogueSettings.Defaults.ModelConnection);
-        Assert.True(DialogueSettings.Defaults.ShowReasoning);
-        Assert.True(MemorySettings.Defaults.Enabled);
-    }
-
-    [Fact]
-    public void Work_execution_section_defaults_are_literal_and_collections_are_ordinal()
-    {
-        var connection = WorkExecutionSettings.Defaults.AgentConnection;
-
-        Assert.False(connection.Enabled);
-        Assert.Empty(connection.SourceEnabled);
-        Assert.Empty(connection.ProjectAllowlist);
     }
 
     [Fact]
@@ -78,8 +57,6 @@ public sealed class ModuleSettingsDefaultsTests
     {
         AssertStorePort<ICharacterSettingsStore, CharacterSettings>();
         AssertStorePort<IDialogueSettingsStore, DialogueSettings>();
-        AssertStorePort<IMemorySettingsStore, MemorySettings>();
-        AssertStorePort<IWorkExecutionSettingsStore, WorkExecutionSettings>();
         AssertStorePort<ISpeechSettingsStore, SpeechSettings>();
         AssertStorePort<IThemeSettingsStore, ThemeSettings>();
     }

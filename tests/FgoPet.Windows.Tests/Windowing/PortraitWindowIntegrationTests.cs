@@ -221,35 +221,6 @@ public sealed class PortraitWindowIntegrationTests
         });
     }
 
-    [Fact]
-    public void Portrait_host_consumes_registered_renderer_content_and_disposal_discards_queued_updates()
-    {
-        StaRun(() =>
-        {
-            var surface = new SamplePortraitSurface();
-            var services = new ServiceCollection().AddFgoPet([], includeFocus: false);
-            services.AddSingleton<IPortraitSurface>(surface);
-            using var provider = services.BuildServiceProvider();
-            var coordinator = provider.GetRequiredService<PortraitWindowCoordinator>();
-            var window = provider.GetRequiredService<PortraitWindow>();
-            try
-            {
-                surface.RaiseChanged();
-                StaRunner.Pump();
-                Assert.Equal(1, surface.ViewsCreated);
-                Assert.Same(surface.Content, Assert.IsType<ContentControl>(window.FindName("Portrait")).Content);
-                Assert.Equal(surface.Geometry.LogicalSize.Width, window.PortraitScreenBounds.Width);
-                var presents = surface.Presents;
-                surface.RaiseChanged();
-                coordinator.Dispose();
-                Assert.Equal(0, surface.Subscribers);
-                StaRunner.Pump();
-                Assert.Equal(presents, surface.Presents);
-            }
-            finally { window.Close(); }
-        });
-    }
-
     private sealed class SamplePortraitSurface : IPortraitSurface, IPortraitFrame
     {
         public TextBlock Content { get; } = new() { Text = "sample renderer" };
@@ -294,97 +265,6 @@ public sealed class PortraitWindowIntegrationTests
             Assert.Same(view,portrait.PortraitContent);
             Assert.Equal(1,surface.ViewsCreated);
             portrait.Close();
-        });
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Chat_entry_retains_native_position_and_draft_after_portrait_move_hide_and_minimize(bool constrainedWorkArea)
-    {
-        StaRun(() =>
-        {
-            var vm = FgoPet.Windows.Tests.Dialogue.DialogueWindowIntegrationTests.CreateViewModel();
-            using var chat = new FgoPet.App.Dialogue.DialogueWindow(vm);
-            var surface = new SamplePortraitSurface();
-            var portrait = new PortraitWindow();
-            IScreenLayoutService screen = constrainedWorkArea
-                ? new ConstrainedNativeScreenService()
-                : new WindowsScreenLayoutService();
-            var store = new MemoryPlacementStore();
-            using var coordinator = new PortraitWindowCoordinator(portrait, surface, store, screen);
-            using var tray = new TrayService();
-            using var ui = new DesktopAppUi(tray, null!, new FgoPet.App.Settings.SettingsViewModel(), portrait,
-                coordinator, new WindowLifetime(), null!, surface, dialogueWindow: chat, dialogue: vm,
-                dialoguePlacement: new DialogueWindowPlacementCoordinator(store, screen));
-            var capture = Environment.GetEnvironmentVariable("FGO_PET_ACCEPTANCE_ARTIFACTS");
-            var correlation = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray()))[..12];
-            void Log(string stage, string result)
-            {
-                if (string.IsNullOrWhiteSpace(capture)) return;
-                Directory.CreateDirectory(capture);
-                TransientSurfacePlacement.TryReadNativeBounds(chat, out var bounds);
-                File.AppendAllText(Path.Combine(capture, "placement-native.jsonl"), JsonSerializer.Serialize(new
-                { timestamp = DateTimeOffset.UtcNow, correlation, stage, result, constrainedWorkArea, bounds,
-                    workAreas = screen.GetMonitors().Select(item => item.WorkArea),
-                    state = chat.WindowState.ToString(), width = chat.Width, height = chat.Height }) + Environment.NewLine);
-            }
-            void AssertConstrainedBounds(DeviceRect before, DeviceRect after, double widthDip, double heightDip)
-            {
-                var monitor = TransientSurfacePlacement.SelectMonitor(before, screen.GetMonitors())!;
-                var dpi = screen.GetDpi(monitor.Id);
-                var area = monitor.WorkArea;
-                var marginX = (int)Math.Round(16 * dpi.X);
-                var marginY = (int)Math.Round(16 * dpi.Y);
-                var width = Math.Min((int)Math.Ceiling(widthDip * dpi.X), area.Width - 2 * marginX);
-                var height = Math.Min((int)Math.Ceiling(heightDip * dpi.Y), area.Height - 2 * marginY);
-                // Retain each coordinate when the requested size fits; otherwise move only enough
-                // to fit inside the work area with the existing 16 DIP margin. Check size as well.
-                var expected = new DeviceRect(
-                    Math.Clamp(before.X, area.Left + marginX, area.Right - marginX - width),
-                    Math.Clamp(before.Y, area.Top + marginY, area.Bottom - marginY - height), width, height);
-                Assert.Equal(expected, after);
-            }
-            ui.InitializeTray(); ui.ShowPortrait(); Log("entry.dispatch", "requested");
-            portrait.HandlePortraitClick(); StaRunner.Pump();
-            Log("chat.open", "success");
-            vm.Conversation.InputText = "retained positioned draft";
-            var content = ((ContentControl)chat.FindName("ChatSurface")).Content;
-            chat.Left = 80; chat.Top = 80; StaRunner.Pump();
-            Assert.True(TransientSurfacePlacement.TryReadNativeBounds(chat, out var selected));
-            portrait.Left += 300; coordinator.ClampPortraitToWorkArea(); StaRunner.Pump();
-            Assert.True(TransientSurfacePlacement.TryReadNativeBounds(chat, out var afterMove));
-            Assert.Equal(selected, afterMove); Log("portrait.move", "chat-retained");
-            chat.Close(); portrait.HandlePortraitClick(); StaRunner.Pump();
-            Assert.True(TransientSurfacePlacement.TryReadNativeBounds(chat, out var reopened));
-            Assert.Equal(selected, reopened); Log("chat.reopen", "retained");
-            chat.WindowState = WindowState.Minimized; StaRunner.Pump();
-            Log("chat.minimized", "ready");
-            ui.ShowDialogueWindow(); StaRunner.Pump(); Log("chat.restore", "returned");
-            Assert.Equal(WindowState.Normal, chat.WindowState);
-            Assert.True(TransientSurfacePlacement.TryReadNativeBounds(chat, out var restored));
-            Assert.Equal(selected, restored);
-            chat.SetExpanded(true); StaRunner.Pump();
-            Assert.True(TransientSurfacePlacement.TryReadNativeBounds(chat, out var expanded));
-            AssertConstrainedBounds(selected, expanded, 824, 740);
-            Log("chat.expand", "constrained");
-            chat.SetExpanded(false); StaRunner.Pump();
-            Assert.True(TransientSurfacePlacement.TryReadNativeBounds(chat, out var compact));
-            AssertConstrainedBounds(expanded, compact, 376, 500);
-            Log("chat.collapse", "constrained");
-            Assert.Same(content, ((ContentControl)chat.FindName("ChatSurface")).Content);
-            Assert.Equal("retained positioned draft", vm.Conversation.InputText);
-            Assert.False(portrait.IsAttachedPanelVisible);
-            // Deliver the OS notification only to this isolated fixture; do not change display settings.
-            chat.Left = -10000; chat.Top = -10000; StaRunner.Pump();
-            SendMessage(new System.Windows.Interop.WindowInteropHelper(chat).Handle, 0x007E, 0, 0);
-            StaRunner.Pump();
-            Assert.True(TransientSurfacePlacement.TryReadNativeBounds(chat, out var recovered));
-            var monitor = TransientSurfacePlacement.SelectMonitor(recovered, screen.GetMonitors())!;
-            Assert.True(recovered.Left >= monitor.WorkArea.Left && recovered.Top >= monitor.WorkArea.Top);
-            Assert.True(recovered.Right <= monitor.WorkArea.Right && recovered.Bottom <= monitor.WorkArea.Bottom);
-            Log("display.notification", "recovered"); Log("flow.completed", "success");
-            portrait.Close(); vm.Conversation.Dispose();
         });
     }
 

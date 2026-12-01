@@ -34,6 +34,7 @@
     <ProjectReference Include="../Contracts/FgoPet.HostContracts.csproj" />
 
     <ProjectReference Include="../../FgoPet.Platform/Windows/FgoPet.Platform.Windows.csproj" />
+    <ProjectReference Include="../../FgoPet.Platform/Storage/FgoPet.Platform.Storage.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Application\AppLifetimeService.cs">

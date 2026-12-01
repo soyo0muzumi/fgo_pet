@@ -68,10 +68,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Infrastructure/BackupArchivePolicy.cs" />
-    <Compile Include="Infrastructure/BackupDatabaseNormalizer.cs" />
     <Compile Include="Infrastructure/BackupPackageReferencesCodec.cs" />
     <Compile Include="Infrastructure/PrivateBackupReader.cs" />
     <Compile Include="Infrastructure/RuntimeDatabaseSnapshotService.cs" />
+    <Compile Include="Infrastructure/StageRuntimeData.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../FgoPet.Kernel/FgoPet.Kernel.csproj" />

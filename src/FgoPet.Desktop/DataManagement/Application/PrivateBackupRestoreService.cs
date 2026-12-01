@@ -91,7 +91,6 @@ public sealed class PrivateBackupRestoreService
     private readonly IArtPackageRepository? _packageRepository;
     private readonly BackupPackageReferencesCodec _packageCodec = new();
     private readonly Action<string>? _safeLog;
-    private readonly IReadOnlyList<FgoPet.Core.Dialogue.IDerivedConversationData> _derivedData;
 
     internal static string RecoveryMarkerPath(string storageRoot) => Path.Combine(storageRoot, ".restore-recovery-required.json");
 
@@ -107,8 +106,7 @@ public sealed class PrivateBackupRestoreService
         IBackupStateSwapper? swapper = null,
         Func<CancellationToken, Task>? startupSelfCheck = null,
         IArtPackageRepository? packageRepository = null,
-        Action<string>? safeLog = null,
-        IEnumerable<FgoPet.Core.Dialogue.IDerivedConversationData>? derivedData = null)
+        Action<string>? safeLog = null)
     {
         _currentDatabase = currentDatabase ?? throw new ArgumentNullException(nameof(currentDatabase));
         _settingsDocument = settingsDocument ?? throw new ArgumentNullException(nameof(settingsDocument));
@@ -122,7 +120,6 @@ public sealed class PrivateBackupRestoreService
         _startupSelfCheck = startupSelfCheck;
         _packageRepository = packageRepository;
         _safeLog = safeLog;
-        _derivedData = derivedData?.ToArray() ?? [];
     }
 
     public async Task<BackupRestoreResult> RestoreAsync(string backupPath, CancellationToken cancellationToken)
@@ -159,8 +156,12 @@ public sealed class PrivateBackupRestoreService
                 return new BackupRestoreResult(BackupRestoreStatus.RecoveryRequired, BackupFailureCode.SwapFailed, false, false);
             _safeLog?.Invoke("restore.maintenance.entered");
 
-            BackupDatabaseNormalizer.Normalize(new RuntimeDatabase(validated.RuntimeDatabasePath, pooling: false), _clock.GetUtcNow());
-            foreach (var participant in _derivedData) participant.NormalizeRestoredCopy(validated.RuntimeDatabasePath);
+            var mergedPath = Path.Combine(stagingPath, "stage-restore.sqlite");
+            if (File.Exists(_currentDatabase.DatabasePath))
+                await new RuntimeDatabaseSnapshotService(_currentDatabase).CreateAsync(mergedPath, cancellationToken).ConfigureAwait(false);
+            var mergedDatabase = new RuntimeDatabase(mergedPath, pooling: false);
+            new RuntimeDatabaseMigrator(mergedDatabase).Migrate();
+            StageRuntimeData.Replace(mergedDatabase, validated.RuntimeDatabasePath, cancellationToken);
             SqliteConnection.ClearAllPools();
 
             var rollbackArchive = Path.Combine(_storageRoot, "restore-rollback.fgopetbackup");
@@ -183,7 +184,7 @@ public sealed class PrivateBackupRestoreService
             _safeLog?.Invoke("restore.swap.started");
             swapStarted = true;
             await _swapper.SwapAsync(new BackupStateSwapContext(
-                validated.RuntimeDatabasePath,
+                mergedPath,
                 validated.SettingsPath,
                 _currentDatabase.DatabasePath,
                 _settingsDocument.Location), cancellationToken).ConfigureAwait(false);
@@ -284,6 +285,7 @@ public sealed class PrivateBackupRestoreService
             DataSource = _currentDatabase.DatabasePath,
             Mode = SqliteOpenMode.ReadOnly,
             Cache = SqliteCacheMode.Private,
+            Pooling = false,
         }.ToString()))
         {
             connection.Open();

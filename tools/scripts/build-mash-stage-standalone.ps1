@@ -2,8 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = 'artifacts/releases/wp4',
-    [string]$Live2DRuntime,
-    [string]$LegacyWebSearchRuntime = $env:FGOPET_WEB_SEARCH_RUNTIME
+    [string]$Live2DRuntime
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -16,14 +15,10 @@ $payload = Join-Path $staging 'payload'
 $runtime = Resolve-FgoPetLive2DRuntime -RepoRoot $repo -Explicit $Live2DRuntime
 $publishArgs = @('publish', (Join-Path $repo 'src/FgoPet.App/FgoPet.App.csproj'), '-c', 'Release', '-r', 'win-x64',
     '--self-contained', 'true', '-p:DebugType=None', '-warnaserror', "-p:FgoPetLive2DRuntime=$runtime", '-o', $published, '--nologo')
-if ($LegacyWebSearchRuntime) { $publishArgs += "-p:FgoPetWebSearchRuntime=$([IO.Path]::GetFullPath($LegacyWebSearchRuntime, $repo))" }
 & dotnet @publishArgs | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Stage publish failed with exit code $LASTEXITCODE." }
 
-# R4 delegates external capabilities to the harness. The current project
-# graph still validates the legacy search helper while publishing.
-Copy-MashTree $published $payload @('/XD', 'WebSearch', 'Browser', '/XF', '*.pdb',
-    'FgoPet.AgentRelay.*', 'FgoPet.CodexAdapter.*', 'FgoPet.DocumentParser.exe')
+Copy-MashTree $published $payload @('/XF', '*.pdb')
 $adapters = Join-Path $payload 'adapters'
 [void][IO.Directory]::CreateDirectory($adapters)
 Copy-Item -LiteralPath (Join-Path $repo 'adapters/README.md') -Destination $adapters

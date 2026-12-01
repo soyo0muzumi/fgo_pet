@@ -1,10 +1,8 @@
 using FgoPet.App.Bootstrap;
 using FgoPet.Character.Settings;
-using FgoPet.Core.Agents;
 using FgoPet.Core.Packs;
 using FgoPet.Core.Portraits;
 using FgoPet.Infrastructure.Persistence;
-using FgoPet.Work.Execution.Settings;
 using Xunit;
 
 namespace FgoPet.App.Tests.Bootstrap;
@@ -115,12 +113,6 @@ public sealed class Phase2StartupTests
     {
         public CharacterSettings Load() => CharacterSettings.Defaults with { Selection = selection };
         public void Save(CharacterSettings settings) { }
-    }
-
-    private sealed class FakeWorkSettings : IWorkExecutionSettingsStore
-    {
-        public WorkExecutionSettings Load() => WorkExecutionSettings.Defaults;
-        public void Save(WorkExecutionSettings settings) { }
     }
 
     private sealed class FakeController : IPortraitController

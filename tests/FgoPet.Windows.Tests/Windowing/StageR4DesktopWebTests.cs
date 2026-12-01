@@ -49,7 +49,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
     public Task Stage_switches_to_local_1_2_0_renders_pixels_and_returns_prop() => StaRunner.RunAsync(async () =>
     {
         using var state = new TestState();
-        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
         provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
         var runtime = provider.GetRequiredService<AppRuntime>();
@@ -197,7 +197,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         DeskPropKind kind, string folder, params string[] selectors) => StaRunner.RunAsync(async () =>
     {
         using var state = new TestState();
-        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
         provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
         desktop.ShowLibrary();
@@ -226,7 +226,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
     public Task Stage_focus_hit_test_follows_shutter_and_accepts_ruby() => StaRunner.RunAsync(async () =>
     {
         using var state = new TestState();
-        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
         provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
         desktop.ShowLibrary();
@@ -295,7 +295,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
     public Task Stage_slot_click_places_folded_props_and_wpf_double_click_stows_them() => StaRunner.RunAsync(async () =>
     {
         using var state = new TestState();
-        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
         provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
         desktop.ShowLibrary();
@@ -354,7 +354,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
     public Task Stage_prop_state_preserves_occupancy_until_stowed_and_open_sources_send_initial_state() => StaRunner.RunAsync(async () =>
     {
         using var state = new TestState();
-        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
         provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
         desktop.ShowLibrary();
@@ -417,7 +417,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
             [new("ltr_r4", "R4 archived letter", "Fixture", "sealed", now, 1, Turns:
                 [JsonSerializer.SerializeToElement(new { turnId = "turn_r4", role = "assistant", text = "R4 cached reply" })])])));
 
-        await using var provider = new ServiceCollection().AddFgoPet([], useStageDesktop: true).BuildServiceProvider();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
         provider.GetRequiredService<FgoPet.App.Bootstrap.IRuntimeDatabaseMigrator>().Migrate();
         desktop.ShowLibrary();
@@ -507,7 +507,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(65));
         var token = timeout.Token;
         DesktopActivity activity = new(true, false, false, true);
-        var services = new ServiceCollection().AddFgoPet([], useStageDesktop: true);
+        var services = new ServiceCollection().AddFgoPet([]);
         services.AddSingleton<Func<DesktopActivity>>(() => activity);
         services.AddSingleton<IWindowTextReader, FixtureWindowReader>();
         await using var provider = services.BuildServiceProvider();
@@ -781,7 +781,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var token = timeout.Token;
         var clock = new PulseClock();
         DesktopActivity activity = new(false, false, false, true);
-        var services = new ServiceCollection().AddFgoPet([], useStageDesktop: true);
+        var services = new ServiceCollection().AddFgoPet([]);
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<Func<DesktopActivity>>(() => activity);
         await using var provider = services.BuildServiceProvider();

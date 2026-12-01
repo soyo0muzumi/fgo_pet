@@ -54,8 +54,8 @@ public sealed class DialogueWorkPresentationBoundaryTests
     }
 
     [Theory]
-    [InlineData("FgoPet.App.Dialogue.DialogueWindow", "FgoPet.App")]
-    [InlineData("FgoPet.App.Dialogue.DialogueWindowViewModel", "FgoPet.App")]
+    [InlineData("FgoPet.App.Dialogue.NativeApprovalDialog", "FgoPet.App")]
+    [InlineData("FgoPet.App.Stage.StageR4Desktop", "FgoPet.App")]
     public void Presentation_types_are_compiled_once_by_their_actual_owner(string typeName, string expectedOwner)
     {
         var root = FindRepositoryRoot();
@@ -84,6 +84,8 @@ public sealed class DialogueWorkPresentationBoundaryTests
     [InlineData("FgoPet.App.Views.ArchiveDraftCard")]
     [InlineData("FgoPet.App.ViewModels.TodoProposalViewModel")]
     [InlineData("FgoPet.App.ViewModels.ArchiveDraftViewModel")]
+    [InlineData("FgoPet.App.Dialogue.DialogueWindow")]
+    [InlineData("FgoPet.App.Dialogue.DialogueWindowViewModel")]
     public void Retired_action_card_types_are_absent(string typeName)
     {
         Assert.All(PresentationAssemblies, assembly =>

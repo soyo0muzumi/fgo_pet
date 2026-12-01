@@ -4,21 +4,18 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using FgoPet.Core.Agents;
 using FgoPet.Core.Backup;
 using FgoPet.Core.Portraits;
 using FgoPet.Core.Settings;
 using FgoPet.Core.Speech;
 using FgoPet.App.Privacy;
 using FgoPet.Character.Settings;
-using FgoPet.Dialogue.Settings;
 using FgoPet.Infrastructure.Backup;
 using FgoPet.Infrastructure.Packs;
 using FgoPet.Infrastructure.Persistence;
 using FgoPet.Infrastructure.Settings;
 using FgoPet.SettingsHost;
 using FgoPet.Speech.Settings;
-using FgoPet.Work.Execution.Settings;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
@@ -42,13 +39,13 @@ public sealed class PrivateBackupServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Creates_exact_four_members_with_safe_settings_package_refs_and_s2_remote_id()
+    public async Task Creates_exact_four_members_with_safe_settings_package_refs_and_Stage_only_rows()
     {
         var database = CreateDatabase();
         using (var connection = database.Open())
         {
             Execute(connection, "INSERT INTO focus_presets VALUES('short','builtin',300,60,1,'2026-09-02T00:00:00Z')");
-            Execute(connection, "INSERT INTO agent_executions(execution_id, todo_id, source_type, source_instance, task_id, dispatch_request_id, status, updated_at_utc, remote_task_id) VALUES('execution-1','todo-1','codex','instance-1','task-1','dispatch-1','active','2026-09-02T00:00:00Z','remote-1')");
+            Execute(connection, "INSERT INTO memories(memory_id,servant_id,memory_text,is_enabled,created_at_utc,updated_at_utc) VALUES('legacy','mash','synthetic legacy memory',1,'2026-01-01','2026-01-01')");
         }
 
         var settings = CreateSettingsDocument("source-settings", seeded: true);
@@ -88,8 +85,8 @@ public sealed class PrivateBackupServiceTests : IDisposable
         {
             Assert.Equal(2, document.RootElement.GetProperty("schema_version").GetInt32());
             Assert.Equal("official.mash", document.RootElement.GetProperty("selection").GetProperty("package_id").GetString());
-            Assert.Equal("openai", document.RootElement.GetProperty("model_connection").GetProperty("provider_id").GetString());
-            Assert.True(document.RootElement.GetProperty("agent_connection").GetProperty("enabled").GetBoolean());
+            Assert.False(document.RootElement.TryGetProperty("model_connection", out _));
+            Assert.False(document.RootElement.TryGetProperty("agent_connection", out _));
             var speech = document.RootElement.GetProperty("speech_connection");
             var voices = speech.GetProperty("index_tts_voices").EnumerateArray().ToArray();
             Assert.Equal(2, voices.Length);
@@ -106,8 +103,6 @@ public sealed class PrivateBackupServiceTests : IDisposable
             Assert.Equal(0.75, speech.GetProperty("volume").GetDouble());
         }
         Assert.Contains("official.mash", settingsJson, StringComparison.Ordinal);
-        Assert.Contains("gpt-4o-mini", settingsJson, StringComparison.Ordinal);
-        Assert.Contains("project-1", settingsJson, StringComparison.Ordinal);
         Assert.Contains("fgo-pet/speech/openai", settingsJson, StringComparison.Ordinal);
         Assert.DoesNotContain(UnsafeReferenceAudioPath, settingsJson, StringComparison.Ordinal);
         Assert.DoesNotContain(UnsafeIndexVoicePathOne, settingsJson, StringComparison.Ordinal);
@@ -129,7 +124,8 @@ public sealed class PrivateBackupServiceTests : IDisposable
             Mode = SqliteOpenMode.ReadOnly,
         }.ToString());
         snapshot.Open();
-        Assert.Equal("remote-1", Scalar<string>(snapshot, "SELECT remote_task_id FROM agent_executions WHERE execution_id='execution-1'"));
+        Assert.Equal(1L, Scalar<long>(snapshot, "SELECT count(*) FROM focus_presets WHERE preset_id='short'"));
+        Assert.Equal(0L, Scalar<long>(snapshot, "SELECT count(*) FROM memories"));
     }
 
     [Fact]
@@ -262,20 +258,6 @@ public sealed class PrivateBackupServiceTests : IDisposable
             {
                 Selection = new PortraitSelection("official.mash", "casual", "1.0.0"),
                 UserProfile = new UserProfile("xqj"),
-            });
-            ((IDialogueSettingsStore)coordinator).Save(DialogueSettings.Defaults with
-            {
-                ModelConnection = new ModelConnectionSettings("openai", "https://api.openai.com/v1", "gpt-4o-mini"),
-            });
-            ((IWorkExecutionSettingsStore)coordinator).Save(WorkExecutionSettings.Defaults with
-            {
-                AgentConnection = new AgentConnectionSettings(
-                    Enabled: true,
-                    SourceEnabled: new Dictionary<string, bool> { ["codex"] = true },
-                    ProjectAllowlist: new Dictionary<string, IReadOnlyList<AgentProjectTarget>>
-                    {
-                        ["codex"] = new[] { new AgentProjectTarget("project-1", "Project") },
-                    }),
             });
             ((ISpeechSettingsStore)coordinator).Save(new SpeechSettings(SpeechConnectionSettings.Defaults with
             {

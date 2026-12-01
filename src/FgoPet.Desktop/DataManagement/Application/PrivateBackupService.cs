@@ -21,6 +21,7 @@ public sealed class PrivateBackupService
 {
     private static readonly UTF8Encoding Utf8 = new(false);
     private readonly IApplicationSettingsDocument _settingsDocument;
+    private readonly RuntimeDatabase _database;
     private readonly IPackIndexStore _packages;
     private readonly RuntimeDatabaseSnapshotService _snapshotService;
     private readonly BackupPackageReferencesCodec _packageCodec;
@@ -38,7 +39,7 @@ public sealed class PrivateBackupService
         Action<string>? safeLog = null,
         BackupPackageReferencesCodec? packageCodec = null)
     {
-        ArgumentNullException.ThrowIfNull(database);
+        _database = database ?? throw new ArgumentNullException(nameof(database));
         _settingsDocument = settingsDocument ?? throw new ArgumentNullException(nameof(settingsDocument));
         _packages = packages ?? throw new ArgumentNullException(nameof(packages));
         _snapshotService = snapshotService ?? throw new ArgumentNullException(nameof(snapshotService));
@@ -77,7 +78,24 @@ public sealed class PrivateBackupService
         try
         {
             _safeLog?.Invoke("backup.assembly.started");
-            await _snapshotService.CreateAsync(snapshotPath, cancellationToken).ConfigureAwait(false);
+            var createdAt = _clock.GetUtcNow();
+            var stageDatabase = new RuntimeDatabase(snapshotPath, pooling: false);
+            new RuntimeDatabaseMigrator(stageDatabase).Migrate();
+            if (File.Exists(_database.DatabasePath))
+            {
+                var consistentSource = Path.Combine(stagingDirectory, "source.sqlite");
+                await _snapshotService.CreateAsync(consistentSource, cancellationToken).ConfigureAwait(false);
+                new RuntimeDatabaseMigrator(new RuntimeDatabase(consistentSource, pooling: false)).Migrate();
+                StageRuntimeData.Replace(stageDatabase, consistentSource, cancellationToken);
+            }
+            using (var syntheticDatabase = stageDatabase.Open())
+            using (var command = syntheticDatabase.CreateCommand())
+            {
+                // The newly built backup database has no legacy state. Stabilize generated schema metadata.
+                command.CommandText = "UPDATE schema_migrations SET applied_at_utc=$created; UPDATE memory_write_state SET generation='00000000000000000000000000000000'";
+                command.Parameters.AddWithValue("$created", createdAt.ToString("O"));
+                command.ExecuteNonQuery();
+            }
             cancellationToken.ThrowIfCancellationRequested();
 
             var settingsJson = _settingsDocument.Export();
@@ -102,7 +120,7 @@ public sealed class PrivateBackupService
                 BackupFormat.CurrentVersion,
                 _applicationVersion,
                 ReadSnapshotSchemaVersion(payload[BackupFormat.RuntimeDatabaseMember]),
-                _clock.GetUtcNow(),
+                createdAt,
                 members);
             BackupArchivePolicy.ValidateManifest(manifest);
 

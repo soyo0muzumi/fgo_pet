@@ -236,10 +236,6 @@ public sealed class TodoApplicationServiceTests
             var due = DateTimeOffset.Parse("2026-09-20T08:00:00+08:00");
             var original = service.Create("Remember this", "Keep every field", TodoPriority.High, due);
             var completed = service.Complete(original.Id);
-            var agents = new SqliteAgentRepository(database);
-            var execution = new FgoPet.Core.Agents.AgentExecution("execution-terminal", completed.Id, "codex", "instance-1", "task-1", "request-1",
-                completed.UpdatedAt, FgoPet.Core.Agents.AgentExecutionStatus.Completed, endedAt: completed.UpdatedAt);
-            agents.SaveExecution(execution);
 
             var reopenedAt = DateTimeOffset.Parse("2026-09-13T01:10:03Z");
             var recreated = new TodoApplicationService(new SqliteTodoRepository(database), new FixedTimeProvider(reopenedAt));
@@ -255,7 +251,6 @@ public sealed class TodoApplicationServiceTests
             Assert.Equal(original.DueAt, reopened.DueAt);
             Assert.Equal(original.CreatedAt, reopened.CreatedAt);
             Assert.Equal(reopened, repository.Get(reopened.Id));
-            Assert.Equal(execution, agents.GetExecution(execution.Id));
         }
         finally
         {
@@ -269,7 +264,7 @@ public sealed class TodoApplicationServiceTests
     }
 
     [Fact]
-    public void Reopen_uses_local_status_and_preserves_historical_backend_execution()
+    public void Reopen_uses_local_status()
     {
         var repository = new FakeTodoRepository();
         var service = new TodoApplicationService(repository, TimeProvider.System);
@@ -282,30 +277,9 @@ public sealed class TodoApplicationServiceTests
 
         var completed = active.ReturnToPlanned(DateTimeOffset.UtcNow).Complete(DateTimeOffset.UtcNow);
         repository.Saved = completed;
-        var path = Path.Combine(Path.GetTempPath(), $"fgo-todo-service-{Guid.NewGuid():N}.db");
-        try
-        {
-            var database = TestRuntimeDatabase.Create(path);
-            new RuntimeDatabaseMigrator(database).Migrate();
-            var agents = new SqliteAgentRepository(database);
-            agents.SaveExecution(new FgoPet.Core.Agents.AgentExecution("execution-1", completed.Id, "codex", "instance-1", "task-1", "request-1",
-                DateTimeOffset.UtcNow, FgoPet.Core.Agents.AgentExecutionStatus.DispatchOutcomeUnknown));
-            var protectedService = new TodoApplicationService(repository, TimeProvider.System);
-
-            var reopened = protectedService.Reopen(completed.Id);
-            Assert.Equal(TodoStatus.Planned, reopened.Status);
-            Assert.Equal(reopened, repository.Saved);
-            Assert.Equal(FgoPet.Core.Agents.AgentExecutionStatus.DispatchOutcomeUnknown, agents.GetExecution("execution-1")!.Status);
-        }
-        finally
-        {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            foreach (var suffix in new[] { string.Empty, "-wal", "-shm" })
-            {
-                var file = path + suffix;
-                if (File.Exists(file)) File.Delete(file);
-            }
-        }
+        var reopened = service.Reopen(completed.Id);
+        Assert.Equal(TodoStatus.Planned, reopened.Status);
+        Assert.Equal(reopened, repository.Saved);
     }
 
     [Fact]

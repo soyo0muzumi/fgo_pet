@@ -1,20 +1,14 @@
 using System.Text.Json;
 using FgoPet.Character.Settings;
-using FgoPet.Dialogue.Settings;
-using FgoPet.Memory.Settings;
 using FgoPet.Platform.Settings;
 using FgoPet.Speech.Settings;
 using FgoPet.UiFoundation.Theming;
-using FgoPet.Work.Execution.Settings;
 
 namespace FgoPet.SettingsHost;
 
 public sealed class ApplicationSettingsCoordinator :
     IApplicationSettingsDocument,
     ICharacterSettingsStore,
-    IDialogueSettingsStore,
-    IMemorySettingsStore,
-    IWorkExecutionSettingsStore,
     ISpeechSettingsStore,
     IThemeSettingsStore
 {
@@ -35,39 +29,6 @@ public sealed class ApplicationSettingsCoordinator :
         Update(snapshot => snapshot with
         {
             Character = settings,
-        });
-    }
-
-    DialogueSettings IDialogueSettingsStore.Load() => ReadLive().Dialogue;
-
-    void IDialogueSettingsStore.Save(DialogueSettings settings)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        Update(snapshot => snapshot with
-        {
-            Dialogue = settings,
-        });
-    }
-
-    MemorySettings IMemorySettingsStore.Load() => ReadLive().Memory;
-
-    void IMemorySettingsStore.Save(MemorySettings settings)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        Update(snapshot => snapshot with
-        {
-            Memory = settings,
-        });
-    }
-
-    WorkExecutionSettings IWorkExecutionSettingsStore.Load() => ReadLive().WorkExecution;
-
-    void IWorkExecutionSettingsStore.Save(WorkExecutionSettings settings)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        Update(snapshot => snapshot with
-        {
-            WorkExecution = settings,
         });
     }
 
@@ -105,8 +66,8 @@ public sealed class ApplicationSettingsCoordinator :
 
     public SettingsRestoreMetadata ValidateForRestore(string document)
     {
-        var snapshot = _codec.Deserialize(document);
-        return new SettingsRestoreMetadata(snapshot.WorkExecution.AgentConnection.Enabled);
+        _codec.Deserialize(document);
+        return new SettingsRestoreMetadata(false);
     }
 
     private SettingsDocumentSnapshot ReadLive()

@@ -10,14 +10,11 @@
     <GenerateProgramFile>false</GenerateProgramFile>
   </PropertyGroup>
   <ItemGroup>
+    <!-- This local study opens a copy of the user's live SQLite database. -->
+    <Compile Remove="Dialogue/RealDataContinuationGateTests.cs" />
     <Compile Include="../Shared/ActivatedCapabilities.cs" />
     <Compile Include="../Shared/TestStateIsolation.cs" />
     <Compile Include="../Shared/SyntheticFileOperationDiagnostics.cs" />
-    <Compile Include="../../tools/integrations/persona-validation/P2BatchProvider.cs" Link="PersonaValidation/P2BatchProvider.cs" />
-    <Compile Include="../../tools/integrations/persona-validation/P2ResponseDiagnostics.cs" Link="PersonaValidation/P2ResponseDiagnostics.cs" />
-    <Compile Include="../../tools/integrations/understanding-review-validation/ReviewPipelineProbe.cs" Link="UnderstandingValidation/ReviewPipelineProbe.cs" />
-    <Compile Include="../../tools/integrations/understanding-review-validation/ReviewModelExchangeProbe.cs" Link="UnderstandingValidation/ReviewModelExchangeProbe.cs" />
-    <Compile Include="../../tools/integrations/understanding-review-validation/ReviewDispatchProbe.cs" Link="UnderstandingValidation/ReviewDispatchProbe.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="8.0.0" PrivateAssets="all" />
     <PackageReference Include="xunit" Version="2.8.1" />
@@ -43,8 +40,8 @@
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Dialogue/FgoPet.Dialogue.csproj" />
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Focus/Core/FgoPet.Plugin.Focus.Core.csproj" />
     <ProjectReference Include="../../src/FgoPet.Desktop/Contracts/FgoPet.HostContracts.csproj" />
-    <ProjectReference Include="../../plugins/FgoPet.Plugin.Memory/Desktop/FgoPet.Memory.csproj" />
-    <ProjectReference Include="../../plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentBackend.Desktop/FgoPet.AgentBackend.Desktop.csproj" />
+
+
     <ProjectReference Include="../../plugins/FgoPet.Plugin.Todo/Desktop/FgoPet.Plugin.Todo.Desktop.csproj" />
   </ItemGroup>
   <ItemGroup>

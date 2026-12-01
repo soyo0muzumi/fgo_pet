@@ -19,9 +19,6 @@
     <ProjectReference Include="..\..\plugins\FgoPet.Plugin.Speech\Infrastructure\FgoPet.Speech.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../plugins/providers/FgoPet.Provider.IndexTts/FgoPet.Provider.IndexTts.csproj" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="../../src/FgoPet.Platform/Contracts/FgoPet.Platform.Contracts.csproj" />
   </ItemGroup>
 </Project>

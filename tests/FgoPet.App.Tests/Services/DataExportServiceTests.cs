@@ -3,6 +3,8 @@ using System.IO;
 using System.Text;
 using FgoPet.App.Privacy;
 using FgoPet.Infrastructure.Persistence;
+using FgoPet.Infrastructure.Settings;
+using FgoPet.SettingsHost;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
@@ -14,7 +16,7 @@ public sealed class DataExportServiceTests : IDisposable
     private readonly string _exportPath = Path.Combine(Path.GetTempPath(), $"fgo-phase4-export-{Guid.NewGuid():N}.zip");
 
     [Fact]
-    public async Task Export_includes_todos_and_work_archive_summaries_only()
+    public async Task Export_includes_todos_and_excludes_legacy_work_archive_summaries()
     {
         var database = TestRuntimeDatabase.Create(_databasePath);
         new RuntimeDatabaseMigrator(database).Migrate();
@@ -32,7 +34,8 @@ public sealed class DataExportServiceTests : IDisposable
             command.ExecuteNonQuery();
         }
 
-        await new UserDataExportService(database).ExportAsync(_exportPath, CancellationToken.None);
+        using var settingsRoot = new SettingsSandbox();
+        await new UserDataExportService(database, new ApplicationSettingsCoordinator(new JsonSettingsDocumentStore(settingsRoot.Path))).ExportAsync(_exportPath, CancellationToken.None);
 
         using var archive = ZipFile.OpenRead(_exportPath);
         using var reader = new StreamReader(archive.GetEntry("data.json")!.Open(), Encoding.UTF8);
@@ -40,9 +43,16 @@ public sealed class DataExportServiceTests : IDisposable
         Assert.Contains("Export me", text, StringComparison.Ordinal);
         Assert.Contains("Prepare export", text, StringComparison.Ordinal);
         Assert.Contains("todo_steps", text, StringComparison.Ordinal);
-        Assert.Contains("Safe summary", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Safe summary", text, StringComparison.Ordinal);
         Assert.DoesNotContain("credentials", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("prompt", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class SettingsSandbox : IDisposable
+    {
+        private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("stage-export-settings-");
+        public string Path => root.FullName;
+        public void Dispose() => root.Delete(recursive: true);
     }
 
     public void Dispose()

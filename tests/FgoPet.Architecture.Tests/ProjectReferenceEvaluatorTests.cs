@@ -32,7 +32,7 @@ public sealed class ProjectReferenceEvaluatorTests
     }
 
     [Fact]
-    public async Task Evaluates_app_release_win_x64_and_finds_both_companions()
+    public async Task Evaluates_app_release_win_x64_and_finds_Stage_without_legacy_companions()
     {
         var repositoryRoot = FindRepositoryRoot();
         var projectPath = Path.Combine(repositoryRoot, "src", "FgoPet.App", "FgoPet.App.csproj");
@@ -43,10 +43,9 @@ public sealed class ProjectReferenceEvaluatorTests
         Assert.Equal(Path.GetFullPath(projectPath), result.ProjectPath);
         Assert.Equal("net8.0-windows10.0.17763.0", result.TargetFramework);
         Assert.Contains("win-x64", result.RuntimeIdentifiers);
-        Assert.Collection(
-            result.References.Where(reference => reference.Kind == ProjectReferenceKind.Companion),
-            reference => Assert.EndsWith(Path.Combine("FgoPet.AgentRelay", "FgoPet.AgentRelay.csproj"), reference.ProjectPath),
-            reference => Assert.EndsWith(Path.Combine("FgoPet.CodexAdapter", "FgoPet.CodexAdapter.csproj"), reference.ProjectPath));
+        Assert.DoesNotContain(result.References, reference => reference.Kind == ProjectReferenceKind.Companion);
+        Assert.Contains(result.References, reference => reference.Kind == ProjectReferenceKind.Compile &&
+            Path.GetFileName(reference.ProjectPath) == "FgoPet.StageRpc.csproj");
     }
 
     [Fact]

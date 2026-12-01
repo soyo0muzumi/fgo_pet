@@ -19,12 +19,10 @@ public partial class App : Application
     private ServiceProvider? _provider;
     private SingleInstanceCoordinator? _singleInstance;
     private FileStream? _storageOwnership;
-    private FgoPet.App.Dialogue.DialogueContextLifetime? _dialogueLifetime;
     private StageRpcHost? _stageRpc;
     private ShutdownCoordinator? _shutdown;
     private ProcessLifetime? _processLifetime;
     private BackgroundOperationTracker? _operations;
-    private CancellationTokenRegistration _dialogueCancellation;
     private int _exitCode;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -49,29 +47,21 @@ public partial class App : Application
             Directory.CreateDirectory(storageRoot);
             _storageOwnership = new FileStream(Path.Combine(storageRoot, ".application-owner.lock"),
                 FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            _provider = ServiceRegistration.AddFgoPet(new ServiceCollection(), e.Args, () => RequestExitAsync(0), useStageDesktop: true).BuildServiceProvider();
+            _provider = ServiceRegistration.AddFgoPet(new ServiceCollection(), e.Args, () => RequestExitAsync(0)).BuildServiceProvider();
             _processLifetime = _provider.GetRequiredService<ProcessLifetime>();
             _operations = _provider.GetRequiredService<BackgroundOperationTracker>();
             _shutdown = new ShutdownCoordinator(_processLifetime, _operations,
                 [new ShutdownParticipant("STAGE_RPC", _ => StopStageRpcAsync()),
-                 new ShutdownParticipant("DIALOGUE_CONTEXT", token => _dialogueLifetime?.InvalidateAsync(token) ?? Task.CompletedTask),
                  new ShutdownParticipant("ACTIVATION_PIPE", _ => _singleInstance?.StopAsync() ?? Task.CompletedTask)],
                 ReleaseHostAsync, () => Shutdown(_exitCode), _provider.GetRequiredService<PluginRuntime>());
             var pendingRestore = _provider.GetRequiredService<PendingBackupRestoreService>();
             var restored = await pendingRestore.ApplyBeforeStartupAsync(
-                () =>
-                {
-                    // Fence consent before a restore can replace data or remove its pending marker.
-                    // A corrupt awareness ledger still permits this independent revocation marker.
-                    if (!_provider.GetRequiredService<Companion.CompanionAwarenessHost>().ResetAfterRestore())
-                        throw new InvalidOperationException("AMBIENT_RESTORE_PERMISSION_FENCE_UNAVAILABLE");
-                    return _provider.GetRequiredService<PrivateBackupRestoreService>();
-                }, _processLifetime.StoppingToken);
+                () => _provider.GetRequiredService<PrivateBackupRestoreService>(), _processLifetime.StoppingToken);
             if (restored is not null)
             {
                 var message = restored.Status switch
                 {
-                    BackupRestoreStatus.Restored => "私有备份已恢复。缺失的角色包需重新安装；Agent 连接与任务请重新核对。历史提醒不会重新启用，请按需重新创建。场外感知来源和后台额度许可需重新保存。",
+                    BackupRestoreStatus.Restored => "私有备份已恢复。缺失的角色包需重新安装。",
                     BackupRestoreStatus.RolledBack => "恢复未完成，已回滚原数据。",
                     BackupRestoreStatus.RecoveryRequired => "恢复未能安全完成，已保留备份和回滚材料。应用已停止启动，请先恢复数据后再打开。",
                     _ => "备份未通过恢复校验，原数据保持不变。",
@@ -80,8 +70,6 @@ public partial class App : Application
                     restored.Status == BackupRestoreStatus.Restored ? MessageBoxImage.Information : MessageBoxImage.Warning);
                 if (restored.Status == BackupRestoreStatus.RecoveryRequired) { await RequestExitAsync(3); return; }
             }
-            _dialogueLifetime = _provider.GetRequiredService<FgoPet.App.Dialogue.DialogueContextLifetime>();
-            _dialogueCancellation = _processLifetime.StoppingToken.Register(_dialogueLifetime.Invalidate);
             _provider.GetRequiredService<IAppMaintenanceCoordinator>().CompleteStartup();
             _provider.GetRequiredService<Theming.ThemeService>().Initialize();
         }
@@ -114,8 +102,6 @@ public partial class App : Application
     {
         // Normal exit drained asynchronously while the Dispatcher was alive. Emergency exit only fences/cancels.
         _processLifetime?.RequestStop();
-        _dialogueLifetime?.Invalidate();
-        _dialogueCancellation.Dispose();
         _provider?.Dispose();
         _storageOwnership?.Dispose();
         _singleInstance?.Dispose();
@@ -173,7 +159,6 @@ public partial class App : Application
 
     private async ValueTask ReleaseHostAsync()
     {
-        _dialogueCancellation.Dispose();
         var provider = _provider;
         _provider = null;
         try { if (provider is not null) await provider.DisposeAsync(); }

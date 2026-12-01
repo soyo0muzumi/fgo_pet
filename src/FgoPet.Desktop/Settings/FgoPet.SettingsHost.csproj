@@ -5,7 +5,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../plugins/providers/FgoPet.Provider.Codex/FgoPet.AgentBackend.Contracts/FgoPet.AgentBackend.Contracts.csproj" />
     <ProjectReference Include="..\..\..\plugins\FgoPet.Plugin.Speech\Contracts\FgoPet.Speech.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -15,7 +14,6 @@
     <ProjectReference Include="../../FgoPet.Kernel/FgoPet.Kernel.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../plugins/FgoPet.Plugin.Memory/Core/FgoPet.Plugin.Memory.Core.csproj" />
     <ProjectReference Include="../../FgoPet.Platform/Contracts/FgoPet.Platform.Contracts.csproj" />
   </ItemGroup>
 </Project>

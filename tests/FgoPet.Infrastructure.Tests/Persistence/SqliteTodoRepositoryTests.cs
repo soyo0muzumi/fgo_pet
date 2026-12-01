@@ -7,31 +7,20 @@ namespace FgoPet.Infrastructure.Tests.Persistence;
 public sealed class SqliteTodoRepositoryTests : IDisposable
 {
     [Fact]
-    public void Local_update_rejects_stale_snapshot_and_is_independent_of_backend_execution()
+    public void Local_update_rejects_stale_snapshot()
     {
         var database = CreateDatabase();
         var repository = new SqliteTodoRepository(database);
-        var agents = new SqliteAgentRepository(database);
         var at = DateTimeOffset.UtcNow;
         var todo = new TodoItem("local-1", "Learn", null, TodoPriority.Normal, null, at, at);
         repository.Save(todo);
         var edited = new TodoItem(todo.Id, "Learn attention", todo.Description, todo.Priority, todo.DueAt, todo.CreatedAt, at.AddSeconds(1));
         Assert.True(repository.TryUpdateLocal(todo, edited));
         Assert.False(repository.TryUpdateLocal(todo, todo.Complete(at.AddSeconds(2))));
-        agents.SaveExecution(new FgoPet.Core.Agents.AgentExecution("exec", todo.Id, "codex", "instance", "task", "request", at,
-            FgoPet.Core.Agents.AgentExecutionStatus.DispatchOutcomeUnknown));
         var completed = edited.Complete(at.AddSeconds(3));
         Assert.True(repository.TryUpdateLocal(edited, completed));
         Assert.False(repository.TryUpdateLocal(edited, null));
         Assert.Equal(completed, repository.Get(todo.Id));
-        var beforeEvent = System.Text.Json.JsonSerializer.Serialize(repository.Get(todo.Id));
-        Assert.True(agents.TryResumeUnknown("exec", at.AddSeconds(4)));
-        Assert.False(agents.TryResumeUnknown("exec", at.AddSeconds(5)));
-        Assert.Equal(0, agents.GetLatestEventSequence("codex", "instance", "task"));
-        Assert.Equal(FgoPet.Core.Agents.AgentEventApplyResult.Applied, agents.ApplyEvent(
-            new FgoPet.Core.Agents.AgentEvent("codex", "instance", "task", 1,
-                FgoPet.Core.Agents.AgentEventType.TaskCompleted, at.AddSeconds(6), TodoId: todo.Id, DispatchRequestId: "request")));
-        Assert.Equal(beforeEvent, System.Text.Json.JsonSerializer.Serialize(repository.Get(todo.Id)));
         Assert.True(repository.TryUpdateLocal(completed, null));
         Assert.Null(repository.Get(todo.Id));
     }
@@ -148,11 +137,10 @@ public sealed class SqliteTodoRepositoryTests : IDisposable
     }
 
     [Fact]
-    public void Delete_cascades_steps_and_preserves_unrelated_backend_execution()
+    public void Delete_cascades_steps()
     {
         var database = CreateDatabase();
         var repository = new SqliteTodoRepository(database);
-        var agents = new SqliteAgentRepository(database);
         var at = DateTimeOffset.UtcNow;
         var todo = new TodoItem("todo-delete-steps", "Delete me", null, TodoPriority.Normal, null, at, at,
             steps: new[] { new TodoStep("step-1", "Prepare", 0) });
@@ -166,13 +154,7 @@ public sealed class SqliteTodoRepositoryTests : IDisposable
             Assert.Equal(0L, (long)count.ExecuteScalar()!);
         }
 
-        repository.Save(todo);
-        agents.SaveExecution(new FgoPet.Core.Agents.AgentExecution("unknown-delete", todo.Id, "codex", "instance", "task", "request", at,
-            FgoPet.Core.Agents.AgentExecutionStatus.DispatchOutcomeUnknown));
-        var execution = agents.GetExecution("unknown-delete");
-        repository.Delete(todo.Id);
         Assert.Null(repository.Get(todo.Id));
-        Assert.Equal(execution, agents.GetExecution("unknown-delete"));
     }
 
     public void Dispose()

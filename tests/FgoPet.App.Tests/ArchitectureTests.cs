@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using System.Windows;
 using FgoPet.App.Bootstrap;
-using FgoPet.App.Panels;
 using FgoPet.App.Runtime;
+using FgoPet.StageRpc;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -142,18 +142,18 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
-    public void Production_container_wires_runtime_role_state_to_the_focus_panel()
+    public void Production_container_wires_runtime_role_state_to_Stage()
     {
         StaTest.Run(() =>
         {
             _ = Application.Current ?? new Application();
             using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
             var runtime = provider.GetRequiredService<AppRuntime>();
-            var panel = provider.GetRequiredService<AttachedPanelViewModel>();
+            var bridge = provider.GetRequiredService<CompanionStageBridge>();
 
             runtime.SetActiveRole(new ActiveRoleState("pack", "casual", "1.0.0", "servant-mash"));
 
-            Assert.Equal("servant-mash", panel.ActiveServantId);
+            Assert.Equal("pack", bridge.GetViewState().RoleId);
             Assert.True(provider.GetRequiredService<FgoPet.Plugin.Focus.Desktop.FocusCompactViewModel>().CanStartFocus);
         });
     }
@@ -245,9 +245,10 @@ public sealed class ArchitectureTests
     private static IEnumerable<string> FindCsproj(string root)
     {
         var reportDirectory = Path.GetFullPath(Path.Combine(root, "docs", "internal", "reports"));
+        var artifactDirectory = Path.GetFullPath(Path.Combine(root, "artifacts"));
         var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            ".git", ".worktrees", "bin", "obj", ".pytest_cache", "__pycache__", ".venv", "venv",
+            ".git", ".worktree", ".worktrees", "bin", "obj", ".pytest_cache", "__pycache__", ".venv", "venv",
         };
         var pending = new Stack<string>();
         pending.Push(root);
@@ -282,7 +283,8 @@ public sealed class ArchitectureTests
             foreach (var child in children)
             {
                 if (!excluded.Contains(Path.GetFileName(child))
-                    && !string.Equals(Path.GetFullPath(child), reportDirectory, StringComparison.OrdinalIgnoreCase))
+                    && !string.Equals(Path.GetFullPath(child), reportDirectory, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(Path.GetFullPath(child), artifactDirectory, StringComparison.OrdinalIgnoreCase))
                 {
                     pending.Push(child);
                 }

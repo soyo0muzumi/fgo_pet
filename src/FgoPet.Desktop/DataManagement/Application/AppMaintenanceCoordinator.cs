@@ -1,15 +1,10 @@
-using FgoPet.Core.Agents;
-
 namespace FgoPet.App.Privacy;
 
-/// <summary>Serializes state maintenance and stops Agent polling before file replacement.</summary>
+/// <summary>Serializes Stage state restore before the runtime opens.</summary>
 public sealed class AppMaintenanceCoordinator : IAppMaintenanceCoordinator
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly IAgentRelayRuntime? _agentRuntime;
     private bool _runtimeStarted;
-
-    public AppMaintenanceCoordinator(IAgentRelayRuntime? agentRuntime = null) => _agentRuntime = agentRuntime;
 
     public async Task<IAsyncDisposable> EnterAsync(CancellationToken cancellationToken)
     {
@@ -17,11 +12,6 @@ public sealed class AppMaintenanceCoordinator : IAppMaintenanceCoordinator
         try
         {
             if (_runtimeStarted) throw new InvalidOperationException("Restore requires an exclusive application restart.");
-            if (_agentRuntime is not null)
-            {
-                await _agentRuntime.StopAsync(cancellationToken).ConfigureAwait(false);
-            }
-
             return new Lease(_gate);
         }
         catch

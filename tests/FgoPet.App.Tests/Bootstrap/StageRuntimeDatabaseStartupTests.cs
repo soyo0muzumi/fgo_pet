@@ -25,7 +25,7 @@ public sealed class StageRuntimeDatabaseStartupTests
                 """;
             command.ExecuteNonQuery();
 
-            var services = new ServiceCollection().AddFgoPet([], useStageDesktop: true);
+            var services = new ServiceCollection().AddFgoPet([]);
             services.AddSingleton(database);
             using var provider = services.BuildServiceProvider();
             var startup = provider.GetRequiredService<IRuntimeDatabaseMigrator>();
