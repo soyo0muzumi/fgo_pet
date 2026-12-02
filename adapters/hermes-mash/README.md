@@ -47,7 +47,7 @@ plugins:
 
 Cron follows the Hermes profile clock, which defaults to local system time. Patrol selects at most one lead from bounded recent letters, curated Hermes memory, earlier clipping titles and optional configured topics. The managed worker has a 75-second deadline. It can search once, read at most three public sources and use the patrol Desk Kit's `journal_list`, `journal_write` and `stage_express`. It leaves a clipping in `topics` only when the model returns a new finding grounded in at least two fetched sources. Startup catch-up and Cron share the same daily claim.
 
-Evening diary generation uses redacted recent letters, corrections, and available Focus and completed Todo facts. It saves a count-based entry before requesting the generated draft. Ambient care keeps Stage's local interruption and cue policy and falls back to a silent nod on Focus completion when possible. Without `generation_profile`, patrol skips, the diary uses counts, and ambient care uses its offline behavior.
+Evening diary generation uses redacted recent letters, corrections, and available Focus and completed Todo facts. It saves a count-based entry before requesting the generated draft. Ambient care keeps Stage's local interruption and cue policy and falls back to a silent nod on Focus completion when possible. Each generation call, including its Gateway checks, has a 25-second deadline. Without `generation_profile`, patrol skips, the diary uses counts, and ambient care uses its offline behavior.
 
 ### Separate generation Gateway
 

@@ -70,6 +70,26 @@ def test_zero_tool_gateway_requires_isolated_config_and_live_empty_surface(tmp_p
     asyncio.run(case())
 
 
+def test_generation_completes_beyond_the_stage_http_timeout(monkeypatch):
+    async def route(request):
+        if request.path == "/v1/models":
+            return web.json_response({"data": [{"id": "mash-generation"}]})
+        if request.path == "/v1/toolsets":
+            return web.json_response({"platform": "api_server", "data": [{"enabled": False}]})
+        await asyncio.sleep(12.25)
+        return web.json_response({"choices": [{"finish_reason": "stop", "message": {"content": "辛苦了。"}}]})
+
+    async def case():
+        app = web.Application()
+        app.router.add_route("*", "/v1/{path:.*}", route)
+        async with host(app) as base, aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=0.5)) as http:
+            monkeypatch.setattr("hermes_mash.generation.generation_endpoint", lambda *_: (base, "fixture-key"))
+            generator = Generator(http, "mash-generation", ("http://127.0.0.1:8642", "different"))
+            assert await generator.generate("fixture system instruction", {}, limit=120) == "辛苦了。"
+
+    asyncio.run(case())
+
+
 def test_patrol_exact_tools_offline_and_injected_pages(tmp_path):
     async def case():
         stage = StageMock(tmp_path)

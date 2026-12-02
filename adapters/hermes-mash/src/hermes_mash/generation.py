@@ -21,6 +21,7 @@ _CARE_PRESSURE = re.compile(
     r"(?:你|前辈)(?:必须|应该|还得|得赶快)|辜负|让我失望|落后[了啦]?|白费"
 )
 _LINK_OR_MARKUP = re.compile(r"https?://|www\.|[\[\]<>`#]|\b(?:file|ftp):", re.IGNORECASE)
+_GENERATION_TIMEOUT_SECONDS = 25
 
 
 def generation_endpoint(name, primary, *, home=None):
@@ -76,10 +77,11 @@ class Generator:
         try:
             base, key = generation_endpoint(self.name, self.primary)
             headers = {"Authorization": "Bearer " + key}
+            timeout = aiohttp.ClientTimeout(total=_GENERATION_TIMEOUT_SECONDS)
 
             async def request(method, path, payload=None):
                 async with self.http.request(method, base + path, headers=headers, json=payload,
-                                             allow_redirects=False) as response:
+                                             timeout=timeout, allow_redirects=False) as response:
                     if response.status != 200:
                         raise Fault("GENERATION_GATEWAY_UNAVAILABLE")
                     try:
@@ -88,7 +90,7 @@ class Generator:
                         return json.loads(end.partial)
                     raise Fault("GENERATION_OUTPUT_LIMIT")
 
-            async with asyncio.timeout(12):
+            async with asyncio.timeout(_GENERATION_TIMEOUT_SECONDS):
                 models = (await request("GET", "/v1/models"))["data"]
                 tools = await request("GET", "/v1/toolsets")
                 if (not isinstance(models, list) or not models or models[0]["id"] != self.name
@@ -107,8 +109,11 @@ class Generator:
                 raise Fault("GENERATION_OUTPUT_INVALID")
             audit("proactive.generation", "completed")
             return text.strip()
+        except TimeoutError:
+            audit("proactive.generation", "skipped", code="GENERATION_TIMEOUT")
+            return None
         except (Fault, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError,
-                aiohttp.ClientError, TimeoutError) as error:
+                aiohttp.ClientError) as error:
             code = error.error["code"] if isinstance(error, Fault) else "GENERATION_GATEWAY_UNAVAILABLE"
             audit("proactive.generation", "skipped", code=code)
             return None

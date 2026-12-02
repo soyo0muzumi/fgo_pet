@@ -46,8 +46,8 @@ internal static class Program
             void Configure(ProcessStartInfo start)
             {
                 start.Environment.Remove("PYTHONHOME");
+                start.Environment.Remove("PYTHONPATH");
                 start.Environment["HERMES_HOME"] = home;
-                start.Environment["PYTHONPATH"] = Path.Combine(runtime, "agent") + ";" + Path.Combine(program, "adapters", "hermes-mash", "src");
                 start.Environment["PYTHONNOUSERSITE"] = "1";
                 start.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
                 start.Environment["HERMES_NO_TELEMETRY"] = "1";

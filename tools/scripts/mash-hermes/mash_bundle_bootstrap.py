@@ -24,7 +24,6 @@ def install(config):
             "args": ["-m", "hermes_mash.mcp_server"],
             "env": {
                 "HERMES_HOME": str(hermes_home()),
-                "PYTHONPATH": os.environ["PYTHONPATH"],
                 **({"FGO_PET_STAGE_ROOT": os.environ["FGO_PET_STAGE_ROOT"]} if os.environ.get("FGO_PET_STAGE_ROOT") else {}),
             },
         }

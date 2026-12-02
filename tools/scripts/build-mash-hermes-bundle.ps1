@@ -38,6 +38,9 @@ Copy-MashTree (Join-Path $PythonHome 'Lib') (Join-Path $python 'Lib') @('/XD', '
 Copy-MashTree $HermesSitePackages (Join-Path $python 'Lib/site-packages') @('/XD', '__pycache__', '/XF',
     '*.pth', '__editable__*', '*.pyc', '*.pdb', '*.log', '.env', 'direct_url.json')
 $bundledSite = Join-Path $python 'Lib/site-packages'
+# Native Hermes Cron removes PYTHONPATH from child processes. Keep these package-relative imports.
+@('../../../agent', '../../../../../adapters/hermes-mash/src') |
+    Set-Content -LiteralPath (Join-Path $bundledSite 'mash-hermes-bundle.pth') -Encoding ascii
 if (Test-Path -LiteralPath (Join-Path $bundledSite 'win32/lib/pywin32_bootstrap.py')) {
     @('win32', 'win32/lib', 'Pythonwin', 'import pywin32_bootstrap') |
         Set-Content -LiteralPath (Join-Path $bundledSite 'pywin32.pth') -Encoding ascii
@@ -66,22 +69,27 @@ $launcherOutput = Join-Path $staging 'launcher'
 & dotnet publish (Join-Path $launcher 'launcher/Mash.Hermes.Launcher.csproj') -c Release -r win-x64 --self-contained true -p:DebugType=None -warnaserror -o $launcherOutput --nologo | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Bundle launcher publish failed with exit code $LASTEXITCODE." }
 Get-ChildItem -LiteralPath $launcherOutput -File -Filter 'Mash.Hermes.Launcher.*' | Copy-Item -Destination $payload
-$oldPythonPath = $env:PYTHONPATH
-$oldPythonUserSite = $env:PYTHONNOUSERSITE
-$oldPythonBytecode = $env:PYTHONDONTWRITEBYTECODE
 $oldHermesHome = $env:HERMES_HOME
 try {
     $env:HERMES_HOME = Join-Path $staging 'import-check-state'
-    $env:PYTHONPATH = "$source;$(Join-Path $payload 'adapters/hermes-mash/src')"
-    $env:PYTHONNOUSERSITE = '1'
-    $env:PYTHONDONTWRITEBYTECODE = '1'
-    & (Join-Path $python 'python.exe') -c 'import struct; assert struct.calcsize("P") == 8; import hermes_cli.main; import hermes_mash.mcp_server; import mcp'
-    if ($LASTEXITCODE -ne 0) { throw 'The staged Hermes Python runtime failed its import check.' }
+    $importCheck = @'
+import struct
+import subprocess
+import sys
+
+from tools.environments.local import build_subprocess_env
+
+assert struct.calcsize("P") == 8
+subprocess.run(
+    [sys.executable, "-I", "-B", "-c", "import hermes_cli.main; import hermes_mash.patrol_worker; import mcp"],
+    env=build_subprocess_env(strip_launch_profile=True),
+    check=True,
+)
+'@
+    & (Join-Path $python 'python.exe') -I -B -c $importCheck
+    if ($LASTEXITCODE -ne 0) { throw 'The staged Hermes Python runtime failed its Cron child import check.' }
 }
 finally {
-    $env:PYTHONPATH = $oldPythonPath
-    $env:PYTHONNOUSERSITE = $oldPythonUserSite
-    $env:PYTHONDONTWRITEBYTECODE = $oldPythonBytecode
     $env:HERMES_HOME = $oldHermesHome
 }
 Write-MashZip -Payload $payload -OutputDirectory $output -Name 'Mash-Hermes-Bundle-win-x64.zip'
