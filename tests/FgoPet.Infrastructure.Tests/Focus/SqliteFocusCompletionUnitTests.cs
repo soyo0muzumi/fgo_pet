@@ -78,6 +78,23 @@ public sealed class SqliteFocusCompletionUnitTests : IDisposable
     }
 
     [Fact]
+    public void ReadCompletedSeconds_sums_elapsed_work_for_the_servant_and_requested_window()
+    {
+        var start = Started.Date.AddHours(-9);
+        var dayStart = new DateTimeOffset(start, TimeSpan.Zero);
+        var dayEnd = dayStart.AddDays(1);
+        var completed = CompletedEvent with { OccurredAtUtc = dayStart, ElapsedSeconds = 300, EffectiveSeconds = 1 };
+        _unit.CompleteFocus(BreakSession, completed);
+        _unit.CompleteFocus(BreakSession, completed);
+        _unit.CompleteFocus(BreakSession, completed with { EventId = "previous-day", OccurredAtUtc = dayStart.AddSeconds(-1) });
+        _unit.CompleteFocus(BreakSession, completed with { EventId = "next-day", OccurredAtUtc = dayEnd });
+        _unit.CompleteFocus(BreakSession, completed with { EventId = "other-servant", ServantId = "servant-other" });
+
+        Assert.Equal(300, _repository.ReadCompletedSeconds("servant-mash", dayStart, dayEnd));
+        Assert.Equal(3, _bond.GetBond("servant-mash")!.LifetimeFocusSeconds);
+    }
+
+    [Fact]
     public void CompleteFocus_rolls_back_every_write_when_a_write_fails()
     {
         _repository.SaveSnapshot(BreakSession);

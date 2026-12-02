@@ -29,6 +29,7 @@ plugins:
       config:
         role_id: official.mash
         tts_mode: off
+        generation_profile: mash-generation
         proactive:
           mode: gentle
           min_cooldown_minutes: 30
@@ -44,7 +45,35 @@ plugins:
           daily_summary_cron: "30 22 * * *"
 ```
 
-Cron follows the Hermes profile clock, which defaults to local system time. Patrol has no configured topic by default. With topics configured, it uses Hermes `web_search` and its configured provider. Results are deduplicated by source URL or headline and saved to `topics`. Startup catch-up and Cron share a durable admission record, so the default daily patrol can run at most once per local day. The diary records daily letter and available Focus counts. Each job delivers locally and uses Stage RPC to refresh the journal when connected.
+Cron follows the Hermes profile clock, which defaults to local system time. Patrol selects at most one lead from bounded recent letters, curated Hermes memory, earlier clipping titles and optional configured topics. The managed worker has a 75-second deadline. It can search once, read at most three public sources and use the patrol Desk Kit's `journal_list`, `journal_write` and `stage_express`. It leaves a clipping in `topics` only when the model returns a new finding grounded in at least two fetched sources. Startup catch-up and Cron share the same daily claim.
+
+Evening diary generation uses redacted recent letters, corrections, and available Focus and completed Todo facts. It saves a count-based entry before requesting the generated draft. Ambient care keeps Stage's local interruption and cue policy and falls back to a silent nod on Focus completion when possible. Without `generation_profile`, patrol skips, the diary uses counts, and ambient care uses its offline behavior.
+
+### Separate generation Gateway
+
+Use a dedicated Hermes profile in `profiles/mash-generation/` with its own loopback port and API key. Configure a provider in that profile. Keep the primary profile available for interactive letters and for patrol's native web provider. The profile name in `generation_profile` must match the generation Gateway's advertised model name.
+
+```yaml
+gateway:
+  standalone: true
+  multiplex_profiles: false
+platforms:
+  api_server:
+    enabled: true
+    extra:
+      host: 127.0.0.1
+      port: 8643
+      model_name: mash-generation
+platform_toolsets:
+  api_server: []
+agent:
+  max_turns: 1
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+```
+
+Set a distinct `API_SERVER_KEY` in the generation profile's own `.env` and start that profile's Gateway separately. The adapter checks the isolated configuration, authenticates to the named listener and checks its reported API toolsets before sending generation requests.
 
 Enable `proactive_only` or `all_replies` to use the configured Hermes TTS provider. The adapter assembles a PCM WAV in the Stage cache and uses FFmpeg when a segment needs conversion. Microphone capture and realtime voice capabilities remain disabled.
 

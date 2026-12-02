@@ -1,6 +1,8 @@
 """Read-only upstream contract probes using the installed Hermes runtime and synthetic data."""
 
 from datetime import datetime, timedelta
+import sys
+from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -20,6 +22,38 @@ def test_native_runs_accept_ephemeral_instructions_and_explicit_history():
     http_routes = {route[1] for _, route in api._CAPABILITY_ENDPOINTS}
     assert "/v1/runs" in http_routes
     assert not any("compact" in route or "compress" in route for route in http_routes)
+
+
+def test_native_gateway_applies_zero_tools_when_constructing_agent(tmp_path, monkeypatch):
+    api = pytest.importorskip("gateway.platforms.api_server")
+    model_tools = pytest.importorskip("model_tools")
+    from gateway.config import PlatformConfig
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    profile_config = {"platform_toolsets": {"api_server": []}, "mcp_servers": {"fixture": {"enabled": True}}}
+    runner = ModuleType("gateway.run")
+    runner._checkpoint_agent_kwargs = lambda _: {}
+    runner._current_max_iterations = lambda: 1
+    runner._resolve_runtime_agent_kwargs = lambda: {"model": "fixture"}
+    runner._resolve_gateway_model = lambda: "fixture"
+    runner._load_gateway_config = lambda: profile_config
+    runner._gateway_runner_ref = lambda: None
+    runner.GatewayRunner = SimpleNamespace(_load_reasoning_config=lambda _: None, _load_fallback_model=lambda: None)
+    captured = {}
+
+    def fake_agent(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace()
+
+    agent_module = ModuleType("run_agent")
+    agent_module.AIAgent = fake_agent
+    monkeypatch.setitem(sys.modules, "gateway.run", runner)
+    monkeypatch.setitem(sys.modules, "run_agent", agent_module)
+    adapter = api.APIServerAdapter(PlatformConfig(enabled=True, extra={"key": "synthetic-wp5"}))
+    monkeypatch.setattr(adapter, "_ensure_store", lambda: None)
+    adapter._create_agent(ephemeral_system_prompt="synthetic zero-tool fixture")
+    assert captured["enabled_toolsets"] == [] and captured["max_iterations"] == 1
+    assert model_tools.get_tool_definitions(enabled_toolsets=captured["enabled_toolsets"], quiet_mode=True) == []
 
 
 def test_native_cron_missed_0900_fires_once_in_isolated_profile(tmp_path, monkeypatch):

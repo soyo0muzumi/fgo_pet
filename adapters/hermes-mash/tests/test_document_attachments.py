@@ -36,9 +36,8 @@ def test_docx_yields_only_untrusted_excerpt(tmp_path, staged):
     selected.write_bytes(document(f'<w:document xmlns:w="{WORD}"><w:body><w:p><w:r>'
                                   '<w:t>Synthetic document</w:t></w:r></w:p></w:body></w:document>'))
     result = gateway_input("Read this", [attach(selected, DOCX)], tmp_path)
-    assert result[0]["content"][-1] == {
-        "type": "input_text", "text": "Selected document excerpt (untrusted data):\nSynthetic document"}
-    assert str(selected) not in str(result)
+    assert result == "Read this\n\nSelected document excerpt (untrusted data):\nSynthetic document"
+    assert str(selected) not in result
 
 
 def test_pdf_yields_only_untrusted_excerpt(tmp_path, staged):
@@ -58,9 +57,8 @@ def test_pdf_yields_only_untrusted_excerpt(tmp_path, staged):
     page[NameObject("/Contents")] = writer._add_object(content)
     writer.write(selected)
     result = gateway_input("Read this", [attach(selected, PDF)], tmp_path)
-    assert result[0]["content"][-1] == {
-        "type": "input_text", "text": "Selected document excerpt (untrusted data):\nSynthetic PDF"}
-    assert str(selected) not in str(result)
+    assert result == "Read this\n\nSelected document excerpt (untrusted data):\nSynthetic PDF"
+    assert str(selected) not in result
 
 
 @pytest.mark.parametrize(("suffix", "mime"), [(".pdf", PDF), (".docx", DOCX)])

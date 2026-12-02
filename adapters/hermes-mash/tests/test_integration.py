@@ -10,7 +10,6 @@ from fixtures import CHANNEL, LETTER, ROLE, HermesMock, StageMock, host
 from hermes_mash.adapter import Adapter
 from hermes_mash.hermes import Gateway
 from hermes_mash.mcp_server import DeskKit, make_server
-from hermes_mash.patrol import collect_topics
 from hermes_mash.speech import Speech
 from hermes_mash.stage import StageClient
 from hermes_mash.state import Fault, State
@@ -104,12 +103,16 @@ def test_letter_send_passes_only_staged_image_bytes_to_hermes(tmp_path):
             selected = staged / "image-fixture.png"
             selected.write_bytes(b64decode(png))
             await stage.send(ws, "letter.send", {**send(), "attachments": [
-                {"kind": "image", "mime": "image/png", "localPath": str(selected)}
+                {"kind": "file", "mime": "text/plain", "textExcerpt": "Synthetic companion text"},
+                {"kind": "image", "mime": "image/png", "localPath": str(selected)},
             ]})
             await stage.wait_for("commands/turn.completed")
             content = native.calls[0]["input"][0]["content"]
-            assert content == [{"type": "input_text", "text": "synthetic query"},
-                               {"type": "input_image", "image_url": "data:image/png;base64," + png}]
+            assert content == [
+                {"type": "text", "text": "synthetic query"},
+                {"type": "text", "text": "Selected document excerpt (untrusted data):\nSynthetic companion text"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png}},
+            ]
             history = await stage.request(ws, "letter.history.get", {"letterId": LETTER})
             assert str(selected) not in str(history) and png not in str(history)
     asyncio.run(case())
@@ -122,8 +125,8 @@ def test_document_excerpt_reaches_gateway_as_text_without_entering_stage_history
                 {"kind": "file", "mime": "text/plain", "textExcerpt": "Synthetic document attachment"}
             ]})
             await stage.wait_for("commands/turn.completed")
-            assert native.calls[0]["input"][0]["content"][-1] == {
-                "type": "input_text", "text": "Selected document excerpt (untrusted data):\nSynthetic document attachment"}
+            assert native.calls[0]["input"] == (
+                "synthetic query\n\nSelected document excerpt (untrusted data):\nSynthetic document attachment")
             history = await stage.request(ws, "letter.history.get", {"letterId": LETTER})
             assert "Synthetic document attachment" not in str(history)
     asyncio.run(case())
@@ -206,26 +209,57 @@ def test_todo_preserves_conflict_and_confirmation_and_mcp_lists_tools(tmp_path):
     asyncio.run(case())
 
 
-def test_patrol_dedupes_and_is_silent_until_pulse(tmp_path):
+def test_pulse_uses_context_without_repeating_external_clipping_and_backs_off(tmp_path):
     async def case():
         seen = []
-        async def search(topic, tool):
-            seen.append((topic, tool))
-            return [{"title": "Fixture", "url": "https://example.com/release", "body": "Public release."}] * 2
+
+        class Generator:
+            async def generate(self, prompt, data, *, limit):
+                assert "不催促" in prompt and limit == 120
+                seen.append(data)
+                return "前辈，刚才的专注可以先画个句号。喝口水，慢慢回来就好。"
 
         async with connected(tmp_path) as (stage, _, adapter, ws):
-            now = datetime(2026, 11, 28, 16, tzinfo=timezone.utc)
-            config = {"topics": ["fixture topic"]}
+            adapter.generator = Generator()
             await stage.wait_for("journal/sync-snapshot")
-            assert await collect_topics(adapter.state, ROLE, config, now, search=search)
-            assert not await collect_topics(State(tmp_path / "state"), ROLE, config, now, search=search, scheduled=True)
-            assert seen == [("fixture topic", "web_search")]
-            assert len(adapter.state.entries(ROLE)) == 1
+            adapter.state.write_entry(ROLE, {"id": "topic-fixture", "chapter": "topics",
+                                            "title": "Unrelated external release", "bodyMarkdown": "External payload"})
             assert stage.events.empty()
-            await stage.send(ws, "ambient.pulse", {"trigger": "focus_done", "context": {}, "dnd": {"active": False}})
+            pulse = {"trigger": "focus_done", "context": {"focusMinutesCompleted": 25}, "dnd": {"active": False}}
+            await stage.send(ws, "ambient.pulse", pulse)
             proposal = await stage.wait_for("stage/propose-proactive")
             await stage.send(ws, "ambient.proactive_ack", {"proactiveId": proposal["proactiveId"], "outcome": "ignored"})
-            assert proposal["topicRefId"] == adapter.state.entries(ROLE)[0]["id"]
+            assert "topicRefId" not in proposal and "External payload" not in str(seen)
+            assert len(proposal["text"]) <= 120 and seen[0]["focusMinutesCompleted"] == 25
+            await adapter.pulse(ROLE, pulse)
+            assert len(seen) == 1
+    asyncio.run(case())
+
+
+def test_pulse_mentions_only_matching_clipping_and_keeps_focus_fallback(tmp_path):
+    class Generator:
+        async def generate(self, prompt, data, *, limit):
+            return "前辈，刚才这段可以先放一放。"
+
+    async def case():
+        async with connected(tmp_path, {"proactive": {"min_cooldown_minutes": 0}}) as (stage, _, adapter, _):
+            await stage.wait_for("journal/sync-snapshot")
+            adapter.state.record_turn({"roleId": ROLE, "letterId": LETTER}, "topic-discussion",
+                                      "今天聊了菊石化石修复流程。", "我记住这条线索了。", [])
+            adapter.state.write_entry(ROLE, {"id": "topic-related", "chapter": "topics",
+                                            "title": "菊石化石修复流程的新方法", "bodyMarkdown": "Fixture clipping"})
+            adapter.generator = Generator()
+            await adapter.pulse(ROLE, {"trigger": "idle_resumed", "dnd": {"active": True}})
+            proposal = await stage.wait_for("stage/propose-proactive")
+            assert proposal["topicRefId"] == "topic-related"
+            assert proposal["text"].endswith("我把相关资料夹在手记里了。")
+            assert "Fixture clipping" not in proposal["text"]
+            adapter.policy.ack(ROLE, proposal["proactiveId"], "expired", datetime.now().astimezone())
+            adapter.generator = None
+            await adapter.pulse(ROLE, {"trigger": "focus_done", "dnd": {"active": True}})
+            assert stage.events.empty()
+            await adapter.pulse(ROLE, {"trigger": "focus_done", "dnd": {"active": False}})
+            assert (await stage.wait_for("stage/perform"))["actionId"] == "nod"
     asyncio.run(case())
 
 

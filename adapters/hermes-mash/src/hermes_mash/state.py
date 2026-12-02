@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from heapq import nlargest
 import json
 import os
@@ -31,6 +31,47 @@ def new_id(prefix):
 
 def utcnow():
     return datetime.now(timezone.utc).isoformat()
+
+
+_PRIVATE = re.compile(
+    r"""https?://\S+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?:[A-Za-z]:[\\/]|\\\\|/(?:home|Users)/)\S+"""
+    r"""|(?:\+?\d[\d .()-]{8,}\d)|\b(?:sk-[\w-]{8,}|(?:Bearer\s+|"""
+    r"""(?:token|secret|password|api[_ -]?key)(?:\s*[:=]\s*|\s+))[\w./+=-]{6,})""",
+    re.IGNORECASE,
+)
+
+
+def bounded_text(value, limit):
+    if not isinstance(value, str):
+        return ""
+    return " ".join(_PRIVATE.sub("[已隐藏]", value[:limit * 4]).split())[:limit]
+
+
+def bounded_fields(value, depth=0):
+    if isinstance(value, str):
+        return bounded_text(value, 120)
+    if depth >= 2:
+        return None
+    if isinstance(value, dict):
+        return {bounded_text(key, 60): bounded_fields(item, depth + 1)
+                for key, item in list(value.items())[:6]}
+    if isinstance(value, list):
+        return [bounded_fields(item, depth + 1) for item in value[:6]]
+    return value if type(value) in {bool, int} else None
+
+
+RELATIONSHIP_FIELDS = ("identityOverlay", "relationshipState", "confirmedPreferences")
+
+
+def local_date(value, now):
+    if isinstance(value, str):
+        try:
+            stamp = datetime.fromisoformat(value)
+            if stamp.tzinfo is not None:
+                return stamp.astimezone(now.tzinfo).date()
+        except ValueError:
+            pass
+    return None
 
 
 def safe_path(path):
@@ -248,16 +289,39 @@ class State:
         with self.transaction(role, "letters.json") as data:
             return sum(1 for letter in data.get("letters", {}).values() for turn in letter["turns"]
                        if turn["role"] == "user" and
-                       datetime.fromisoformat(turn["createdAtUtc"]).astimezone(now.tzinfo).date() == now.date())
+                       local_date(turn["createdAtUtc"], now) == now.date())
+
+    def proactive_turns(self, role, now, *, today_only=False):
+        first_day = now.date() if today_only else now.date() - timedelta(days=6)
+        with self.transaction(role, "letters.json") as data:
+            turns = (turn for letter in data.get("letters", {}).values() for turn in letter["turns"]
+                     if (day := local_date(turn.get("createdAtUtc"), now)) and first_day <= day <= now.date())
+            recent = nlargest(8, turns, key=lambda turn: turn["createdAtUtc"])
+            return [{"role": turn["role"], "excerpt": bounded_text(turn.get("text"), 180)}
+                    for turn in reversed(recent) if turn["role"] in {"user", "assistant"}]
 
     def save_persona(self, role, persona):
-        # Desk Kit needs the semantic allowlist only.
         with self.transaction(role, "persona.json", write=True) as data:
             data.clear()
             data.update({key: persona.get(key, []) for key in ("actions", "emotions", "stickers")})
+            data.update(roleId=role, roleName=bounded_text(persona.get("roleName"), 80),
+                        userNickname=bounded_text(persona.get("userNickname"), 60),
+                        personaPrompt=bounded_text(persona.get("personaPrompt"), 1000))
 
     def persona(self, role):
         with self.transaction(role, "persona.json") as data:
+            return data
+
+    def profile(self, role, profile=None):
+        with self.transaction(role, "profile.json", write=profile is not None) as data:
+            if profile is not None and profile.get("revision", 0) >= data.get("revision", 0):
+                corrected = sorted(profile.get("memoryCorrections") or [],
+                                   key=lambda item: item.get("updatedAtUtc") or "")[-8:]
+                data.clear()
+                data.update({key: bounded_fields(profile.get(key)) for key in RELATIONSHIP_FIELDS})
+                data.update(revision=profile.get("revision", 0), memoryCorrections=[
+                    {key: bounded_text(item.get(key), 180) for key in
+                     ("correctionId", "action", "wrongClaim", "correctedFact", "updatedAtUtc")} for item in corrected])
             return data
 
     def corrections(self, role):

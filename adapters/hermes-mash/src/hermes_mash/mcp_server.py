@@ -1,6 +1,7 @@
 """Mash Desk Kit tools, exposed over standard MCP stdio."""
 
 import asyncio
+from hashlib import sha256
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -46,7 +47,7 @@ class DeskKit:
         return await self.client.request("POST", "/v1/stage/perform",
                                          {key: value for key, value in payload.items() if value is not None})
 
-    async def write(self, chapter, title, body_markdown, mood, sticker_id, source_url):
+    async def write(self, chapter, title, body_markdown, mood, sticker_id, source_url, *, patrol=False):
         if chapter not in {"diary", "memo", "topics"} or not title.strip() or not body_markdown.strip():
             raise Fault("INVALID_REQUEST")
         if len(title) > 200 or len(body_markdown) > 16000:
@@ -64,7 +65,17 @@ class DeskKit:
                  "bodyMarkdown": body_markdown, "mood": mood, "stickerId": sticker_id,
                  "source": source, "verificationStatus": "auto_noted",
                  "createdAtUtc": stamp, "updatedAtUtc": stamp}
-        self.state.write_entry(self.role, entry)
+        if patrol:
+            entry["id"] = "top_" + sha256(source_url.encode()).hexdigest()[:32]
+            with self.state.transaction(self.role, "journal.json", write=True) as data:
+                entries = data.setdefault("entries", {})
+                if any(row["chapter"] == "topics" and
+                       (row["title"].casefold() == title.casefold() or (row.get("source") or {}).get("url") == source_url)
+                       for row in entries.values()):
+                    return {"stageSync": "duplicate"}
+                entries[entry["id"]] = entry
+        else:
+            self.state.write_entry(self.role, entry)
         try:
             await self.client.request("POST", "/v1/journal/entries", entry)
         except Fault:
@@ -119,14 +130,14 @@ class DeskKit:
         raise Fault("INVALID_REQUEST")
 
 
-def make_server(root, state, role):
+def make_server(root, state, role, *, patrol=False):
     server = MCPServer("mash-desk-kit")
 
-    async def call(operation, *args):
+    async def call(operation, *args, **kwargs):
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12), trust_env=False) as http:
                 desk = DeskKit(StageClient(root, http), state, role, state.persona(role))
-                result = getattr(desk, operation)(*args)
+                result = getattr(desk, operation)(*args, **kwargs)
                 if asyncio.iscoroutine(result):
                     result = await result
                 return {"ok": True, "data": result, "error": None}
@@ -139,18 +150,27 @@ def make_server(root, state, role):
     async def stage_express(action_id: str | None = None, emotion: str | None = None,
                             look_at: str | None = None, posture: str | None = None) -> ToolResult:
         """Request a published high-level semantic intent on Stage."""
+        if patrol and (action_id != "write_journal" or any((emotion, look_at, posture))):
+            return {"ok": False, "error": Fault("PATROL_TOOL_DENIED").error}
         return await call("express", action_id, emotion, look_at, posture)
 
     @server.tool()
     async def journal_write(chapter: str, title: str, body_markdown: str, mood: str | None = None,
                             sticker_id: str | None = None, source_url: str | None = None) -> ToolResult:
         """Save an entry in diary, memo or topics."""
-        return await call("write", chapter, title, body_markdown, mood, sticker_id, source_url)
+        if patrol and (chapter != "topics" or not source_url or mood or sticker_id or len(body_markdown) > 420):
+            return {"ok": False, "error": Fault("PATROL_TOOL_DENIED").error}
+        return await call("write", chapter, title, body_markdown, mood, sticker_id, source_url, patrol=patrol)
 
     @server.tool()
     async def journal_list(chapter: str | None = None, limit: int = 20) -> ToolResult:
         """Read entries from the local journal."""
+        if patrol:
+            return await call("list_entries", "topics", 8)
         return await call("list_entries", chapter, limit)
+
+    if patrol:
+        return server
 
     @server.tool()
     async def journal_remove(entry_id: str) -> ToolResult:

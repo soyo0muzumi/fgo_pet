@@ -32,7 +32,7 @@ class Policy:
                     or now.timestamp() < data.get("until", 0)):
                 return False
             pending = data.setdefault("proposals", {})
-            if any(row["status"] == "queued_cue" and row["expires"] > now.timestamp()
+            if any(row["status"] in {"offered", "queued_cue"} and row["expires"] > now.timestamp()
                    for row in pending.values()):
                 return False
             data["count"] += 1
@@ -46,6 +46,14 @@ class Policy:
         base = self.config.get("min_cooldown_minutes", 30)
         data["until"] = (now + timedelta(minutes=min(180, base * 2 ** min(ignored, 8)))).timestamp()
 
+    def attach_topic(self, role, proposal, topic):
+        with self.state.transaction(role, "proactive.json", write=True) as data:
+            row = data.get("proposals", {}).get(proposal)
+            if row and row["status"] == "offered" and topic not in data.get("discussed", []):
+                row["topic"] = topic
+                return True
+        return False
+
     def ack(self, role, proposal, status, now):
         with self.state.transaction(role, "proactive.json", write=True) as data:
             row = data.get("proposals", {}).get(proposal)
@@ -56,7 +64,7 @@ class Policy:
             row["status"] = status
             if status == "spoken":
                 discussed = data.setdefault("discussed", [])
-                if row["topic"] not in discussed:
+                if row["topic"] is not None and row["topic"] not in discussed:
                     discussed.append(row["topic"])
                 data["ignored"] = 0
                 self._cooldown(data, now, 0)
@@ -64,11 +72,11 @@ class Policy:
                 data["ignored"] = data.get("ignored", 0) + 1
                 self._cooldown(data, now, data["ignored"])
 
-    def claim_patrol(self, role, now, slot, *, daily):
+    def claim_patrol(self, role, now, slot):
         with self.state.transaction(role, "proactive.json", write=True) as data:
-            key = now.date().isoformat() if daily else slot.isoformat()
-            if data.get("lastPatrolSlot") == key:
+            key = now.date().isoformat()
+            if key in {data.get("last_patrol_local_date"), data.get("lastPatrolSlot")}:
                 return False
-            data.update(lastPatrolSlot=key, last_patrol_local_date=now.date().isoformat(),
+            data.update(lastPatrolSlot=slot.isoformat(), last_patrol_local_date=key,
                         lastPatrolAttemptUtc=utcnow())
             return True

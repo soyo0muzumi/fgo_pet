@@ -1,3 +1,4 @@
+using FgoPet.Core.Events;
 using FgoPet.Core.Focus;
 using FgoPet.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
@@ -79,18 +80,20 @@ public sealed class SqliteFocusRepository
             reader.GetInt32(3), reader.GetInt32(4), ParseUtc(reader.GetString(5)));
     }
 
+    /// <summary>Returns the elapsed time of committed focus completions in the requested window.</summary>
     public long ReadCompletedSeconds(string servantId, DateTimeOffset startUtc, DateTimeOffset endUtc)
     {
         using var connection = _database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT COALESCE(SUM(effective_seconds), 0)
-            FROM bond_ledger
-            WHERE servant_id = $role
+            SELECT COALESCE(SUM(elapsed_seconds), 0)
+            FROM runtime_events
+            WHERE servant_id = $role AND type = $completion
               AND julianday(occurred_at_utc) >= julianday($start)
               AND julianday(occurred_at_utc) < julianday($end)
             """;
         command.Parameters.AddWithValue("$role", servantId);
+        command.Parameters.AddWithValue("$completion", RuntimeEventType.FocusCompleted);
         command.Parameters.AddWithValue("$start", startUtc.ToString("O"));
         command.Parameters.AddWithValue("$end", endUtc.ToString("O"));
         return (long)command.ExecuteScalar()!;

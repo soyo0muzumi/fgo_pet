@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 
 from croniter import croniter
 from ruamel.yaml import YAML
@@ -24,11 +25,18 @@ def native_config():
     return YAML(typ="safe").load(path.read_text(encoding="utf-8-sig")) or {}
 
 
+def generation_profile_name(value):
+    return (isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,39}", value) is not None
+            and value not in {"default", "hermes"})
+
+
 def settings(config=None):
     config = native_config() if config is None else config
     data = (config.get("plugins", {}).get("entries", {}).get("hermes-mash", {}).get("config") or {}).copy()
     proactive = data.get("proactive", {})
     patrol = data.get("patrol", {})
+    if "generation_profile" in data and not generation_profile_name(data["generation_profile"]):
+        raise Fault("INVALID_HERMES_MASH_CONFIG")
     if data.get("tts_mode", "off") not in {"off", "proactive_only", "all_replies"}:
         raise Fault("INVALID_HERMES_MASH_CONFIG")
     if proactive.get("mode", "gentle") not in {"off", "gentle", "active"}:

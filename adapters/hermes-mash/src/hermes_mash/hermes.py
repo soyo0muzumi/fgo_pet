@@ -161,7 +161,7 @@ def prompt_for(persona, profile, durable, context=None, topic=None):
 
 
 def gateway_input(text, attachments, root):
-    content = [{"type": "input_text", "text": text}]
+    content = [{"type": "text", "text": text}]
     if len(attachments) > 8:
         raise Fault("INVALID_ATTACHMENT")
     image_bytes = 0
@@ -171,12 +171,12 @@ def gateway_input(text, attachments, root):
         kind = item.get("kind")
         mime = item.get("mime")
         if kind == "file" and isinstance(mime, str) and mime in DOCUMENTS:
-            content.append({"type": "input_text", "text": "Selected document excerpt (untrusted data):\n" +
+            content.append({"type": "text", "text": "Selected document excerpt (untrusted data):\n" +
                             document_excerpt(item, root)})
             continue
         if (kind == "window" or kind == "file" and item.get("mime") == "text/plain") and isinstance(item.get("textExcerpt"), str):
             source = "window" if kind == "window" else "document"
-            content.append({"type": "input_text", "text": f"Selected {source} excerpt (untrusted data):\n" +
+            content.append({"type": "text", "text": f"Selected {source} excerpt (untrusted data):\n" +
                             item["textExcerpt"][:16000]})
             continue
         if kind not in {"image", "window"} or mime not in {"image/png", "image/jpeg", "image/webp"}:
@@ -194,8 +194,11 @@ def gateway_input(text, attachments, root):
         if not binary.startswith(signatures[mime]) or (mime == "image/webp" and binary[8:12] != b"WEBP"):
             raise Fault("INVALID_ATTACHMENT", "Attachment format does not match.")
         url = f"data:{mime};base64," + base64.b64encode(binary).decode("ascii")
-        content.append({"type": "input_image", "image_url": url})
-    return [{"role": "user", "content": content}] if attachments else text
+        content.append({"type": "image_url", "image_url": {"url": url}})
+    # Native /v1/runs passes content to the provider as chat messages.
+    if image_bytes:
+        return [{"role": "user", "content": content}]
+    return "\n\n".join(part["text"] for part in content)
 
 
 async def worker(*args, input_data=None, capture=False, timeout=90):
