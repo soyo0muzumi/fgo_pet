@@ -10,6 +10,8 @@
   --line:#b4a18b; --rule:#625657; --accent:#f1cbdb; --pressed:#59434d; --focus:#e5c37c;
   --danger:#ffc2ad; --metal:#98744a; --glint:#e5c37c; --rim:#513d35;
 }
+:root[data-night-paper] { --paper:#fff3dd; --leaf:#f6e8cf; }
+:root[data-night-paper][data-theme=dark] { --paper:#332b29; --leaf:#3d322f; }
 * {box-sizing:border-box;scrollbar-width:none}
 *::-webkit-scrollbar {display:none}
 body {margin:0;overflow:hidden;background:radial-gradient(ellipse at 38% 26%,#ffffff2a,transparent 64%),url(art/grain.png),var(--desk)}

@@ -23,5 +23,8 @@ aside { position:absolute; top:6px; left:8px; right:8px; display:flex; gap:4px; 
 aside button { border:0; background:transparent; color:inherit; padding:5px; }
 aside button:first-child { flex:1; text-align:left; max-height:64px; overflow:hidden; overflow-wrap:anywhere; }
 #dropError { pointer-events:none; }
+#hardReminder { z-index:4; border-color:#963444; background:#fff6e8; color:#472631; box-shadow:0 4px 12px #311a2388; font-weight:600; }
+#hardReminder #reminderOpen::before { content:''; display:inline-block; width:7px; height:7px; margin-right:6px;
+  border-radius:50%; background:#a83244; vertical-align:1px; }
 #pet:not(.chibi-live)[data-state=holding_letter]::after { content:''; position:absolute; width:5%; height:8%;
   left:67%; bottom:23%; background:#963444; clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%); }

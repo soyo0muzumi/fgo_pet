@@ -86,6 +86,10 @@
 #heading h1 {font:700 22px/1.3 var(--serif);letter-spacing:.06em}
 #heading .date {color:var(--sub);font-size:12px;white-space:nowrap}
 .roll {padding-bottom:8px}
+#quick-todo {display:flex;gap:8px;padding:4px var(--pad) 8px}
+#quick-todo[hidden] {display:none}
+#quick-todo input {flex:1;min-width:0}
+.todo-reminder {display:flex;align-items:end;gap:6px;flex-wrap:wrap;margin-block:8px}
 .paper-foot {min-height:0;padding:4px var(--pad);background:var(--paper)}
 .paper-foot button {padding:3px 9px}
 #notice {z-index:30;bottom:105px;left:362px;pointer-events:none}

@@ -16,11 +16,11 @@ function action(label, name, cls = '', value = '') {
 }
 const state = {
   roleId: null, roleName: '', address: '你', id: '', viewing: null, books: new Map(), roster: [],
-  caps: {}, stickers: new Map(), topic: null, topicTitle: '', historyPage: 0, historyCursor: null, historyQuery: '', deleteId: null,
+  caps: {}, stickers: new Map(), topic: null, topicTitle: '', historyCursor: null, deleteId: null,
   revision: null, runId: null, sending: false, noticeTimer: 0
 };
 function makeBook(id, title = '私人信笺') {
-  return { id, title, draft: '', turns: [], openNotes: new Set(), request: null };
+  return { id, title, recap: '', draft: '', updatedAtUtc: '', status: 'active', turns: [], openNotes: new Set(), request: null };
 }
 function current() { return state.books.get(state.id); }
 function shown() { return state.books.get(state.viewing) || current(); }

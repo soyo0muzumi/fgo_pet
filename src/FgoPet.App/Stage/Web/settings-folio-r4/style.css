@@ -98,7 +98,7 @@ details.block summary {cursor:pointer;font-weight:650}.block .actions {margin:10
 #folio-spine span {width:52%;aspect-ratio:1;border-radius:50%;border:1px solid #76503a;
   background:radial-gradient(circle at 32% 28%,#fff2bc,#c68f44 55%,#87562b 85%)}
 
-.guides {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:7px}
+.guides {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:7px;margin-bottom:12px}
 .guide {min-width:0;padding:10px;background:var(--leaf);border:1px solid var(--rule);border-radius:4px}
 .guide img {display:block;width:100%;height:96px;object-fit:contain}
 .guide span {display:block;margin-top:6px;font-size:13px;font-weight:650}

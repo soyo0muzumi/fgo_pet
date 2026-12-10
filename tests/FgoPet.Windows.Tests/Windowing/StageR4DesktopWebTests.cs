@@ -45,11 +45,85 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         }
     }
 
+    private static string? FindPaladinPackArchive()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "artifacts", "releases", "external-test-20261207", "input",
+                "official.mash.paladin-1.0.0.fgopetpack");
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private sealed class PaladinPackFactAttribute : FactAttribute
+    {
+        public PaladinPackFactAttribute()
+        {
+            if (FindPaladinPackArchive() is null)
+                Skip = "Requires official.mash.paladin-1.0.0.fgopetpack in artifacts/releases/external-test-20261207/input.";
+        }
+    }
+
+    [PaladinPackFact]
+    public Task Stage_installs_activates_paladin_pack_and_drives_greeting_branches_and_tap() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var activity = new DesktopActivity(false, false, false, true);
+        var services = new ServiceCollection().AddFgoPet([]);
+        services.AddSingleton<Func<DesktopActivity>>(() => activity);
+        await using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowPortrait();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        var stage = await Web(() => desktop.PetStageWindow, "pet-stage-r4");
+
+        var archive = FindPaladinPackArchive()!;
+        var installation = await provider.GetRequiredService<FgoPet.Core.Packs.IPackInstaller>()
+            .InstallAsync(archive, CancellationToken.None);
+        Assert.True(installation.Installed, installation.Failure?.Message ?? installation.Failure?.Code.ToString());
+        await provider.GetRequiredService<FgoPet.Core.Packs.IArtPackageRepository>().ScanAsync(CancellationToken.None);
+
+        await Open(desk, "settings");
+        var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
+        var list = await Command(settings, "settings.pack.list");
+        Assert.Contains(list.EnumerateArray(), item => item.GetProperty("id").GetString() == "official.mash.paladin");
+
+        await Command(settings, "settings.pack.activate", new
+        {
+            id = "official.mash.paladin",
+            appearanceId = "paladin",
+            version = "1.0.0",
+        });
+        await Until(() => Bool(stage, """
+            (() => {
+                const pet = document.querySelector('#pet');
+                if (!pet.classList.contains('chibi-live') || pet.hidden) return false;
+                const canvas = pet.querySelector('canvas');
+                return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+                    .data.some((alpha, i) => i % 4 === 3 && alpha > 0);
+            })()
+            """), "paladin pack renders pixels");
+
+        await Command(desk, "character.action", new { id = "greet_proactive" });
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'greet_proactive'"), "greet_proactive active");
+        await Command(stage, "proactive.click");
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'greet_ack'"), "click switches greeting to ack branch");
+        await Until(() => Bool(stage, "['sit', 'sleep'].includes(document.querySelector('#pet').dataset.state)"), "ack settles back to idle");
+
+        await Command(stage, "proactive.click");
+        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'react_touch'"), "idle click triggers react_touch");
+    }, TimeSpan.FromSeconds(75));
+
     [LocalMashPackFact]
     public Task Stage_switches_to_local_1_2_0_renders_pixels_and_returns_prop() => StaRunner.RunAsync(async () =>
     {
         using var state = new TestState();
-        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        var activity = new DesktopActivity(false, false, false, true);
+        var services = new ServiceCollection().AddFgoPet([]);
+        services.AddSingleton<Func<DesktopActivity>>(() => activity);
+        await using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
         var runtime = provider.GetRequiredService<AppRuntime>();
@@ -103,6 +177,18 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
             """);
         await Until(() => Bool(desk, "window.bundleDenied === true"), "drawer cannot fetch character bundle");
         await Js(stage, """
+            Promise.all([
+                fetch('character.bundle?clip=run').then(r => r.ok ? r.json() : null),
+                fetch('character.bundle?clip=%2F').then(r => r.status),
+                fetch('character.bundle?clip=unknown').then(r => r.status),
+                fetch('character.bundle?clip=run', { method:'POST' }).then(r => r.status)
+            ]).then(([frames, malformed, unknown, write]) => {
+                window.clipChecks = Object.values(frames || {}).some(uri => uri.startsWith('data:image/png;base64,')) &&
+                    malformed === 404 && unknown === 404 && write === 403;
+            }, () => { window.clipChecks = false; });
+            """);
+        await Until(() => Bool(stage, "window.clipChecks === true"), "clip resources are verified, scoped and read-only");
+        await Js(stage, """
             (() => {
                 const render = ChibiCanvasPlayer.prototype.render;
                 const started = performance.now();
@@ -119,8 +205,8 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
             """);
         await Until(() => Bool(stage, "Number.isFinite(window.observedFps)"), "render cadence");
         var fps = await Js(stage, "window.observedFps");
-        Assert.InRange(double.Parse(fps, System.Globalization.CultureInfo.InvariantCulture), 10, 13);
-        output.WriteLine($"Canvas renderer cadence: {fps} fps");
+        Assert.InRange(double.Parse(fps, System.Globalization.CultureInfo.InvariantCulture), 4.5, 6.5);
+        output.WriteLine($"Canvas renderer idle cadence: {fps} fps");
 
         Assert.True(TransientSurfacePlacement.TryReadNativeBounds(petWindow, out var home));
         await Open(desk, "focus");
@@ -128,7 +214,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         await Until(() => Bool(desk, "document.querySelector('[data-kind=focus]').classList.contains('taken')"), "occupied slot");
         await Command(focus, "prop.stow");
         await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'catch'"), "pet catches prop");
-        await Until(() => Bool(stage, "document.querySelector('#pet').dataset.state === 'sit'"), "pet back at rest");
+        await Until(() => Bool(stage, "['sit', 'sleep'].includes(document.querySelector('#pet').dataset.state)"), "pet back at rest");
         await Until(() => Bool(desk, "!document.querySelector('[data-kind=focus]').classList.contains('taken')"), "restored slot");
         Assert.False(desktop.PropWindow(DeskPropKind.Focus)!.IsVisible);
         Assert.True(TransientSurfacePlacement.TryReadNativeBounds(petWindow, out var returned));
@@ -144,6 +230,16 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         Assert.True(TransientSurfacePlacement.TryReadNativeBounds(petWindow, out returned));
         Assert.Equal(home, returned);
         await Until(() => Bool(desk, "!document.querySelector('[data-kind=focus]').classList.contains('taken')"), "restored slot after interrupt");
+
+        activity = new DesktopActivity(false, true, false, true);
+        var proactive = provider.GetRequiredService<StageProactiveRoutes>();
+        await Until(() => Task.FromResult(proactive.RecentlyUsedDesktop), "recent desktop input");
+        await Open(desk, "focus");
+        await Until(() => Bool(desk, "document.querySelector('[data-kind=focus]').classList.contains('taken')"), "opened focus during recent input");
+        await Command(focus, "prop.stow");
+        await Until(() => Task.FromResult(desktop.PropWindow(DeskPropKind.Focus)?.IsVisible == false), "direct stow during recent input");
+        Assert.True(TransientSurfacePlacement.TryReadNativeBounds(petWindow, out returned));
+        Assert.Equal(home, returned);
     }, TimeSpan.FromSeconds(75));
 
     private async Task MeasureBundleTransport(WebView2CompositionControl stage)
@@ -171,7 +267,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
                         window.bundleTransport.push({
                             ms: performance.now() - start,
                             ok: response.ok && response.headers.get('Cache-Control') === 'no-store' &&
-                                Object.keys(bundle?.clipPngUris || {}).length === 7
+                                bundle?.clipIds?.length === 7 && !Object.hasOwn(bundle, 'clipPngUris')
                         });
                     }
                 })().catch(() => { window.bundleTransportFailed = true; })
@@ -192,7 +288,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
     [InlineData(DeskPropKind.Settings, "settings-folio-r4", ".tabrail")]
     [InlineData(DeskPropKind.Todo, "todo-clipboard-r4", ".tabrail", ".pencil", ".clip")]
     [InlineData(DeskPropKind.Journal, "journal-book-r4", "#tabs", "#ribbon")]
-    [InlineData(DeskPropKind.Letter, "chat-envelope-r4", "#latch")]
+    [InlineData(DeskPropKind.Letter, "chat-envelope-r4", "#flap")]
     public Task Stage_native_hit_test_accepts_visible_prop_controls(
         DeskPropKind kind, string folder, params string[] selectors) => StaRunner.RunAsync(async () =>
     {
@@ -228,6 +324,9 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         using var state = new TestState();
         await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
         provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        // An onboarding overlay has its own native input region. Test the shutter in isolation.
+        Assert.True(provider.GetRequiredService<StageR4PreferenceStore>()
+            .TryUpdate(current => current with { SeenTips = ["focus.shutter"] }));
         var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
         desktop.ShowLibrary();
         var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
@@ -267,11 +366,19 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         Assert.True(window.HitTestLocal(ruby));
 
         await Until(() => Bool(web, "!document.querySelector('#ruby').disabled"), "focus state ready");
+        const string slider = "document.querySelector('#presetSlider')";
+        Assert.True(await Bool(web, $"!{slider}.hidden"));
+        await Js(web, $"{slider}.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'End' }}))");
+        await Until(() => Bool(web, "document.querySelector('#M10').getAttribute('aria-valuenow') === '5'"), "50 minute detent");
+        await Js(web, $"{slider}.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'ArrowLeft' }}))");
+        await Until(() => Bool(web, "document.querySelector('#M10').getAttribute('aria-valuenow') === '2'"), "25 minute detent");
         await Mouse(new { type = "mouseWheel", x = 154, y = 84, deltaX = 0, deltaY = -48 });
         await Until(() => Bool(web, "document.querySelector('#M1').getAttribute('aria-valuenow') === '6'"), "minute wheel");
         await Js(web, "document.querySelector('#ruby').click()");
         await Until(() => Bool(web, "document.querySelector('#ruby').getAttribute('aria-label') === '暂停专注'"), "start");
         Assert.Equal(26, (await Command(web, "focus.state")).GetProperty("presetMinutes").GetInt32());
+        Assert.True(await Bool(web, $"{slider}.getAttribute('aria-disabled') === 'true'"));
+        await Js(web, $"{slider}.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'End' }}))");
         await Until(() => Bool(web, "document.querySelector('#M1').getAttribute('aria-valuenow') === '5'"), "countdown borrows a minute");
         await Js(web, "document.querySelector('#ruby').click()");
         await Until(() => Bool(web, "document.querySelector('#ruby').getAttribute('aria-label') === '继续专注'"), "pause");
@@ -284,9 +391,11 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         await Until(() => Bool(web, "document.querySelector('#ruby').getAttribute('aria-label') === '开始专注'"), "reset");
         Assert.Equal("idle", (await Command(web, "focus.state")).GetProperty("status").GetString());
         await Until(() => Bool(web, "document.querySelector('#M1').textContent === '6'"), "reset settles on preset");
+        Assert.True(await Bool(web, $"{slider}.getAttribute('aria-disabled') === 'false'"));
 
         await Js(web, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
         await Until(() => Bool(web, "!document.querySelector('#stow').hidden"), "closed bottom catch");
+        Assert.True(await Bool(web, $"{slider}.hidden"));
         await Js(web, "document.querySelector('#stow').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
         await Until(() => Task.FromResult(!window.IsVisible), "stow from bottom catch");
     }, TimeSpan.FromSeconds(75));
@@ -365,6 +474,10 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         const string taken = "document.querySelector('[data-kind=settings]').classList.contains('taken')";
         await Until(() => Bool(desk, taken), "occupied settings slot");
         await Js(settings, "StageHost.on('prop.open', event => window.lastInitialState = event.initialState)");
+        await Js(settings, "StageHost.on('prop.attention', () => window.slotRecall = true)");
+        await Js(desk, "document.querySelector('[data-kind=settings]').click()");
+        await Until(() => Bool(settings, "window.slotRecall === true"), "occupied slot recalls its window");
+        Assert.Equal("null", await Js(settings, "window.lastInitialState ?? null"));
 
         await Command(settings, "prop.state", new { state = "folded" });
         Assert.True(window.IsVisible);
@@ -437,6 +550,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
         await Until(() => Bool(settings, "document.querySelectorAll('.tabrail .tab').length === 5"), "five folio tabs");
         await Js(settings, "document.querySelector('[data-page=WindowSenses]').click()");
+        Assert.False(await Bool(settings, "document.querySelector('#desk').innerText.includes('undefined')"));
         await Js(settings, "document.querySelector('[data-field-name=proactiveRemind][data-value=silent]').click()");
         await Until(() => Task.FromResult(new StageR4PreferenceStore(state.Root).Current.ProactiveRemind == "silent"),
             "persisted silent setting");
@@ -452,10 +566,9 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         await Until(() => Bool(letter, "document.querySelector('#send').disabled"), "offline send gate");
         Assert.True(await Bool(letter, "document.querySelector('#imageTray').hidden && !document.querySelector('#carriers,#carrierPreview')"));
         Assert.False(await Bool(letter, "!!document.querySelector('#tear,#paperhead,#whisper,pre')"));
-        await Js(letter, "document.querySelector('#latch').click()");
-        await Until(() => Bool(letter, "document.querySelector('#threads').textContent.includes('R4 archived letter')"), "offline letter list");
-        await Js(letter, "document.querySelector('#threads [data-act=openBook]').click()");
-        await Until(() => Bool(letter, "!document.querySelector('#sealedBar').hidden"), "sealed letter");
+        await Until(() => Bool(letter, "!document.querySelector('#prevLetterBtn').disabled"), "offline letter list");
+        await Js(letter, "document.querySelector('#prevLetterBtn').click()");
+        await Until(() => Bool(letter, "!document.querySelector('#sealedBar').hidden && document.querySelector('#letterTitle').textContent.includes('R4 archived letter')"), "sealed letter");
         Assert.True(await Bool(letter, "document.querySelector('#continueLetterBtn').disabled"));
         await Js(letter, "document.querySelector('#flap').click()");
         await Until(() => Bool(letter, "document.querySelector('#envelope').dataset.state === 'folded'"), "folded envelope on desk");
@@ -499,6 +612,25 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var focus = await Command(desk, "focus.state");
         Assert.Equal("idle", focus.GetProperty("status").GetString());
     }, TimeSpan.FromSeconds(75));
+
+    [Fact]
+    public Task Stage_quick_todo_creates_one_local_item_without_opening_editor() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "todo");
+        var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
+        Assert.True(await Bool(todo, "!!document.querySelector('#quick-todo input')"));
+        await Js(todo, "document.querySelector('#quick-todo input').value = '  下载发票  '; document.querySelector('#quick-todo').requestSubmit()");
+        await Until(() => Bool(todo, "document.querySelector('#content').textContent.includes('下载发票')"), "quick Todo on paper");
+        Assert.False(await Bool(todo, "!!document.querySelector('.title-input')"));
+        var item = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
+        Assert.Equal("下载发票", item.GetProperty("title").GetString());
+    }, TimeSpan.FromSeconds(30));
 
     [Fact]
     public Task Stage_rpc_proposal_queues_during_dnd_and_click_and_dismiss_cross_the_real_web_bridge() => StaRunner.RunAsync(async () =>
@@ -616,11 +748,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         using (var imageFile = File.Create(imagePath)) encoder.Save(imageFile);
         desktop.PickLetterImage = _ => imagePath;
         await Until(() => Bool(letter, "!document.querySelector('#imageTray').hidden"), "connected image tray");
-        Assert.True(await Bool(letter, """
-            !document.querySelector('#attachmentSleeve').hidden &&
-            getComputedStyle(document.querySelector('#attachmentSleeve')).backgroundImage.includes('07-side-pocket-sleeve.png') &&
-            [...document.querySelectorAll('#imageTray .carrier-tab')].length === 3
-            """));
+        Assert.True(await Bool(letter, "[...document.querySelectorAll('#imageTray .carrier-tab')].length === 3"));
         var letterWindow = Assert.IsType<TransparentPropWindow>(desktop.PropWindow(DeskPropKind.Letter));
         await Until(async () =>
         {
@@ -823,6 +951,181 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         Assert.Equal("idle_resumed", resumed.GetProperty("trigger").GetString());
         Assert.Empty(resumed.GetProperty("context").EnumerateObject());
     }, TimeSpan.FromSeconds(20));
+
+    [Fact]
+    public Task Stage_focus_displays_visible_hard_reminder_while_suppressing_proactive_bubble() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        DesktopActivity activity = new(false, false, false, true);
+        var services = new ServiceCollection().AddFgoPet([]);
+        services.AddSingleton<Func<DesktopActivity>>(() => activity);
+        await using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        await provider.GetRequiredService<FocusDesktopPlugin>().StartAsync(CancellationToken.None);
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        var bridge = provider.GetRequiredService<CompanionStageBridge>();
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        var stage = await Web(() => desktop.PetStageWindow, "pet-stage-r4");
+        var petWindow = Assert.IsType<TransparentPropWindow>(desktop.PetStageWindow);
+
+        await using var rpc = await StageRpcHost.StartAsync(state.Root, bridge, token);
+        using var endpoint = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(state.Root, "runtime", "stage-endpoint.json"), token));
+        var bearer = new AuthenticationHeaderValue("Bearer", endpoint.RootElement.GetProperty("token").GetString());
+        using var http = new HttpClient { BaseAddress = rpc.BaseUri, DefaultRequestHeaders = { Authorization = bearer } };
+        using var hello = await http.PostAsJsonAsync("v1/adapter/hello", new
+        {
+            adapterId = "focus-reminder-fixture", adapterName = "Fixture", adapterVersion = "1.0.0", harnessKind = "hermes",
+            supportedProtocolVersions = new[] { "1.0" }, adapterTier = "L1",
+            capabilities = new { stageControl = true },
+        }, token);
+        hello.EnsureSuccessStatusCode();
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Authorization", bearer.ToString());
+        await socket.ConnectAsync(rpc.EventsUri, token);
+        await Until(() => Task.FromResult(bridge.IsConnected), "adapter connected");
+
+        var started = await Command(desk, "focus.command", new { command = "start", minutes = 10 });
+        Assert.Equal("running", started.GetProperty("status").GetString());
+        try
+        {
+            using var proposal = await http.PostAsJsonAsync("v1/stage/propose-proactive", new
+            {
+                proactiveId = "focus_silence_fixture", roleId = Role,
+                text = "Focus suppressed chatter", ttlSeconds = 60,
+            }, token);
+            proposal.EnsureSuccessStatusCode();
+            using var proposalReply = await proposal.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: token);
+            Assert.NotEqual("spoken", proposalReply!.RootElement.GetProperty("data").GetProperty("outcome").GetString());
+            Assert.True(await Bool(stage, "document.querySelector('#proactiveBubble').hidden"));
+
+            await Open(desk, "todo");
+            var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
+            var created = await Command(todo, "todo.create", new { title = "Focus Hard Reminder Test" });
+            var taskId = created.GetProperty("id").GetString()!;
+            var dueAt = DateTimeOffset.UtcNow.AddSeconds(2);
+            await Command(todo, "todo.reminder.set", new { id = taskId, remindAtUtc = dueAt.ToString("o") });
+
+            await Until(async () =>
+            {
+                var read = await Command(todo, "todo.reminder.read", new { id = taskId });
+                return read.GetProperty("remindAtUtc").ValueKind == JsonValueKind.Null;
+            }, "scheduled todo reminder consumed");
+
+            await Until(() => Bool(stage, """
+                (() => {
+                    const el = document.querySelector('#hardReminder');
+                    const btn = document.querySelector('#reminderOpen');
+                    const rect = el ? el.getBoundingClientRect() : { width: 0, height: 0 };
+                    return Boolean(el && !el.hidden && rect.width > 0 && rect.height > 0 &&
+                        btn?.textContent?.includes('Focus Hard Reminder Test'));
+                })()
+                """), "visible desktop hard reminder banner");
+
+            var center = JsonSerializer.Deserialize<double[]>(await Js(stage, """
+                (() => {
+                    const r = document.querySelector('#hardReminder').getBoundingClientRect();
+                    return [r.x + r.width / 2, r.y + r.height / 2];
+                })()
+                """))!;
+            await Until(() => Task.FromResult(petWindow.HitTestLocal(new Point(center[0], center[1]))),
+                "hard reminder banner native hit region");
+
+            Assert.True(await Bool(stage, "document.querySelector('#proactiveBubble').hidden"));
+            var focusState = await Command(desk, "focus.state");
+            Assert.Equal("running", focusState.GetProperty("status").GetString());
+
+            await Js(stage, "document.querySelector('#reminderDismiss').click()");
+            await Until(() => Bool(stage, "document.querySelector('#hardReminder').hidden"), "hard reminder dismissed");
+        }
+        finally
+        {
+            await Command(desk, "focus.command", new { command = "stop" });
+        }
+    }, TimeSpan.FromSeconds(50));
+
+    [Fact]
+    public Task Stage_tips_coordinate_across_surfaces_preserve_focus_and_reset_from_settings() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        DesktopActivity activity = new(false, false, false, true);
+        var services = new ServiceCollection().AddFgoPet([]);
+        services.AddSingleton<Func<DesktopActivity>>(() => activity);
+        await using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        await provider.GetRequiredService<FocusDesktopPlugin>().StartAsync(CancellationToken.None);
+        var focusService = provider.GetRequiredService<IFocusSessionService>();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+
+        // 1. Opening todo shows todo.quick with hit region and without stealing focus from #quick-todo input.
+        await Open(desk, "todo");
+        var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
+        var todoWindow = Assert.IsType<TransparentPropWindow>(desktop.PropWindow(DeskPropKind.Todo));
+        await Js(todo, "document.querySelector('#quick-todo input').focus()");
+        await Until(() => Bool(todo, """
+            (() => {
+                const card = document.querySelector('.stage-tip-card');
+                return card?.matches(':popover-open') && card.dataset.stageTipHit === 'true' &&
+                    card.textContent.includes('亚麻待办夹');
+            })()
+            """), "todo.quick tip opens");
+        Assert.True(await Bool(todo, "document.activeElement === document.querySelector('#quick-todo input')"));
+        await Until(async () =>
+        {
+            var center = JsonSerializer.Deserialize<double[]>(await Js(todo, """
+                (() => {
+                    const r = document.querySelector('.stage-tip-card').getBoundingClientRect();
+                    return [r.x + r.width / 2, r.y + r.height / 2];
+                })()
+                """))!;
+            return todoWindow.HitTestLocal(new System.Windows.Point(center[0], center[1]));
+        }, "todo.quick tip native hit region");
+
+        // 2. Opening journal shows journal.memo and automatically displaces todo.quick (max 1 tip across desktop).
+        await Open(desk, "journal");
+        var journal = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-book-r4");
+        await Until(() => Bool(journal, "document.querySelector('.stage-tip-card')?.matches(':popover-open') && document.querySelector('.stage-tip-card').textContent.includes('玛修的手记')"),
+            "journal.memo tip opens");
+        await Until(() => Bool(todo, "!document.querySelector('.stage-tip-card')?.matches(':popover-open')"),
+            "todo.quick tip displaced");
+
+        // 3. Closing journal.memo persists seen state; auto-trigger is blocked while '?' manual help still works.
+        await Js(journal, "document.querySelector('.stage-tip-close').click()");
+        await Until(() => Bool(journal, "!document.querySelector('.stage-tip-card')?.matches(':popover-open')"), "journal.memo closed");
+        await Until(() => Task.FromResult(new StageR4PreferenceStore(state.Root).Current.SeenTips?.Contains("journal.memo") == true),
+            "journal.memo persisted as seen");
+        await Js(journal, "window._tipAuto = null; StageTips.trigger('journal.memo').then(r => window._tipAuto = r)");
+        await Until(() => Bool(journal, "window._tipAuto === false"), "seen tip blocked on auto-trigger");
+        await Js(journal, "document.querySelector('.stage-tip-help').click()");
+        await Until(() => Bool(journal, "document.querySelector('.stage-tip-card')?.matches(':popover-open')"),
+            "manual ? reopens journal.memo");
+        await Js(journal, "document.querySelector('.stage-tip-close').click()");
+
+        // 4. While focusing, auto-trigger is suppressed while manual ? still opens.
+        focusService.Start(FocusPreset.Create(5, 1, 1), "mash_kyrielight");
+        await Js(todo, "window._tipSuppressed = null; StageTips.trigger('todo.quick').then(r => window._tipSuppressed = r)");
+        await Until(() => Bool(todo, "window._tipSuppressed === false"), "focus suppresses auto tip");
+        await Js(todo, "document.querySelector('.stage-tip-help').click()");
+        await Until(() => Bool(todo, "document.querySelector('.stage-tip-card')?.matches(':popover-open')"),
+            "manual ? works during focus");
+        await Js(todo, "document.querySelector('.stage-tip-close').click()");
+        focusService.Stop();
+
+        // 5. Resetting tips from Settings Guiding clears seenTips and re-enables first-trigger auto tips.
+        await Open(desk, "settings");
+        var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
+        await Js(settings, "document.querySelector('[data-page=Guiding]').click()");
+        await Until(() => Bool(settings, "!!document.querySelector('[data-act=reset-tips]')"), "reset tips button visible");
+        await Js(settings, "document.querySelector('[data-act=reset-tips]').click()");
+        await Until(() => Task.FromResult((new StageR4PreferenceStore(state.Root).Current.SeenTips?.Length ?? 0) == 0),
+            "seenTips cleared by settings reset");
+        await Js(journal, "window._tipResetAuto = null; StageTips.trigger('journal.memo').then(r => window._tipResetAuto = r)");
+        await Until(() => Bool(journal, "window._tipResetAuto === true"), "journal.memo auto-triggers after reset");
+    }, TimeSpan.FromSeconds(60));
 
     private static byte[] CreateLetterPdf()
     {

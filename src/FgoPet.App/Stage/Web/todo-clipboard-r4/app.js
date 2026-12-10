@@ -1,6 +1,7 @@
 "use strict";
 let group="deadline",edit=null,original=null,undo=null,undoTimer,pulseTimer;
 let writing=false,completion=null,refreshNumber=0,lastAppliedRefresh=0;
+let reminderDraft="", reminderChange=0;
 const conflict=()=>!!edit?.id&&byId(edit.id)?.version!==edit.version;
 const dirty=()=>edit&&JSON.stringify(edit)!==JSON.stringify(original);
 function render(turn=false){
@@ -9,6 +10,7 @@ function render(turn=false){
   const title=edit?(edit.id?"待办详情":"新建待办"):"待办夹本";
   const date=new Date(),month=String(date.getMonth()+1).padStart(2,"0"),day=String(date.getDate()).padStart(2,"0");
   $("#frame").dataset.mode=edit?"editor":"list";
+  $("#quick-todo").hidden=!!edit;
   TodoRig.select(group);
   renderArchive();
   $("#heading").innerHTML=`<h1>${edit?title:groupNames[group]}</h1><span class="date">${month} / ${day}${edit?"":" · "+count+" 项"}</span>`;
@@ -27,7 +29,19 @@ function foot(){
 }
 function openEditor(item){
   TodoRig.setOpen(true);
-  edit=item?copy(item):{...blank(),status:"Planned"};original=copy(edit);render(true);
+  StageTips.setHelpVisible(true);
+  edit=item?copy(item):{...blank(),status:"Planned"};original=copy(edit);
+  reminderDraft="";
+  const generation=++reminderChange;
+  render(true);
+  if(item?.id) StageHost.call("todo.reminder.read",{id:item.id}).then(result=>{
+    if(generation!==reminderChange||edit?.id!==item.id||!result.remindAtUtc)return;
+    const due=new Date(result.remindAtUtc);
+    const local=new Date(due.getTime()-due.getTimezoneOffset()*60000);
+    reminderDraft=local.toISOString().slice(0,16);
+    const control=$("#todo-reminder-at");
+    if(control)control.value=reminderDraft;
+  }).catch(()=>{});
   const title=$(".title-input");if(!title.disabled)title.focus({preventScroll:true});
 }
 function exitEditor(){edit=null;original=null;render(true)}
@@ -55,6 +69,7 @@ async function saveEdit(reviewedVersion){
   try {
     upsertItem(await StageHost.call(remote?"todo.update":"todo.create",payload));
     boundary("todo.write");
+    void StageTips.complete("todo.quick");
     exitEditor();$("#pencil-hit").focus({preventScroll:true});return true;
   } catch {
     boundary("todo.write","rejected","TODO_WRITE_FAILED");
@@ -67,15 +82,17 @@ function validDate(v){
   const d=new Date(v+"T12:00:00Z");return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v;
 }
 function remaining(){return undo?Math.max(0,Math.ceil((undo.until-Date.now())/1000)):0}
-function clearUndo(){
+function clearUndo(expired=false){
   clearTimeout(undoTimer);
   undo=null;
   TodoRig.setSlip(false);
+  if(expired)StageTips.hideLocal();
 }
 function startUndo(item){
   undo={id:item.id,version:item.etag,until:Date.now()+8000};
   TodoRig.setSlip(true);
-  undoTimer=setTimeout(()=>{clearUndo();renderArchive()},8000);
+  void StageTips.trigger("todo.undo",{anchor:"#slip-hit",placement:"top-center"});
+  undoTimer=setTimeout(()=>{clearUndo(true);renderArchive()},8000);
 }
 function renderArchive(){
   TodoRig.archive(items.filter(item=>item.status==="Completed"&&item.id!==undo?.id&&item.id!==completion?.archivingId).length);
@@ -94,15 +111,16 @@ async function changeStatus(id,version,confirmed=false){
     boundary("todo.completion");
     upsertItem(result);
     if(completed){
+      StageHost.propSound();
       clearUndo();
       renderArchive();
       if(TodoRig.open()&&control?.isConnected){
         control.classList.add("inking");
-        await new Promise(resolve=>setTimeout(resolve,matchMedia("(prefers-reduced-motion: reduce)").matches?0:210));
+        await new Promise(resolve=>setTimeout(resolve,StageHost.motion.matches?0:210));
         await TodoRig.dropSlip(control.closest(".task"),motion.signal);
       }
       if(!motion.signal.aborted&&byId(id)?.version===result.etag)startUndo(result);
-    }else if(undo?.id===id)clearUndo();
+    }else if(undo?.id===id){clearUndo();void StageTips.complete("todo.undo");}
   } catch {
     boundary("todo.completion","rejected","TODO_COMPLETION_FAILED");
     await refreshItems();
@@ -135,7 +153,7 @@ function locate(id){
     TodoRig.setOpen(true);
     edit=null;original=null;group=x.status==="Completed"?"completed":isToday(x)?"today":"deadline";render(true);
     requestAnimationFrame(()=>{const r=$(`[data-item="${CSS.escape(id)}"]`);if(!r)return;
-      r.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
+      r.scrollIntoView({block:"center",behavior:StageHost.motion.matches?"instant":"smooth"});
       r.classList.add("pulse");$("button.title",r).focus({preventScroll:true});clearTimeout(pulseTimer);pulseTimer=setTimeout(()=>r.classList.remove("pulse"),2100);
     });
   });
@@ -185,7 +203,30 @@ function actions(a,b){
   }
   if(a==="cancel"){leave(exitEditor);return}
   if(a==="write"){saveEdit();return}
+  if(a==="reminder-save"||a==="reminder-clear"){
+    if(!edit?.id)return;
+    const id=edit.id, clear=a==="reminder-clear";
+    const due=new Date(reminderDraft);
+    if(!clear&&(!reminderDraft||!Number.isFinite(+due)||due<=new Date())){
+      Desk.notice("请选择未来的提醒时间");return;
+    }
+    const generation=++reminderChange;
+    writing=true;
+    StageHost.call("todo.reminder.set",{id,remindAtUtc:clear?null:due.toISOString()}).then(()=>{
+      if(clear&&edit?.id===id&&generation===reminderChange){
+        reminderDraft="";
+        const control=$("#todo-reminder-at");
+        if(control)control.value="";
+      }
+      Desk.notice(clear?"已取消提醒":"届时会在本机提醒你");
+    }).catch(()=>Desk.notice("提醒未能保存")).finally(()=>{writing=false});
+    return;
+  }
   if(a==="complete"){complete(b.dataset.id);return}
+  if(a==="focus-task"){
+    StageHost.call("drawer.open",{kind:"focus",id:b.dataset.id}).catch(()=>Desk.notice("请先结束当前专注"));
+    return;
+  }
   if(a==="undo"){undoCompletion();return}
   if(a==="reload"){const item=byId(edit.id);if(item)openEditor(item);else exitEditor();return}
   if(a==="keep"){
@@ -214,16 +255,25 @@ function actions(a,b){
 }
 function toggleClipboard(){
   if(writing)return;
-  if(!TodoRig.open()){TodoRig.setOpen(true);return}
+  if(!TodoRig.open()){
+    TodoRig.setOpen(true);
+    StageTips.setHelpVisible(true);
+    void StageTips.trigger("todo.quick");
+    return;
+  }
   leave(()=>{
     exitEditor();
     TodoRig.setOpen(false);
+    StageTips.setHelpVisible(false);
+    StageTips.hideLocal();
   });
 }
 function stowClipboard(){
   if(writing)return;
   leave(async()=>{
     try {
+      StageTips.setHelpVisible(false);
+      StageTips.hideLocal();
       await StageHost.call("prop.stow");
       completion?.motion.abort();
       TodoRig.setOpen(false,false);
@@ -232,19 +282,67 @@ function stowClipboard(){
   });
 }
 TodoRig.mount({action:actions,toggle:toggleClipboard,stow:stowClipboard});
+StageTips.init({
+  helpTips:["todo.quick","todo.undo"],
+  helpAnchor:"#linen-pocket-front",
+  helpCorner:"top-right",
+  helpOffset:[22,18],
+  tipAnchor:".paper",
+  tipPlacement:"bottom-inside-right"
+});
+async function syncTodoTipState(){
+  try{
+    const s=await StageHost.call("stage.state");
+    if(s?.preferences?.theme)StageTips.applyTheme(s.preferences.theme);
+    if(Array.isArray(s?.preferences?.seenTips))StageTips.syncSeen(s.preferences.seenTips);
+  }catch{}
+}
+const quickTodo = $("#quick-todo");
+const quickTitle = $("input", quickTodo);
+quickTitle.addEventListener("keydown", event => {
+  if (event.key === "Enter" && (event.isComposing || event.keyCode === 229)) event.preventDefault();
+});
+quickTodo.addEventListener("submit", async event => {
+  event.preventDefault();
+  const title = quickTitle.value.trim();
+  if (writing || !title) return;
+  const submit = $("button", quickTodo);
+  writing = submit.disabled = quickTitle.readOnly = true;
+  boundary("todo.write", "pending");
+  try {
+    upsertItem(await StageHost.call("todo.create", { title, priority:"normal", steps:[] }));
+    boundary("todo.write");
+    void StageTips.complete("todo.quick");
+    quickTitle.value = "";
+    if (group === "completed") group = "today";
+    render();
+  } catch {
+    boundary("todo.write", "rejected", "TODO_WRITE_FAILED");
+    Desk.notice("速记未保存，请再试一次");
+  } finally {
+    writing = submit.disabled = quickTitle.readOnly = false;
+  }
+});
 document.addEventListener("input",e=>{
+  if(e.target.id==="todo-reminder-at"){reminderDraft=e.target.value;++reminderChange;return}
   if(!edit||edit.status!=="Planned")return;
   if(e.target.hasAttribute("data-field"))edit[e.target.dataset.field]=e.target.value;
   if(e.target.hasAttribute("data-step"))edit.steps[Number(e.target.dataset.step)].title=e.target.value;
   if(conflict()&&$(".compare"))$(".compare").outerHTML=conflictHTML();
 });
 render(true);
-StageHost.on("todo.open",async e=>{await refreshItems();locate(e.id)});
+StageHost.on("todo.open",async e=>{await refreshItems();locate(e.id);StageTips.setHelpVisible(TodoRig.open());});
 StageHost.on("prop.open",event=>{
-  TodoRig.setOpen(event.initialState==="open",false);
+  const isOpen=event.initialState==="open";
+  TodoRig.setOpen(isOpen,false);
+  StageTips.setHelpVisible(isOpen);
+  if(!isOpen)StageTips.hideLocal();
+  void syncTodoTipState().then(()=>{if(isOpen)void StageTips.trigger("todo.quick")});
   refreshItems().then(changed=>{if(changed&&!edit&&!completion)render()});
 });
+StageHost.on("stage.changed",()=>void syncTodoTipState());
 StageHost.ready(TodoRig.regions);
+void syncTodoTipState();
 refreshItems().then(changed=>{if(changed&&!edit&&!completion)render()});
 setInterval(async()=>{
   if(document.hidden||completion||writing||!await refreshItems()||completion||writing)return;

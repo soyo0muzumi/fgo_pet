@@ -1,6 +1,6 @@
 'use strict';
-let saved = defaults(), page = 'MashProfile', nickDraft = '', saving = false;
-const view = { pack: null, packQuery: '', guide: null, adapter: null, endpointReady: false, lastCheck: null, revision: 0 };
+let saved = defaults(), page = 'MashProfile', nickDraft = '', saving = false, openingSettings = false;
+const view = { pack: null, packQuery: '', guide: null, adapter: null, endpointReady: false, lastCheck: null, revision: 0, seenTips: [] };
 const activePack = () => saved.MashProfile.packs.find(pack => pack.id === saved.MashProfile.active);
 const activeName = () => activePack()?.name || '未激活';
 const dirty = () => nickDraft !== saved.MashProfile.nickname;
@@ -37,7 +37,10 @@ async function hostState(scan = false) {
   view.revision = profile.revision;
   if (view.adapter?.adapterName !== state.adapter?.adapterName || view.adapter?.tier !== state.adapter?.tier) view.lastCheck = null;
   view.adapter = state.adapter;
+  view.bundledHermes = state.bundledHermesAvailable === true;
+  saved.Connection.mode = state.preferences.backendMode || "auto";
   view.endpointReady = state.endpointReady;
+  view.seenTips = Array.isArray(state.preferences?.seenTips) ? state.preferences.seenTips : [];
   Object.assign(saved.MashProfile, {
     active: state.appearanceId ? state.roleId : null,
     activeVersion: state.packageVersion || '',
@@ -116,15 +119,32 @@ function actions(name, button) {
     return;
   }
   if (name === 'export-profile') { StageHost.call('settings.profile.export').catch(error => Desk.notice(errorText(error))); return; }
+  if (name === 'copy-dsh-patrol') {
+    navigator.clipboard.writeText('patrol:\n  topics:\n    - "本地周末展览"\n')
+      .then(() => Desk.notice('配置示例已复制'), () => Desk.notice('无法复制。可在 DSH 的巡检设置中填写话题。'));
+    return;
+  }
   if (name === 'journal') { StageHost.call('drawer.open', { kind: 'journal', chapter: button.dataset.chapter }).catch(error => Desk.notice(errorText(error))); return; }
   if (name === 'open-settings-url' || name === 'open-workbench-url') {
-    StageHost.call('settings.link', { id: name === 'open-settings-url' ? 'settings' : 'workbench' }).catch(error => Desk.notice(errorText(error)));
+    if (openingSettings) return;
+    openingSettings = true;
+    Desk.notice('正在打开后台配置页，首次启动可能需要稍候…');
+    StageHost.call('settings.link', { id: name === 'open-settings-url' ? 'settings' : 'workbench' }, 125000)
+      .catch(error => Desk.notice(errorText(error)))
+      .finally(() => { openingSettings = false; });
     return;
   }
   if (name === 'self-check') hostState().then(() => {
     view.lastCheck = { time: new Date().toLocaleTimeString('zh-CN'), summary: view.adapter ? '已核对协商能力' : '未连接' };
     refresh();
   }, error => Desk.notice(errorText(error)));
+  if (name === 'reset-tips') {
+    StageHost.call('tips.reset').then(result => {
+      view.seenTips = Array.isArray(result?.seenTips) ? result.seenTips : [];
+      refresh();
+      Desk.notice('新手提示已重置，再次打开道具时会重新显示');
+    }, error => Desk.notice(errorText(error)));
+  }
 }
 Desk.mount({
   name: '活页档案夹', w: 718, h: 720, tail: 96, top: 16,
@@ -143,7 +163,7 @@ Desk.mount({
   action: actions
 });
 const desk = $('#desk'), frame = $('#frame'), closed = $('#closed-folio'), miniClasp = $('#mini-clasp');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const reducedMotion = StageHost.motion;
 const isFolioOpen = () => desk.dataset.state === 'open';
 $('.tabrail').innerHTML = groups.map(([label, , ids], i) =>
   `<button type="button" class="tab" data-act="route" data-i="${i}" data-page="${ids[0]}" title="${label}">${esc(label)}</button>`).join('');
@@ -233,7 +253,12 @@ StageHost.on('prop.open', event => {
   setFolioOpen(event.initialState === 'open');
   reload(true);
 });
+StageHost.on('settings.openConnection', () => { page = 'Connection'; refresh(false); });
 StageHost.on('stage.changed', () => reload());
+StageHost.on('tips.state', event => {
+  view.seenTips = Array.isArray(event?.seenTips) ? event.seenTips : [];
+  if (page === 'Guiding') refresh();
+});
 StageHost.ready(['#frame:not([inert])', '#frame:not([inert]) .tabrail .tab',
   '#frame:not([inert]) #folio-clasp', '#closed-folio:not([inert])', 'dialog[open]']);
 refresh();

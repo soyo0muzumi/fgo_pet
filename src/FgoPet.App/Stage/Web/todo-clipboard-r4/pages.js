@@ -23,6 +23,7 @@ function taskRow(x){
   return `<div class="task ${done?"complete":""}" data-item="${esc(x.id)}">${button("complete","","round "+(done?"done":""),`aria-label="${done?"重新打开":"完成"}：${esc(x.title)}" aria-pressed="${done}" data-id="${esc(x.id)}"`).replace("</button>",mark+"</button>")}
   <div class="task-body">${button("edit",x.title,"title",`data-id="${esc(x.id)}"`)}${active?'<span class="active-stamp">进行中</span>':""}
   ${x.steps.length?`<small>${x.steps.filter(v=>v.done).length}/${x.steps.length} 步 · ${x.priority}优先级</small>`:""}</div>
+  ${!done&&!active?button("focus-task","专注这项","focus-task",`data-id="${esc(x.id)}"`):""}
   <span class="due ${over?"overdue":""}">${done?"可重新打开":x.due?(over?"已逾期 · ":"")+x.due.slice(5).replace("-"," / "):"无期限"}</span></div>`;
 }
 function listHTML(group){
@@ -45,6 +46,10 @@ function editorHTML(){
   <div class="pair"><div><label>截止日期 <input type="date" data-field="due" value="${esc(edit.due)}"></label><div class="choices">${["今天","明天","本周","清除"].map((n,i)=>button("due",n,"","data-i="+i)).join("")}</div></div>
   <div><span class="field-caption">优先级</span><div class="choices">${priorities.map(n=>button("priority",n,"",`data-value="${n}" aria-pressed="${edit.priority===n}"`)).join("")}</div></div></div>
   <label>备注<textarea data-field="description" rows="2" placeholder="补充细节或想法…">${esc(edit.description)}</textarea></label>
+  ${edit.id && !lock ? `<div class="todo-reminder">
+    <label>本机提醒 <input type="datetime-local" id="todo-reminder-at" value="${esc(reminderDraft)}"></label>
+    ${button("reminder-save", "设置提醒")}${button("reminder-clear", "取消提醒")}
+  </div>` : ""}
   <div class="steps-title"><h3>子步骤</h3><small>${edit.steps.length} / 20</small></div>
   ${edit.steps.map((s,i)=>`<div class="step">${button("step-check","","round "+(s.done?"checked":""),`data-i="${i}" aria-label="勾选步骤 ${i+1}" aria-pressed="${s.done}"`)}
   <input data-step="${i}" aria-label="步骤 ${i+1}" value="${esc(s.title)}" placeholder="步骤名称" maxlength="200">

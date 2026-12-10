@@ -1,5 +1,16 @@
 'use strict';
 let journalRole, refreshVersion = 0;
+const mirrorSelect = $('#journalMirror');
+mirrorSelect.addEventListener('change', () => {
+  const backend = mirrorSelect.value;
+  guarded(() => {
+    view.mirror = backend;
+    view.last = {};
+    view.spread = 0;
+    refreshJournal();
+  });
+  mirrorSelect.value = view.mirror || '';
+});
 function applyEntries(entries) {
   const collection = { diary: [], memo: [], topics: [] };
   for (const item of entries || []) {
@@ -22,7 +33,11 @@ function applyEntries(entries) {
 async function refreshJournal() {
   const version = ++refreshVersion;
   try {
-    const [state, entries] = await Promise.all([StageHost.call('stage.state'), StageHost.call('journal.read')]);
+    const state = await StageHost.call('stage.state');
+    const names = { hermes: 'Hermes', dsh: 'DSH', legacy: '旧版' };
+    const choices = (state.mirrorBackends || []).filter(name => Object.hasOwn(names, name));
+    const backend = journalRole === state.roleId && choices.includes(view.mirror) ? view.mirror : '';
+    const entries = await StageHost.call('journal.read', backend ? { backend } : {});
     if (version !== refreshVersion || correctionBusy) return;
     if (journalRole !== state.roleId) {
       journalRole = state.roleId;
@@ -33,10 +48,18 @@ async function refreshJournal() {
     }
     people.active.name = state.roleName;
     people.active.address = state.profile.identityOverlay.userNickname || '你';
-    view.offline = !state.adapter;
+    view.mirror = backend;
+    view.offline = !!backend || !state.adapter;
+    view.canFeedback = !backend && state.adapter?.harnessKind === 'hermes';
+    if (mirrorSelect.options.length !== choices.length + 1 ||
+        choices.some((name, i) => mirrorSelect.options[i + 1]?.value !== name))
+      mirrorSelect.replaceChildren(new Option('当前手记', ''), ...choices.map(name => new Option(names[name] + ' · 只读', name)));
+    mirrorSelect.value = backend;
+    mirrorSelect.hidden = !choices.length;
     applyEntries(entries);
     if (!editor && !composing) layout();
     if (state.preferences.theme) setTheme(state.preferences.theme === 'dark' ? 'dark' : 'light');
+    if (Array.isArray(state.preferences?.seenTips)) StageTips.syncSeen(state.preferences.seenTips);
     const role = journalRole;
     for (const sticker of state.stickers || []) {
       if (Object.hasOwn(stickers, sticker.id)) continue;
@@ -54,8 +77,11 @@ StageHost.on('journal.open', event => guarded(() => {
   route(event.chapter);
 }));
 StageHost.on('prop.open', event => {
-  setBookOpen(event.initialState === 'open');
-  refreshJournal();
+  const open = event.initialState === 'open';
+  setBookOpen(open);
+  void refreshJournal().then(() => {
+    if (open) void StageTips.trigger('journal.memo');
+  });
 });
 StageHost.on('stage.changed', () => refreshJournal());
 StageHost.ready(['#book:not([inert]) .book-shell', '#book:not([inert]) .sheets', '#book:not([inert]) #tabs',

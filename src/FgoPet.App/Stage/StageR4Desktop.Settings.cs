@@ -31,6 +31,8 @@ internal sealed partial class StageR4Desktop
                     PropTop = Flag(data, "propTop") ?? current.PropTop,
                     Fold = Flag(data, "fold") ?? current.Fold,
                     VoiceEnabled = Flag(data, "voiceEnabled") ?? current.VoiceEnabled,
+                    ReduceMotion = Flag(data, "reduceMotion") ?? current.ReduceMotion,
+                    BackendMode = Field(data, "backendMode") ?? current.BackendMode,
                     Scale = Number(data, "scale") is { } scale ? (int)Math.Clamp(scale, -1, 101) : current.Scale,
                 })) return Fail();
                 var speechSettings = speech.Load();
@@ -44,6 +46,7 @@ internal sealed partial class StageR4Desktop
                             Volume = volume is { } percent ? percent / 100d : speechSettings.Connection.Volume } });
                 }
                 var prefs = preferences.Current;
+                if (mute == true) propSound?.Close();
                 if (mute == true || !prefs.VoiceEnabled)
                     performance.StopSpeech(FgoPet.Core.Speech.StageSpeechInterruption.MuteToggled);
                 if (drawer is not null) drawer.Topmost = prefs.PetTop;
@@ -181,6 +184,7 @@ internal sealed partial class StageR4Desktop
     }
 
     private bool activatingPack;
+    private bool triedBundledPack;
 
     private async Task RestoreStageRole(CancellationToken token)
     {
@@ -188,6 +192,21 @@ internal sealed partial class StageR4Desktop
         {
             var selection = characterSettings.Load().Selection;
             var location = await packages.ResolveStartupSelectionAsync(selection, token);
+            if (location is null && selection is null && !triedBundledPack)
+            {
+                triedBundledPack = true;
+                var archive = Path.Combine(AppContext.BaseDirectory, "role-packs", "default-mash.fgopetpack");
+                if (File.Exists(archive) && await Task.Run(() => ReadImportIdentity(archive), token) is { PackageId: "official.mash" })
+                {
+                    var installed = await installer.InstallAsync(archive, token);
+                    LogStage("pack.default", installed.Installed ? "STAGE_PACK_INSTALLED" : "PACK_INSTALL_FAILED");
+                    if (installed.Installed)
+                    {
+                        await packages.ScanAsync(token);
+                        location = await packages.ResolveStartupSelectionAsync(null, token);
+                    }
+                }
+            }
             if (location is null || runtime.ActiveRole is not null || activatingPack) return;
             await ActivatePack(new(location.Identity.PackageId, location.AppearanceId, location.Identity.PackageVersion), token);
         }

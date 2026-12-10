@@ -40,6 +40,9 @@ internal sealed partial class StageR4Desktop
                 if (Field(data, "text") is not { Length: <= 16000 } draft || Field(data, "letterId") != letter) return Fail();
                 bridge.SaveDraft(state.RoleId, letter, draft);
                 return Ok();
+            case "letter.auto_seal":
+                var sealedNow = await TryAutoSealIfNeededAsync(state, token);
+                return Ok(new { autoSealed = sealedNow, activeLetterId = bridge.GetViewState().ActiveLetterId });
             case "letter.send":
                 if (Field(data, "text") is not { Length: > 0 and <= 16000 } text || string.IsNullOrWhiteSpace(text) ||
                     Field(data, "letterId") != letter || !state.CanSendLetter) return Fail("LETTER_UNAVAILABLE");
@@ -58,6 +61,14 @@ internal sealed partial class StageR4Desktop
                             return Fail("LETTER_IMAGE_STALE");
                         contexts.Add(context);
                     }
+                }
+                var autoSealedOnSend = false;
+                if (selected is null && contexts.Count == 0 && await TryAutoSealIfNeededAsync(state, token))
+                {
+                    autoSealedOnSend = true;
+                    state = bridge.GetViewState();
+                    letter = state.ActiveLetterId;
+                    if (!state.CanSendLetter) return Fail("LETTER_UNAVAILABLE");
                 }
                 if ((selected is not null || contexts.Count != 0) &&
                     (!CanAttachLetterImage(state) || adapter is null || run is not null || choosingLetterImage))
@@ -121,7 +132,7 @@ internal sealed partial class StageR4Desktop
                 performance.StopSpeech(FgoPet.Core.Speech.StageSpeechInterruption.NewTurn);
                 bridge.SaveDraft(state.RoleId, letter, "");
                 topicId = topicTitle = proactiveLetter = null;
-                return Ok();
+                return autoSealedOnSend ? Ok(new { letterId = letter, autoSealed = true }) : Ok();
             case "letter.topic.clear":
                 topicId = topicTitle = null;
                 return Ok();
@@ -132,6 +143,12 @@ internal sealed partial class StageR4Desktop
             case "letter.approval":
             case "letter.answer":
                 return HandleInteraction(window, action, state, data);
+            case "letter.history.list" or "letter.history.get" when Field(data, "backend") is { } backend:
+                var mirror = bridge.ReadLetterMirror(backend, action, JsonSerializer.SerializeToElement(new
+                {
+                    letterId = id, query = Field(data, "query"), cursor = Field(data, "cursor"), limit = 50,
+                }, Json));
+                return new(mirror.Ok, mirror.Data, mirror.ErrorCode);
             case "letter.tear":
             case "letter.history.list":
             case "letter.history.get":
@@ -155,19 +172,30 @@ internal sealed partial class StageR4Desktop
     {
         if (pending is not { } request || request.RoleId != state.RoleId || request.LetterId != state.ActiveLetterId ||
             request.RequestId != Field(data, "id") || request.Revision != Number(data, "revision")) return Fail("STALE_REQUEST");
-        if (action == "letter.approval" && request.Approval is { } frozen && approval is null)
+        if (action == "letter.approval")
         {
-            var dialog = new NativeApprovalDialog(frozen) { Owner = owner };
-            approval = dialog;
-            try { dialog.ShowDialog(); }
-            finally { approval = null; }
-            if (pending != request) return Fail("STALE_REQUEST");
-            pending = null;
-            var decision = dialog.Decision switch
+            if (request.Expires <= DateTimeOffset.UtcNow) return Fail("STALE_REQUEST");
+            if (Field(data, "decision") is "allow_once" or "deny" or "cancel")
             {
-                ChatApprovalDecision.Allow => "allow_once", ChatApprovalDecision.Deny => "deny", _ => "cancel",
-            };
-            return Decide(state, request, decision) ? Ok() : Fail("STAGE_OFFLINE");
+                var directDecision = Field(data, "decision")!;
+                pending = null;
+                approval?.Close();
+                return Decide(state, request, directDecision) ? Ok() : Fail("STAGE_OFFLINE");
+            }
+            if (request.Approval is { } frozen && approval is null)
+            {
+                var dialog = new NativeApprovalDialog(frozen) { Owner = owner };
+                approval = dialog;
+                try { dialog.ShowDialog(); }
+                finally { approval = null; }
+                if (pending != request) return Fail("STALE_REQUEST");
+                pending = null;
+                var decision = dialog.Decision switch
+                {
+                    ChatApprovalDecision.Allow => "allow_once", ChatApprovalDecision.Deny => "deny", _ => "cancel",
+                };
+                return Decide(state, request, decision) ? Ok() : Fail("STAGE_OFFLINE");
+            }
         }
         if (action == "letter.answer" && request.Questions is { } && request.Expires > DateTimeOffset.UtcNow &&
             data.TryGetProperty("answers", out var answers) && answers.ValueKind == JsonValueKind.Array &&
@@ -203,7 +231,11 @@ internal sealed partial class StageR4Desktop
             ReleaseSentLetterAttachments(item => item.RunId == eventRun && item.RoleId == eventRole && item.LetterId == eventLetter);
         var state = bridge.GetViewState();
         if (Field(data, "roleId") != state.RoleId || Field(data, "letterId") != state.ActiveLetterId) return;
-        if (type == "turn.started") run = Field(data, "runId");
+        if (type == "turn.started")
+        {
+            run = Field(data, "runId");
+            SyncTimerCadence();
+        }
         if (type is "turn.approval" or "turn.ask")
         {
             if (Field(data, "runId") is not { } runId || Field(data, "requestId") is not { } id ||
@@ -241,14 +273,46 @@ internal sealed partial class StageR4Desktop
         Host(DeskPropKind.Letter)?.PostEvent(new { type, data });
     });
 
+    private async Task<bool> TryAutoSealIfNeededAsync(CompanionStageViewState state, CancellationToken token)
+    {
+        if (!state.CanEditHistory || run is not null || pending is not null || choosingLetterImage) return false;
+        var backend = bridge.ConnectedAdapter?.HarnessKind is "hermes" or "dsh" ? bridge.ConnectedAdapter.HarnessKind : "legacy";
+        var mirror = bridge.ReadLetterMirror(backend, "letter.history.get",
+            JsonSerializer.SerializeToElement(new { letterId = state.ActiveLetterId }, Json));
+        if (!mirror.Ok || mirror.Data is not JsonElement { ValueKind: JsonValueKind.Object } record ||
+            !record.TryGetProperty("turnCount", out var countProp) || countProp.ValueKind != JsonValueKind.Number ||
+            !countProp.TryGetInt32(out var turnCount) || turnCount <= 0 ||
+            Field(record, "updatedAtUtc") is not { } updatedRaw ||
+            !DateTimeOffset.TryParse(updatedRaw, out var updatedAtUtc))
+            return false;
+        var nowUtc = DateTimeOffset.UtcNow;
+        var dayRollover = updatedAtUtc.ToLocalTime().Date != DateTimeOffset.Now.Date;
+        var idleTimeout = (nowUtc - updatedAtUtc) >= TimeSpan.FromHours(4);
+        if (!dayRollover && !idleTimeout) return false;
+        var tearResult = await bridge.RequestLetterAsync("letter.tear", JsonSerializer.SerializeToElement(new
+        {
+            state.RoleId, state.MainChannelId, letterId = state.ActiveLetterId,
+            reason = dayRollover ? "day_rollover" : "idle_timeout",
+        }, Json), token);
+        if (tearResult.Ok && bridge.GetViewState().ActiveLetterId != state.ActiveLetterId)
+            ClearLetterAttachments();
+        return tearResult.Ok && bridge.GetViewState().ActiveLetterId != state.ActiveLetterId;
+    }
+
     private void PublishPending()
     {
         if (pending is { } request)
             Host(DeskPropKind.Letter)?.PostEvent(new
             {
                 type = request.Approval is null ? "turn.ask" : "turn.approval",
-                data = new { request.RoleId, request.LetterId, request.RunId, request.RequestId, request.Revision,
-                    expiresAtUtc = request.Expires, request.Title, request.Questions },
+                data = new
+                {
+                    request.RoleId, request.LetterId, request.RunId, request.RequestId, request.Revision,
+                    expiresAtUtc = request.Expires, request.Title,
+                    description = request.Approval?.PlainTextSummary,
+                    frozenCommandOrArgs = request.Approval?.PlainTextDetails,
+                    request.Questions,
+                },
             });
     }
 

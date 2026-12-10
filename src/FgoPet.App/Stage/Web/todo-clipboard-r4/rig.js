@@ -4,7 +4,7 @@ const TodoRig = (() => {
   const geometry=Object.fromEntries(layers.map(layer=>[layer.id,layer.rect]));
   const moving=new Set(["backboard-bottom","paper-stack-bottom","pocket-interior","linen-pocket-front",
     "pen-loop-back","pen-loop-front","brass-pencil","torn-slip-1","torn-slip-2","torn-slip-3"]);
-  const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)");
+  const reduceMotion=StageHost.motion;
   let frame, config, scale=1, gesture, suppressClick=false, ringTimer, moveFrame;
   let dxPending=0,dyPending=0,offsetX=0,offsetY=0;
   let regionsUntil=0, tracking=false;
@@ -35,6 +35,10 @@ const TodoRig = (() => {
       <div class="board-grip" data-gesture="move" data-hit title="拖动夹本"></div>
       <section class="paper" inert>
         <header id="heading"></header>
+        <form id="quick-todo" autocomplete="off">
+          <input type="text" maxlength="200" placeholder="速记一项，回车写下" aria-label="待办速记" required>
+          <button type="submit">写下</button>
+        </form>
         <div class="viewport"><div class="roll" tabindex="0" aria-label="可卷动纸页"><div id="content"></div></div></div>
         <footer class="paper-foot" hidden></footer>
       </section>

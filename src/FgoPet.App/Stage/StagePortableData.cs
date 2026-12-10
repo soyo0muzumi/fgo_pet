@@ -30,7 +30,9 @@ internal sealed class StagePortableData(Func<string> getStageRoot) : IStageDataE
             string roleId = role.Name;
             if (!File.Exists(Path.Combine(role.FullName, "relationship-profile.v1.json")) &&
                 !File.Exists(Path.Combine(role.FullName, "letters-mirror.json")) &&
-                !File.Exists(Path.Combine(role.FullName, "journal-mirror.json"))) continue;
+                !File.Exists(Path.Combine(role.FullName, "journal-mirror.json")) &&
+                mirrors.ForBackend("hermes").LastSnapshotChange(roleId) == DateTimeOffset.MinValue &&
+                mirrors.ForBackend("dsh").LastSnapshotChange(roleId) == DateTimeOffset.MinValue) continue;
 
             var profile = profiles.Read(roleId);
             var overlays = profile.MemoryCorrections.Select(item => new StageMemoOverlay(item.EntryId,
@@ -40,20 +42,30 @@ internal sealed class StagePortableData(Func<string> getStageRoot) : IStageDataE
             {
                 roleId, relationshipProfile = profile,
                 journal = mirrors.ReadJournal(roleId, overlays: overlays).Select(ProjectJournal).ToArray(),
-                letters = new
-                {
-                    letters.MainChannelId, letters.IndexRevision,
-                    items = letters.Items.Select(item => new
+                letters = ProjectLetters(letters),
+                backends = new[] { "hermes", "dsh" }.Select(backend => (backend, mirror: mirrors.ForBackend(backend)))
+                    .Where(item => item.mirror.LastSnapshotChange(roleId) != DateTimeOffset.MinValue)
+                    .Select(item => new
                     {
-                        item.LetterId, item.Title, item.Preview, item.Status, item.UpdatedAtUtc, item.TurnCount,
-                        item.ResumedFromLetterId, item.ResumedFromTitle,
-                        turns = item.Turns?.Select(turn => TextFields(turn, "turnId", "role", "modality", "text",
-                            "transcript", "emotion", "actionId", "stickerId", "createdAtUtc")).ToArray(),
+                        backend = item.backend,
+                        letters = ProjectLetters(item.mirror.ReadLetters(roleId)),
+                        journal = item.mirror.ReadJournal(roleId).Select(ProjectJournal).ToArray(),
                     }).ToArray(),
-                },
             };
         }
     }
+
+    private static object ProjectLetters(StageLettersMirror letters) => new
+    {
+        letters.MainChannelId, letters.IndexRevision,
+        items = letters.Items.Select(item => new
+        {
+            item.LetterId, item.Title, item.Preview, item.Status, item.UpdatedAtUtc, item.TurnCount,
+            item.ResumedFromLetterId, item.ResumedFromTitle,
+            turns = item.Turns?.Select(turn => TextFields(turn, "turnId", "role", "modality", "text",
+                "transcript", "emotion", "actionId", "stickerId", "createdAtUtc")).ToArray(),
+        }).ToArray(),
+    };
 
     private static object ProjectJournal(JsonElement entry)
     {

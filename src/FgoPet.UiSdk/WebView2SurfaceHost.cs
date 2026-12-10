@@ -27,7 +27,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     private readonly Action<Uri>? _openExternalLink;
     private readonly Func<Uri, CancellationToken, Task<string?>>? _loadImagePreview;
     private readonly Func<string, CancellationToken, Task<string?>>? _loadLocalImage;
-    private readonly (string Url, Func<CancellationToken, Task<byte[]?>> Read)? _localJsonResource;
+    private readonly (string Url, Func<string, CancellationToken, Task<byte[]?>> Read)? _localJsonResource;
     private readonly Dictionary<string, (string Path, string MediaType)> _localAssets = new(StringComparer.Ordinal);
     private int _imageLoads;
     private readonly WebSurfacePolicy? _externalLinkPolicy;
@@ -50,7 +50,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         Func<string, CancellationToken, Task<string?>>? loadLocalImage = null,
         bool useTransparentComposition = false,
         WebView2EnvironmentPool? environmentPool = null,
-        (string FileName, Func<CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource = null)
+        (string FileName, Func<string, CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource = null)
         : this(policy, assetsDirectory, profileDirectory, commandHandler, diagnostics, openExternalLink,
             loadImagePreview, loadLocalImage, useTransparentComposition, environmentPool, localJsonResource, captureMouse: false)
     {
@@ -59,7 +59,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     public static WebView2SurfaceHost CreateDraggableComposition(WebSurfacePolicy policy, string assetsDirectory,
         string profileDirectory, Func<WebSurfaceMessage, CancellationToken, ValueTask<WebSurfaceCommandResult>> commandHandler,
         WebView2EnvironmentPool environmentPool, Action<string>? diagnostics = null,
-        (string FileName, Func<CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource = null) =>
+        (string FileName, Func<string, CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource = null) =>
         new(policy, assetsDirectory, profileDirectory, commandHandler, diagnostics, openExternalLink: null,
             loadImagePreview: null, loadLocalImage: null, useTransparentComposition: true, environmentPool,
             localJsonResource, captureMouse: true);
@@ -70,7 +70,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
         Func<Uri, CancellationToken, Task<string?>>? loadImagePreview,
         Func<string, CancellationToken, Task<string?>>? loadLocalImage, bool useTransparentComposition,
         WebView2EnvironmentPool? environmentPool,
-        (string FileName, Func<CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource,
+        (string FileName, Func<string, CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource,
         bool captureMouse)
     {
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
@@ -359,7 +359,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
             }
 
             byte[]? bytes = null;
-            if (url == resource.Url)
+            if (url == resource.Url || url.StartsWith(resource.Url + "?", StringComparison.Ordinal))
             {
                 if (core.Source != _policy.DocumentUrl || e.ResourceContext is not
                     (CoreWebView2WebResourceContext.Fetch or CoreWebView2WebResourceContext.XmlHttpRequest))
@@ -368,7 +368,7 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
                     return;
                 }
                 mediaType = "application/json; charset=utf-8";
-                bytes = await resource.Read(token);
+                bytes = await resource.Read(url[resource.Url.Length..], token);
             }
             else if (_localAssets.TryGetValue(url, out var asset))
             {

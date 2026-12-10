@@ -13,13 +13,15 @@ public sealed class NativeApprovalDialogTests
         const string summary = "Synthetic reminder: take a short break\nScheduled for tomorrow at 09:00 UTC\nReminder: synthetic-id · version 17\nThis reminder will no longer notify you.";
         var details = "<script>alert('synthetic')</script>\n" + new string('文', 20000) + "\nEND: version 17 UTC";
         var dialog = new NativeApprovalDialog(new("run", "request", 3, DateTimeOffset.UtcNow.AddMinutes(5),
-            "reminder.cancel", details, false, "") { ActionTitle = "Cancel reminder", PlainTextSummary = summary });
+            "reminder.cancel", details + "\n冻结版本：17", false, "") { ActionTitle = "Cancel reminder", PlainTextSummary = summary });
         Assert.Equal(details, dialog.Details.Text); Assert.True(dialog.Details.IsReadOnly);
         Assert.Equal(summary, dialog.Summary.Text);
         Assert.False(dialog.DetailsSection.IsExpanded);
         Assert.True(dialog.DenyButton.IsDefault); Assert.False(dialog.AllowButton.IsDefault);
         Assert.Same(dialog.DenyButton, System.Windows.Input.FocusManager.GetFocusedElement(dialog));
-        Assert.True(dialog.CancelButton.IsCancel); Assert.Equal(ChatApprovalDecision.Cancel, dialog.Decision);
+        Assert.Equal("不允许", dialog.DenyButton.Content);
+        Assert.Equal("允许", dialog.AllowButton.Content);
+        Assert.Equal(ChatApprovalDecision.Cancel, dialog.Decision);
         var evidence = Environment.GetEnvironmentVariable("FGO_PET_UI_EVIDENCE_ROOT");
         if (!string.IsNullOrWhiteSpace(evidence))
         {

@@ -30,6 +30,33 @@ window.StageHost = (() => {
     if (!listeners.has(type)) listeners.set(type, []);
     listeners.get(type).push(handler);
   }
+  let attention;
+  let localReducedMotion = false;
+  const systemMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const motion = { get matches() { return localReducedMotion || systemMotion.matches; } };
+  if (document.querySelector('link[href$="shared-r4/paper.css"]')) {
+    const updatePaperTone = () => {
+      const hour = new Date().getHours();
+      document.documentElement.toggleAttribute('data-night-paper', hour >= 23 || hour < 5);
+    };
+    updatePaperTone();
+    setInterval(updatePaperTone, 60_000);
+  }
+  for (const type of ['settings.changed', 'prop.open', 'character.preferences', 'drawer.placement']) {
+    on(type, event => {
+      if (!event.preferences) return;
+      localReducedMotion = event.preferences.reduceMotion === true;
+      document.documentElement.toggleAttribute('data-reduce-motion', localReducedMotion);
+      if (motion.matches) attention?.cancel();
+    });
+  }
+  on('prop.attention', () => {
+    if (motion.matches) return;
+    attention?.cancel();
+    attention = document.body.animate([
+      { translate: '0' }, { translate: '-2px' }, { translate: '2px' }, { translate: '0' }
+    ], { duration: 180, easing: 'ease-out' });
+  });
 
   let capturedMouse;
   document.addEventListener('pointerdown', event => {
@@ -76,6 +103,16 @@ window.StageHost = (() => {
         if (node.matches('#drawer, #ear')) (payload.drawerRegions ??= []).push(box);
       }
     }
+    for (const tipHit of document.querySelectorAll('[data-stage-tip-hit="true"]')) {
+      if (tipHit.closest('[hidden],[inert]')) continue;
+      if (tipHit.hasAttribute('popover') && !tipHit.matches(':popover-open') && !tipHit.classList.contains('is-open')) continue;
+      const { x, y, width, height } = tipHit.getBoundingClientRect();
+      const left = Math.max(0, x), top = Math.max(0, y);
+      const w = Math.min(innerWidth, x + width) - left, h = Math.min(innerHeight, y + height) - top;
+      if (w <= 0 || h <= 0) continue;
+      if (!custom && nodes.has(tipHit)) continue;
+      payload.regions.push([left, top, w, h]);
+    }
     call('window.regions', payload).catch(() => {});
   }
   function refreshRegions() {
@@ -99,5 +136,6 @@ window.StageHost = (() => {
     if (!regionSource && document.querySelector('#rigBar') && document.querySelector('#rigShell'))
       ready(['#rigBar', '#rigShell']);
   }, { once: true });
-  return { call, on, ready, refreshRegions };
+  const propSound = () => { void call('prop.sound').catch(() => {}); };
+  return { call, on, ready, refreshRegions, motion, propSound };
 })();

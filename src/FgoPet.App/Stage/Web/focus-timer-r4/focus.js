@@ -36,7 +36,7 @@ const closedHeight = 542;
 const travel = 240;
 const px = value => value + 'px';
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = StageHost.motion;
 const byId = id => document.getElementById(id);
 const stage = byId('stage');
 const drums = byId('drums');
@@ -45,6 +45,11 @@ const reset = byId('reset');
 const stow = byId('stow');
 const latch = byId('shutterLatch');
 const handle = byId('shutterHandle');
+const presetSlider = byId('presetSlider');
+const presetShuttle = byId('presetShuttle');
+const presets = [10, 25, 50];
+const detentOffsets = [-52, 0, 52];
+const barrelAngles = [-56, 0, 56];
 const statusOutput = byId('status');
 stage.style.setProperty('--stage-scale', scale);
 
@@ -183,13 +188,14 @@ function rotate(part, angle, duration) {
 }
 
 function showMechanism(elapsed) {
-  const key = focusStatus + ':' + elapsed;
+  const base = barrelAngles[detent()];
+  const key = focusStatus + ':' + elapsed + ':' + base;
   if (key === mechanismKey) return;
   mechanismKey = key;
 
   for (const gear of gears) {
     // Consecutive angles preserve full turns across the 360 degree boundary.
-    const angle = elapsed * 36 * gear.ratio;
+    const angle = elapsed * 36 * gear.ratio + (gear.layer.dataset.layer === '02a-gear-bg-barrel' ? base : 0);
     const previous = gear.angle ?? angle;
     const from = focusStatus === 'idle' ? previous % 360 : previous;
     gear.animation?.cancel();
@@ -228,6 +234,8 @@ function updateControls() {
   if (ruby.disabled !== actionsDisabled) ruby.disabled = actionsDisabled;
   if (reset.disabled !== (actionsDisabled || idle)) reset.disabled = actionsDisabled || idle;
   const drumsDisabled = String(actionsDisabled || !idle);
+  if (presetSlider.getAttribute('aria-disabled') !== drumsDisabled) presetSlider.setAttribute('aria-disabled', drumsDisabled);
+  presetSlider.toggleAttribute('data-locked', !idle);
   for (const { slot, step } of columns) {
     if (step && slot.getAttribute('aria-disabled') !== drumsDisabled) slot.setAttribute('aria-disabled', drumsDisabled);
   }
@@ -241,6 +249,7 @@ function render(state, rewind = false) {
   const seconds = idle ? minutes * 60 : state.remainingSeconds;
   showDigits(seconds, -1, rewind);
   showMechanism(idle ? 0 : Math.max(0, state.presetMinutes * 60 - seconds));
+  paintPreset();
   if (ruby.getAttribute('aria-label') !== actions[focusStatus][1]) {
     ruby.setAttribute('aria-label', actions[focusStatus][1]);
   }
@@ -248,6 +257,13 @@ function render(state, rewind = false) {
     if (sprite.hidden !== (name !== focusStatus)) sprite.hidden = name !== focusStatus;
   }
   updateControls();
+  byId('focusSessionActions').hidden = !state.linkedTodo && !state.showRestChoice && !state.restSeconds;
+  byId('focusAssociation').textContent = state.restSeconds
+    ? '休息中 · ' + Math.ceil(state.restSeconds / 60) + ' 分钟' : state.linkedTodo || '专注完成';
+  byId('clearFocusTodo').hidden = !state.linkedTodo || !idle || !!state.showRestChoice;
+  byId('finishFocusTodo').hidden = !state.canCompleteLinkedTodo;
+  byId('restFocus').hidden = !state.showRestChoice;
+  byId('continueFocus').hidden = !state.showRestChoice && !state.restSeconds;
   if (statusOutput.value) statusOutput.value = '';
 }
 
@@ -267,6 +283,7 @@ async function refresh() {
 
 async function command(action) {
   if (busy || !ready) return;
+  if (action === 'start') void StageTips.complete('focus.shutter');
   busy = true;
   revision++;
   updateControls();
@@ -286,13 +303,69 @@ async function command(action) {
 
 ruby.addEventListener('click', () => command(actions[focusStatus][0]));
 reset.addEventListener('click', () => command('stop'));
+byId('clearFocusTodo').onclick = () => command('clearTodo');
+byId('finishFocusTodo').onclick = () => command('completeTodo');
+byId('restFocus').onclick = () => command('rest');
+byId('continueFocus').onclick = () => command('start');
 
 function adjustMinutes(delta) {
   if (!ready || busy || focusStatus !== 'idle' || !delta) return;
   // The shared FocusPreset contract accepts a minimum of five minutes.
-  minutes = clamp(minutes + delta, 5, 99);
+  const next = clamp(minutes + delta, 5, 99);
+  if (next === minutes) return;
+  minutes = next;
+  StageHost.propSound();
   showDigits(minutes * 60, Math.sign(delta));
+  showMechanism(0);
+  paintPreset();
 }
+
+function detent() {
+  return minutes <= 17 ? 0 : minutes <= 37 ? 1 : 2;
+}
+
+function paintPreset() {
+  const nearest = detent();
+  presetShuttle.setAttribute('transform', 'translate(' + detentOffsets[nearest] + ' 0)');
+  const value = presets[nearest];
+  presetSlider.setAttribute('aria-valuenow', String(value));
+  presetSlider.setAttribute('aria-valuetext', value === minutes ? value + ' 分钟' : '自定 ' + minutes + ' 分钟');
+}
+
+function choosePreset(index) {
+  if (presetSlider.hidden) return;
+  if (presetSlider.getAttribute('aria-disabled') === 'true') {
+    if (!reduceMotion.matches) presetShuttle.animate(
+      [{ translate: '0' }, { translate: '-3px' }, { translate: '3px' }, { translate: '0' }], 125
+    );
+    return;
+  }
+  adjustMinutes(presets[clamp(index, 0, presets.length - 1)] - minutes);
+}
+
+let presetPointer;
+function pointPreset(event) {
+  const track = presetSlider.getBoundingClientRect();
+  choosePreset(Math.round(((event.clientX - track.left) / scale - 22) / 52));
+}
+presetSlider.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  presetPointer = event.pointerId;
+  presetSlider.setPointerCapture(presetPointer);
+  pointPreset(event);
+});
+presetSlider.addEventListener('pointermove', event => {
+  if (presetPointer === event.pointerId && focusStatus === 'idle') pointPreset(event);
+});
+presetSlider.addEventListener('lostpointercapture', () => { presetPointer = null; });
+presetSlider.addEventListener('keydown', event => {
+  const steps = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? 2 :
+    Object.hasOwn(steps, event.key) ? detent() + steps[event.key] : null;
+  if (index === null) return;
+  event.preventDefault();
+  choosePreset(index);
+});
 
 for (const { slot, step } of columns.filter(column => column.step)) {
   let drag;
@@ -345,6 +418,7 @@ function paintShutter(position) {
   latch.style.transform = 'translateY(' + px(position / 6) + ')';
   handle.style.transform = 'translateY(' + px(position) + ')';
   stow.hidden = position > 0;
+  presetSlider.hidden = position < 96;
   if (position === 0 && shutterTarget === 0) sizeStage();
 }
 
@@ -360,7 +434,10 @@ function sizeStage() {
 function settleShutter(target, animate = true) {
   cancelAnimationFrame(shutterFrame);
   shutterTarget = target;
-  if (target > 0) sizeStage();
+  if (target > 0) {
+    sizeStage();
+    void StageTips.complete('focus.shutter');
+  }
   for (const control of [latch, handle]) control.setAttribute('aria-expanded', String(target > 0));
   if (!animate || reduceMotion.matches || target === shutter) {
     paintShutter(target);
@@ -394,7 +471,10 @@ for (const control of [latch, handle]) {
   control.addEventListener('pointermove', event => {
     if (event.pointerId !== drag?.pointer) return;
     const delta = (event.clientY - drag.y) / scale;
-    if (Math.abs(delta) >= 5) drag.moved = true;
+    if (Math.abs(delta) >= 5) {
+      drag.moved = true;
+      void StageTips.complete('focus.shutter');
+    }
     if (drag.moved) paintShutter(clamp(drag.start + delta, 0, travel));
   });
   control.addEventListener('pointerup', event => {
@@ -410,6 +490,7 @@ for (const control of [latch, handle]) {
 }
 
 function stowProp() {
+  StageTips.hideLocal();
   StageHost.call('prop.stow').catch(() => { statusOutput.value = '无法收纳怀表'; });
 }
 
@@ -441,7 +522,7 @@ function flushMove() {
 }
 
 stage.addEventListener('pointerdown', event => {
-  if (!event.isPrimary || event.button !== 0 || event.target.closest('button, .drum')) return;
+  if (!event.isPrimary || event.button !== 0 || event.target.closest('button, .drum, #presetSlider')) return;
   windowDrag = { pointer: event.pointerId, x: event.screenX, y: event.screenY, moved: false };
   stage.setPointerCapture(event.pointerId);
 });
@@ -495,6 +576,21 @@ for (const [control, hint] of [
   });
 }
 
+StageTips.init({
+  helpTips: ['focus.shutter'],
+  helpAnchor: '#stage',
+  helpCorner: 'top-left',
+  helpOffset: [10, 10],
+  tipAnchor: '#stage',
+  tipPlacement: rect => ({ left: (rect?.left ?? 0) + 10, top: (rect?.top ?? 0) + 162 })
+});
+async function syncTipPreferences() {
+  try {
+    const state = await StageHost.call('stage.state');
+    if (state?.preferences?.theme) StageTips.applyTheme(state.preferences.theme);
+    if (Array.isArray(state?.preferences?.seenTips)) StageTips.syncSeen(state.preferences.seenTips);
+  } catch { /* ignore */ }
+}
 StageHost.ready(() => {
   const { x, y, width } = stage.getBoundingClientRect();
   const regions = [[x, y, width, closedHeight * scale]];
@@ -507,8 +603,13 @@ StageHost.ready(() => {
 });
 StageHost.on('prop.open', event => {
   foldedProp = event.initialState === 'folded';
+  StageTips.setHelpVisible(!foldedProp);
+  if (foldedProp) StageTips.hideLocal();
   settleShutter(0, false);
   refresh();
+  void syncTipPreferences().then(() => {
+    if (!foldedProp) void StageTips.trigger('focus.shutter');
+  });
 });
 addEventListener('resize', sizeStage);
 sizeStage();

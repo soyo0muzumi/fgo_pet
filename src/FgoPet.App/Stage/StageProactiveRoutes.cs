@@ -25,6 +25,10 @@ internal sealed class StageProactiveRoutes(Dispatcher dispatcher, TimeProvider c
     private DateTimeOffset bubbleExpires;
     private bool idleResumeHigh;
     private bool idleResumePending;
+    private bool privacyHidden;
+    private DesktopActivity? activity;
+    private DateTimeOffset? firstActiveAt;
+    private DateOnly? lastMorningPulse;
     internal StageProactiveProposal? Bubble { get; private set; }
 
     internal void Attach(CompanionStageBridge value)
@@ -63,18 +67,27 @@ internal sealed class StageProactiveRoutes(Dispatcher dispatcher, TimeProvider c
 
     internal void Tick()
     {
+        var sample = ReadActivity();
+        if (sample is { Available: true, RecentInput: true }) firstActiveAt ??= clock.GetUtcNow();
         if (!bridge.IsConnected && pendingRequest is null && Bubble is null)
         {
             idleResumeHigh = idleResumePending = false;
             return;
         }
-        var sample = ReadActivity();
         bool resumed = idleResumePending;
         idleResumePending = false;
-        if (!resumed && pendingRequest is null && Bubble is null) return;
+        var localDay = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        var morning = bridge.IsConnected && lastMorningPulse != localDay && firstActiveAt is { } started &&
+            clock.GetUtcNow() >= started.AddSeconds(75) && sample is { Available: true, RecentInput: true };
+        if (!morning && !resumed && pendingRequest is null && Bubble is null) return;
         var state = bridge.GetViewState();
         Reconcile(state.RoleId);
         var desktop = Interruptibility(state.Profile, sample);
+        if (morning && desktop is { FullScreen: false, FocusRunning: false, Muted: false, QuietHours: false })
+        {
+            lastMorningPulse = localDay;
+            PublishPulse(state, "day_started", desktop, new { });
+        }
         if (resumed) PublishPulse(state, "idle_resumed", desktop, new { });
         if (Bubble is not null && (desktop is { FullScreen: true } or { FocusRunning: true } or { Muted: true } or
             { QuietHours: true } or { SensorUnavailable: true }))
@@ -176,9 +189,26 @@ internal sealed class StageProactiveRoutes(Dispatcher dispatcher, TimeProvider c
         });
     }
 
+    internal bool IsTipsSuppressed()
+    {
+        var sample = sampleDesktop();
+        return focus.Current.Status == FocusStatus.Focusing || (sample.Available && sample.SuppressNotifications);
+    }
+
+    internal void SetPrivacyHidden(bool value)
+    {
+        privacyHidden = value;
+        if (value) Bubble = null;
+    }
+
+    internal bool RecentlyUsedDesktop => activity is { Available: true, RecentInput: true };
+    internal bool FullScreen => activity is { Available: true, SuppressNotifications: true };
+    internal bool JustResumed => activity is { Available: true, IdleResumed: true };
+
     private DesktopActivity ReadActivity()
     {
         var sample = sampleDesktop();
+        activity = sample;
         idleResumePending |= sample.Available && sample.IdleResumed && !idleResumeHigh;
         idleResumeHigh = sample.Available && sample.IdleResumed;
         return sample;
@@ -197,7 +227,7 @@ internal sealed class StageProactiveRoutes(Dispatcher dispatcher, TimeProvider c
                 (start < end ? local >= start && local < end : local >= start || local < end);
         });
         return new(desktop.SuppressNotifications, focus.Current.Status == FocusStatus.Focusing,
-            speechSettings.Load().Connection.DoNotDisturb, desktop.RecentInput, quiet, !desktop.Available);
+            privacyHidden || speechSettings.Load().Connection.DoNotDisturb, desktop.RecentInput, quiet, !desktop.Available);
     }
 
     private static bool ValidId(string? id) => id is { Length: > 0 and <= 128 } &&

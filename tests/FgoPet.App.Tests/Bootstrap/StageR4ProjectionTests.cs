@@ -11,6 +11,8 @@ public sealed class StageR4ProjectionTests
     [InlineData("thinking", "thinking")]
     [InlineData("present_prop", "present_prop")]
     [InlineData("greet_proactive", "greet_proactive")]
+    [InlineData("greet_ack", "greet_ack")]
+    [InlineData("greet_exit", "greet_exit")]
     [InlineData("write_journal", "write_journal")]
     [InlineData(null, "idle")]
     [InlineData("idle", "idle")]

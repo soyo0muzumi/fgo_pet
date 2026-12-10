@@ -6,6 +6,8 @@ The drawer, Settings Folio, Journal Book, Todo Clipboard and Chat Envelope use p
 
 Click a drawer slot or drag the item out to place it on the desktop in its folded form. Use the item's controls to open it. Double-click its folded shell or designated clasp to ask Mash to put it away. Drag it onto the drawer or its handle to put it away directly.
 
+In the Hermes bundle, the Settings Folio opens a compatible Windows Hermes Desktop installation on its Providers > Accounts page. The settings connection uses the bundle's loopback server, Hermes home and a separate Desktop data directory. When Desktop is unavailable, the same command opens the web dashboard, followed by the CLI wizard if needed.
+
 ## Stage assets in role packs
 
 A version 1 package manifest can declare a `stage` object with `actions` (objects with `id` and `description`), `emotions` (IDs), `stickers` (objects with `id`, `label`, `intent` and `image`), and optional `chibi`. Both `image` and `chibi` reference a declared package file using a relative `path` and a 64-digit hexadecimal `sha256`.

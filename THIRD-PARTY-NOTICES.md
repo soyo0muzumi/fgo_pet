@@ -1,6 +1,18 @@
 # Third-party notices
 
-Context budgeting and compaction adapt mechanisms and regression scenarios from DeepSeek Harness; history lookup and curated memory adapt mechanisms and scenarios from Hermes Agent. The bounded web-lookup skill adapts search guidance from Tavily Skills. Storage, lifecycle, approval and scope enforcement remain FGO Pet implementations. Upstream agent runtimes and the Tavily CLI are not bundled.
+Context budgeting and compaction adapt mechanisms and regression scenarios from DeepSeek Harness. History lookup and curated memory adapt mechanisms and scenarios from Hermes Agent. The bounded web-lookup skill adapts search guidance from Tavily Skills. Storage, lifecycle, approval and scope enforcement remain FGO Pet implementations. The optional Hermes bundle includes the Hermes Agent runtime.
+
+## Tripo-generated source assets
+
+The local Mash Chibi art pipeline used a Tripo-generated mesh as a modeling input. The applicable plan, terms and rights in the input artwork govern any derivative distribution. Mash fan art is intended for non-commercial use, subject to the character rights holder's terms. Tripo's output terms apply separately from those character rights. See the [Tripo Terms of User Agreement](https://www.tripo3d.ai/terms) and [Tripo guidance on input images](https://www.tripo3d.ai/help/privacy-policy/how-to-use-tripo-models-commercially).
+
+## Desk prop recordings
+
+The Stage WAV cues are 180 ms mono excerpts, faded and peak-normalized to −18 dBFS. The original recordings are distributed under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+- Pencil stroke uses NachtmahrTV's `pencil_write.flac` from [Pencil Sounds](https://opengameart.org/content/pencil-sounds).
+- The watch detent uses Kenney Vleugels's `switch7.wav` from [51 UI sound effects](https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks).
+- The page turn uses Voltiment555's `BookFlip2.wav` from [Book Flip Sounds](https://opengameart.org/content/book-flip-sounds).
 
 ## DeepSeek Harness
 

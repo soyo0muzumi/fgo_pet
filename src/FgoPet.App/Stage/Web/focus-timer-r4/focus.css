@@ -27,6 +27,18 @@ html, body { margin: 0; overflow: hidden; background: transparent; }
 .layer { overflow: hidden; }
 .layer img { max-width: none; }
 .rod-clip { inset: 0; }
+[data-layer="08-front-bridge-l"] {
+  clip-path: path(evenodd, "M0 0H300V94H0Z M122 16H250Q260 16 260 26Q260 38 250 38H122Q112 38 112 26Q112 16 122 16Z");
+}
+#presetSlider { position:absolute; left:206px; top:277px; width:160px; height:52px; z-index:18; cursor:ew-resize; }
+#presetSlider svg {display:block;pointer-events:none}
+#presetSlider[aria-disabled=true] {cursor:default}
+#presetSlider:focus-visible {outline:2px solid #fae2a1;outline-offset:2px;border-radius:6px}
+#presetInterlock {transition:transform 105ms ease-out}
+#presetInterlock circle {fill:#6fcf97}
+#presetSlider[data-locked] #presetInterlock {transform:translateY(7px)}
+#presetSlider[data-locked] #presetInterlock circle {fill:#d93860}
+@media (prefers-reduced-motion: reduce) { #presetInterlock {transition:none} }
 
 #drums {
   position: absolute;
@@ -70,6 +82,9 @@ button:focus-visible, .drum:focus-visible {
 #shutterHandle { left: 323px; top: 491px; width: 180px; height: 32px; }
 .shutter-control { border-radius: 6px; cursor: ns-resize; }
 #stow { left: 325px; top: 525px; width: 175px; height: 17px; border-radius: 5px; }
+.session-actions {position:absolute;left:54px;right:65px;top:207px;z-index:25;display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:5px;background:#fff8e9;color:#432b39;font:22px/1.3 system-ui,sans-serif}
+.session-actions span {margin-right:auto;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.session-actions button {position:static;padding:2px 8px;background:#f2e2d7;font:inherit}
 .visually-hidden {
   position: absolute;
   width: 1px;

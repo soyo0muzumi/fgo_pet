@@ -26,6 +26,7 @@ internal sealed class StagePerformanceRoutes : IDisposable
     private readonly StageAudioMouthPlayer player;
     private readonly Func<bool> voiceEnabled;
     private readonly ConcurrentDictionary<string, Playback> speaking = new(StringComparer.Ordinal);
+    private bool privacyHidden;
 
     internal StagePerformanceRoutes(AppRuntime runtime, Dispatcher dispatcher, CompanionPresentation presentation,
         ISpeechSettingsStore settings, ProcessLifetime lifetime,
@@ -47,6 +48,11 @@ internal sealed class StagePerformanceRoutes : IDisposable
     internal event Action<object>? SpeechInterrupted;
     internal StageAnimationSnapshot Snapshot => animation.Snapshot;
     internal void LocalAction(string? action) => animation.SetLocalAction(action);
+    internal void SetPrivacyHidden(bool value)
+    {
+        privacyHidden = value;
+        if (value) StopSpeech();
+    }
     internal void SetHoldingLetter(bool value) => animation.SetHoldingLetter(value);
     internal void StopSpeech(StageSpeechInterruption reason = StageSpeechInterruption.UserStop)
     {
@@ -97,7 +103,7 @@ internal sealed class StagePerformanceRoutes : IDisposable
                 if (ExpressionSemanticKeys.TryParseKey(intent.Emotion, out var expression))
                     presentation.Apply(active, expression);
                 var playback = settings.Load().Connection;
-                if (cached is { } prepared && speech is { } spec && !playback.DoNotDisturb && voiceEnabled())
+                if (cached is { } prepared && speech is { } spec && !privacyHidden && !playback.DoNotDisturb && voiceEnabled())
                 {
                     var current = new Playback(active.PackageId, new(TaskCreationOptions.RunContinuationsAsynchronously));
                     if (speaking.TryAdd(spec.SpeechId, current))

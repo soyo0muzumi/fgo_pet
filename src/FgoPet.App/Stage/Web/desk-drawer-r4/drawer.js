@@ -20,9 +20,14 @@ function place(node, [x, y, width, height]) {
 function occupancy(items) {
   taken = new Set(items || []);
   for (const slot of slots.children) {
-    const unavailable = taken.has(slot.dataset.kind) || slotDrag?.started === true && slotDrag.kind === slot.dataset.kind;
-    slot.classList.toggle('taken', unavailable);
-    slot.setAttribute('aria-disabled', String(unavailable));
+    const occupied = taken.has(slot.dataset.kind);
+    const dragging = slotDrag?.started === true && slotDrag.kind === slot.dataset.kind;
+    slot.classList.toggle('taken', occupied || dragging);
+    slot.classList.toggle('occupied', occupied);
+    slot.setAttribute('aria-disabled', String(dragging && !occupied));
+    const name = names[slot.dataset.kind === 'letter' ? 'chat' : slot.dataset.kind];
+    slot.title = occupied ? name + ' · 已在桌面' : name;
+    slot.setAttribute('aria-label', slot.title);
   }
 }
 
@@ -45,6 +50,9 @@ function size() {
   place(ear, [handleLeft, (innerHeight - closedHeight * scale) / 2, closedWidth, closedHeight]);
   ear.style.transform = 'scale(' + scale + ')';
   ear.setAttribute('aria-expanded', String(open));
+  StageTips.setHelpVisible(!compact && expanded);
+  if (compact || !expanded) StageTips.hideLocal();
+  StageTips.reposition();
 }
 
 function build() {
@@ -75,6 +83,26 @@ function build() {
     place(button, [sx - offset, sy, sw, sh]);
     place(img, [x - sx, y - sy, width, height]);
     button.append(img);
+    const status = document.createElement('span');
+    status.className = 'slot-status';
+    status.setAttribute('aria-hidden', 'true');
+    status.textContent = '已在桌面';
+    button.append(status);
+    if (layer.id === 'journal') {
+      const ribbon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      ribbon.setAttribute('class', 'journal-ribbon');
+      ribbon.setAttribute('viewBox', '0 0 18 25');
+      ribbon.setAttribute('aria-hidden', 'true');
+      const tail = document.createElementNS(ribbon.namespaceURI, 'path');
+      tail.setAttribute('d', 'M2 1H16V22L9 17L2 22Z');
+      tail.setAttribute('fill', '#97465A');
+      tail.setAttribute('stroke', '#4E2640');
+      const shine = document.createElementNS(ribbon.namespaceURI, 'path');
+      shine.setAttribute('d', 'M5 2V17');
+      shine.setAttribute('stroke', '#D38388');
+      ribbon.append(tail, shine);
+      button.append(ribbon);
+    }
     slots.append(button);
     wireSlot(button);
   }
@@ -87,6 +115,7 @@ function setExpanded(value, animate = true) {
   if (expanded === value) { size(); return; }
   expanded = value;
   size();
+  if (!expanded) StageTips.complete('drawer.first');
   if (animate && expanded) call('character.action', { id: 'walk-drawer' });
 }
 
@@ -107,6 +136,7 @@ function wireSlot(button) {
       slotDrag.started = true;
       suppressClick = true;
       occupancy(taken);
+      StageTips.complete('drawer.first');
       call('drawer.drag.start', { kind }, () => {
         if (slotDrag === drag) clearDrag();
       });
@@ -131,7 +161,8 @@ function wireSlot(button) {
   }
   button.onpointerup = button.onpointercancel = button.onlostpointercapture = end;
   button.onclick = e => {
-    if (!taken.has(kind) && (!suppressClick || e.detail === 0))
+    StageTips.complete('drawer.first');
+    if (!slotDrag?.started && (!suppressClick || e.detail === 0))
       call('drawer.open', { kind, initialState: 'folded' });
     suppressClick = false;
   };
@@ -181,15 +212,28 @@ document.addEventListener('keydown', event => {
   if (event.altKey && event.code === 'KeyD') { event.preventDefault(); setExpanded(!expanded); }
 });
 addEventListener('resize', size);
+StageTips.init({
+  helpTips: ['drawer.first'],
+  helpAnchor: '#drawer',
+  helpCorner: 'top-right',
+  helpOffset: [10, 10],
+  tipAnchor: '#drawer',
+  tipPlacement: 'bottom-inside'
+});
 StageHost.on('drawer.placement', e => {
+  drawer.toggleAttribute('data-journal-unread', e.journalUnread === true);
   const changed = side !== e.side;
   side = e.side;
   compact = e.compact;
+  if (e.preferences?.theme) StageTips.applyTheme(e.preferences.theme);
+  if (Array.isArray(e.preferences?.seenTips)) StageTips.syncSeen(e.preferences.seenTips);
   if (changed) build();
   else size();
   occupancy(e.openProps);
+  if (!compact && expanded) void StageTips.trigger('drawer.first');
 });
 StageHost.on('drawer.occupancy', e => occupancy(e.open));
+StageHost.on('drawer.journalUnread', e => drawer.toggleAttribute('data-journal-unread', e.unread === true));
 StageHost.on('drawer.dropTarget', e => {
   drawer.classList.toggle('drop-target', !!e.active);
   if (e.active) setExpanded(true, false);

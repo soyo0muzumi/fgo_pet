@@ -117,6 +117,7 @@ public static class ServiceRegistration
             provider.GetRequiredService<Live2DPortraitController>().MatchesRole))
         .AddSingleton<IStageDataExportSource>(_ => new StagePortableData(() => StageApplicationRuntime.ResolveStageRoot(paths)))
         .AddSingleton(_ => new StageR4PreferenceStore(StageApplicationRuntime.ResolveStageRoot(paths)))
+        .AddSingleton(_ => new StageTodoReminders(StageApplicationRuntime.ResolveStageRoot(paths)))
         .AddSingleton<Func<FgoPet.Plugin.DesktopContext.DesktopActivity>>(_ => new FgoPet.Plugin.DesktopContext.DesktopSensor().Sample)
         .AddSingleton(provider => new StageProactiveRoutes(Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher,
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<Func<FgoPet.Plugin.DesktopContext.DesktopActivity>>(),
@@ -180,6 +181,7 @@ public static class ServiceRegistration
             safeLog: eventName => provider.GetRequiredService<ILogger<PrivateBackupRestoreService>>()
                 .LogInformation("{BackupEvent}", eventName)))
         .AddSingleton<TrayService>()
+        .AddSingleton<BundledHermesRuntime>()
         .AddSingleton<Func<TrayService>>(provider => provider.GetRequiredService<TrayService>)
         .AddSingleton<StageR4Desktop>()
         .AddSingleton<IDesktopAppUi>(provider => provider.GetRequiredService<StageR4Desktop>())

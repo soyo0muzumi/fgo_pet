@@ -16,10 +16,10 @@ class ChibiCanvasPlayer {
     let targetClip = clipId;
     let targetIndex = frameIndex;
 
-    if (clipId === "holding_letter" || clipId === "pending_cue") {
+    if (!this.assets.images.clips[clipId] && (clipId === "holding_letter" || clipId === "pending_cue")) {
       targetClip = "sit";
       targetIndex = 40;
-    } else if (clipId === "catch") {
+    } else if (!this.assets.images.clips[clipId] && clipId === "catch") {
       if (segment === "hover_in" || segment === "hover_loop") {
         targetClip = "greeting";
         targetIndex = 23;
@@ -82,8 +82,13 @@ class ChibiCanvasPlayer {
         ["holding_letter", "pending_cue", "catch"].includes(snapshot.clip));
 
     // Gentle idle breathing bob for planned seated/catch proxies when pilot frame is static
-    const isProxyHold = ["holding_letter", "pending_cue", "catch"].includes(snapshot.clip);
+    const isProxyHold = !this.assets.images.clips[snapshot.clip] && ["holding_letter", "pending_cue", "catch"].includes(snapshot.clip);
     const dy = isProxyHold ? Math.round(Math.sin((nowMs / 1000) * 2.6) * 2) : 0;
+    const isLetterBob = snapshot.clip === "holding_letter" && Boolean(frame.prop_sockets?.hand_socket_l?.px && frame.prop_sockets?.hand_socket_r?.px && this.assets.images.props.letter);
+    const bobKey = isLetterBob ? Math.round(Math.sin((nowMs / 1000) * 3.2) * 2.5 * 4) : 0;
+    const renderKey = `${resolved.sourceClip}|${frame.index}|${snapshot.facing}|${snapshot.faceVariant}|${snapshot.eyeVariant || ""}|${snapshot.effect || ""}|${snapshot.held || ""}|${snapshot.segment || ""}|${dy}|${bobKey}`;
+    if (this._lastRenderKey === renderKey) return;
+    this._lastRenderKey = renderKey;
 
     ctx.clearRect(0, 0, 512, 512);
     ctx.save();
@@ -105,6 +110,14 @@ class ChibiCanvasPlayer {
       const patch = this.pickFaceVariant(snapshot.faceVariant);
       if (patch?.img) {
         ctx.drawImage(patch.img, x0 + ox, y0 + oy);
+        if (snapshot.eyeVariant) {
+          const eyes = this.assets.images.facePatches[snapshot.eyeVariant] ||
+            this.assets.images.facePatches.ordinary_blink_half;
+          if (eyes) {
+            const height = Math.round(eyes.height * .56);
+            ctx.drawImage(eyes, 0, 0, eyes.width, height, x0 + ox, y0 + oy, eyes.width, height);
+          }
+        }
       }
       if (this.assets.images.fgMask) {
         ctx.drawImage(this.assets.images.fgMask, x0 + ox, y0 + oy);
@@ -115,6 +128,18 @@ class ChibiCanvasPlayer {
     this.drawSocketProps(ctx, snapshot, frame, dy, nowMs);
 
     ctx.restore();
+    if (snapshot.effect && frame.head_anchor) {
+      const [headX, headY] = frame.head_anchor.center_px;
+      const x = snapshot.facing === "left" ? 512 - headX : headX;
+      ctx.font = "600 32px system-ui";
+      ctx.textAlign = "center";
+      ctx.strokeStyle = "#fff8e9";
+      ctx.fillStyle = "#714254";
+      ctx.lineWidth = 3.5;
+      const y = Math.max(34, headY - 118);
+      ctx.strokeText(snapshot.effect, x, y);
+      ctx.fillText(snapshot.effect, x, y);
+    }
   }
 
   drawSocketProps(ctx, snapshot, frame, dy, nowMs) {

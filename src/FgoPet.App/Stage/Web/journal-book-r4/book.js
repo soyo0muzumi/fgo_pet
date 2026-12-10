@@ -69,11 +69,12 @@ function card(r, text, continued, last) {
   if (view.chapter === 'memo') {
     const st = memoStatusLabel(r);
     const oldClaim = last && r.originalClaim ? '<p class="old-claim"><s>原记：' + safe(r.originalClaim) + '</s></p>' : '';
-    const actions = last ? '<div class="actions">' + mark('edit', '纠正这条', 'class="primary"') + mark('delete', '删除这条') + '</div>' : '';
+    const actions = last && !view.mirror ? '<div class="actions">' + mark('edit', '纠正这条', 'class="primary"') + mark('delete', '删除这条') + '</div>' : '';
     return '<article class="entry memo-entry" data-record="' + safe(r.id) + '">'
       + '<div class="dateline"><span class="flag status-' + safe(r.verificationStatus) + '">' + safe(st) + '</span><small class="micro">' + safe(r.stamp) + (continued ? '　/　续页' : '') + '</small></div>'
       + '<h2>' + safe(r.title) + '</h2>'
-      + mark('edit', text || r.title, 'class="prose memo-text" aria-label="纠正备忘正文"')
+      + (view.mirror ? '<p class="prose">' + safe(text || r.title) + '</p>' :
+        mark('edit', text || r.title, 'class="prose memo-text" aria-label="纠正备忘正文"'))
       + oldClaim
       + (last ? '<div class="meta">来源 · ' + safe(r.source) + (view.offline ? ' · 离线只读镜像' : '') + '</div>' + actions : '<small class="micro">接下页 →</small>')
       + '</article>';
@@ -85,7 +86,8 @@ function card(r, text, continued, last) {
     + '<p class="prose">' + safe(text) + '</p>'
     + (last ? '<blockquote class="topic-note">' + safe(people[view.role].name) + '的批注：' + safe(r.note) + '</blockquote>'
       + '<div class="meta">来源 · ' + safe(r.sourceTitle) + '（' + safe(sourceHost) + '）</div>'
-      + '<div class="actions topic-actions">' + mark('discuss', '拿去信笺聊聊', 'class="topic-discuss" title="用信封印章打开信笺"') + mark('open-source', '打开原文', 'class="topic-source" title="用邮戳打开原文"') + '</div>'
+      + (view.mirror ? '' : '<div class="actions topic-actions">' + mark('discuss', '拿去信笺聊聊', 'class="topic-discuss" title="用信封印章打开信笺"') + mark('open-source', '打开原文', 'class="topic-source" title="用邮戳打开原文"') + '</div>')
+      + (view.canFeedback ? '<div class="actions">' + mark('feedback', '多来点这类', 'data-choice="more"') + mark('feedback', '不感兴趣', 'data-choice="less"') + '</div>' : '')
       : '<small class="micro">接下页 →</small>')
     + '</article>';
 }
@@ -218,10 +220,12 @@ function paint(highlight) {
 function layout() { measure(); paint(); }
 function move(to, id) {
   const old = view.spread; view.spread = Math.max(0, Math.min(to, lastSpread())); paint(id);
+  if (view.spread !== old) StageHost.propSound();
   const b = $('#book'); b.classList.remove('turn-forward', 'turn-back'); void b.offsetWidth; b.classList.add(view.spread >= old ? 'turn-forward' : 'turn-back');
 }
 function turn(delta) { if (view.spread + delta < 0 || view.spread + delta > lastSpread()) return; guarded(() => move(view.spread + delta)); }
 function route(ch, filter = 'all') {
+  void StageTips.complete('journal.memo');
   const mapped = ch === 'memory' || ch === 'understanding' ? 'memo' : ch;
   view.chapter = Object.hasOwn(chapters, mapped) ? mapped : 'diary';
   view.filter = view.chapter === 'memo' ? filter : 'all';
@@ -271,6 +275,7 @@ function dispatch(a, b) {
     ask('删除这条备忘？', r.body, [['确认删除', () => changeMemo(r, null)], ['取消']]);
   });
   if (a === 'edit' && r) guarded(() => {
+    void StageTips.complete('journal.memo');
     const index = leaves.findLastIndex(leaf => leaf.r.id === r.id);
     if (index < 0) return;
     editor = { id: r.id, value: r.body, original: r.body, version: r.version };
@@ -291,16 +296,22 @@ function setBookOpen(open, animate = false) {
   table.dataset.state = open ? 'open' : 'folded';
   book.inert = !open;
   closedBook.inert = open;
+  StageTips.setHelpVisible(open);
+  if (!open) StageTips.hideLocal();
   if (changed && animate) {
     table.dataset.motion = open ? 'opening' : 'closing';
     (open ? $('#tabs [aria-current=true]') : $('#open-book'))?.focus({ preventScroll: true });
     StageHost.call('prop.state', { state: table.dataset.state }).catch(() => notice('手记状态暂未同步'));
+    if (open) void StageTips.trigger('journal.memo');
   } else if (!animate) delete table.dataset.motion;
   StageHost.refreshRegions();
 }
 $('#book-hinge').addEventListener('animationend', () => { delete table.dataset.motion; });
 function closeBook() { guarded(() => setBookOpen(false, true)); }
-function setTheme(t) { document.documentElement.dataset.theme = t; }
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  StageTips.applyTheme(t);
+}
 function place(x, y, w, h) {
   const maxW = Math.max(230, innerWidth - 54), maxH = Math.max(210, innerHeight - 41);
   w = Math.min(maxW, Math.max(Math.min(560, maxW), w)); h = Math.min(maxH, Math.max(Math.min(385, maxH), h));
@@ -332,6 +343,8 @@ openingEdge.onlostpointercapture = () => { openingX = undefined; };
 let stowingBook = false;
 async function stowBook() {
   if (isBookOpen() || stowingBook) return;
+  StageTips.setHelpVisible(false);
+  StageTips.hideLocal();
   stowingBook = true;
   try { await StageHost.call('prop.stow'); }
   catch { notice('手记未能收回'); }
@@ -347,9 +360,23 @@ $('#ribbon').onclick = () => guarded(() => {
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.action === 'feedback') {
+    const id = b.closest('[data-record]')?.dataset.record;
+    if (id && view.canFeedback)
+      StageHost.call('journal.topic.feedback', { id, choice: b.dataset.choice })
+        .then(() => notice('下次巡检会参考这条反馈'), () => notice('反馈暂时无法保存'));
+    return;
+  }
   if (b.dataset.open) { guarded(() => move(atRecord(b.dataset.open), b.dataset.open)); return; }
   if (b.dataset.action) dispatch(b.dataset.action, b);
 });
+$('#shareJournal').onclick = async () => {
+  try {
+    const ids = new Set(Array.from(book.querySelectorAll('.copy [data-record]')).map(entry => entry.dataset.record));
+    const result = await StageHost.call('share.page', { entries: ids.size }, null);
+    if (result.saved) notice('已保存匿名分享图');
+  } catch { notice('分享图未能保存'); }
+};
 document.addEventListener('input', e => {
   if (e.target.id === 'correction' && editor) {
     editor.value = e.target.value;
@@ -385,7 +412,8 @@ let gesture = null, jMoveRaf = 0, jPendingDx = 0, jPendingDy = 0;
 table.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const isSize = e.target.id === 'size';
-  const dragSurface = (e.target.closest('#closed-book') && !e.target.closest('#open-book,#stow-book')) || e.target === book || e.target.closest('.leaf > header');
+  const dragSurface = (e.target.closest('#closed-book') && !e.target.closest('#open-book,#stow-book')) ||
+    e.target === book || (e.target.closest('.leaf > header') && !e.target.closest('button'));
   if (!isSize && !dragSurface) return;
   gesture = { x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY, r: book.getBoundingClientRect(), size: isSize };
   e.target.setPointerCapture(e.pointerId);
@@ -438,4 +466,12 @@ function reflow() {
 new ResizeObserver(() => { cancelAnimationFrame(frameTick); frameTick = requestAnimationFrame(reflow); }).observe(book);
 addEventListener('resize', () => { if ($('#book').style.width) { const r = $('#book').getBoundingClientRect(); place(r.x, r.y, r.width, r.height); } });
 setTheme(new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light');
+StageTips.init({
+  helpTips: ['journal.memo'],
+  helpAnchor: '.sheets',
+  helpCorner: 'bottom-left',
+  helpOffset: [14, 12],
+  tipAnchor: '.sheets',
+  tipPlacement: 'top-inside-left'
+});
 layout();

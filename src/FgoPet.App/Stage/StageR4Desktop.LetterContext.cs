@@ -16,7 +16,7 @@ internal sealed partial class StageR4Desktop
 {
     private const int LetterExcerptLimit = 12_000;
     private TimeSpan attachmentCatchUntil;
-    private Rect petAttachmentRegion;
+    private Rect[] petAttachmentRegions = [];
     private readonly Dictionary<string, LetterContext> letterContexts = new(StringComparer.Ordinal);
 
     internal Func<Window, IReadOnlyList<WindowTextCandidate>, WindowTextCandidate?> PickLetterWindow { get; set; } =
@@ -73,17 +73,20 @@ internal sealed partial class StageR4Desktop
         window.PreviewDrop += async (_, e) =>
         {
             var path = DropPath(e);
-            var accepted = path is not null && CanReceiveAttachmentDrop() &&
+            var text = path is null ? DropText(e.Data) : null;
+            var accepted = (path is not null || text is not null) && CanReceiveAttachmentDrop() &&
                 PetAttachmentHit(e.GetPosition(window)) && e.AllowedEffects.HasFlag(DragDropEffects.Copy);
             e.Handled = true;
             e.Effects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
             SetPetDropHighlight(false);
-            if (accepted) await ReceiveDroppedAttachmentAsync(path!);
+            if (!accepted) return;
+            if (path is not null) await ReceiveDroppedAttachmentAsync(path);
+            else ReceiveDroppedText(text!);
         };
 
         void Feedback(object sender, System.Windows.DragEventArgs e)
         {
-            var accepted = DropPath(e) is not null && CanReceiveAttachmentDrop() &&
+            var accepted = (DropPath(e) is not null || HasDropText(e.Data)) && CanReceiveAttachmentDrop() &&
                 PetAttachmentHit(e.GetPosition(window)) && e.AllowedEffects.HasFlag(DragDropEffects.Copy);
             SetPetDropHighlight(accepted);
             e.Effects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
@@ -91,7 +94,36 @@ internal sealed partial class StageR4Desktop
         }
     }
 
-    private bool PetAttachmentHit(Point point) => petAttachmentRegion.Width > 0 && petAttachmentRegion.Contains(point);
+    private static bool HasDropText(System.Windows.IDataObject data)
+    {
+        try { return data.GetDataPresent(System.Windows.DataFormats.UnicodeText, false); }
+        catch (System.Runtime.InteropServices.COMException) { return false; }
+    }
+
+    private static string? DropText(System.Windows.IDataObject data)
+    {
+        if (!HasDropText(data)) return null;
+        try
+        {
+            if (data.GetData(System.Windows.DataFormats.UnicodeText, false) is not string text ||
+                string.IsNullOrWhiteSpace(text) || text.Length > LetterExcerptLimit ||
+                text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))) return null;
+            return text;
+        }
+        catch (System.Runtime.InteropServices.COMException) { return null; }
+    }
+
+    private void ReceiveDroppedText(string text)
+    {
+        var state = bridge.GetViewState();
+        if (!CanReceiveAttachmentDrop() || bridge.ConnectedAdapter is not { } adapter) return;
+        letterContexts["window"] = LetterContext.Create(state, adapter, "window", "拖入的文字", text, false);
+        Open(DeskPropKind.Letter);
+        Host(DeskPropKind.Letter)?.PostEvent(new { type = "letter.attachment.received", state.RoleId, letterId = state.ActiveLetterId });
+        LogStage("letter.attachment.receive", "LETTER_ATTACHMENT_READY");
+    }
+
+    private bool PetAttachmentHit(Point point) => petAttachmentRegions.Any(region => region.Contains(point));
 
     private bool petDropHighlighted;
     private void SetPetDropHighlight(bool active)

@@ -29,7 +29,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     StageDeskKitRoutes routes, StagePerformanceRoutes performance, StageProactiveRoutes proactive,
     StageR4PreferenceStore preferences, StageRolePackData pack, IArtPackageRepository packages, IPackInstaller installer,
     IRoleActivationService activation, ICharacterSettingsStore characterSettings, ISpeechSettingsStore speech, ILogger<StageR4Desktop> log,
-    Func<TrayService> createTray, IAppLifetime lifetime, IWindowTextReader windowReader) : IDesktopAppUi, IDisposable
+    Func<TrayService> createTray, IAppLifetime lifetime, IWindowTextReader windowReader,
+    BundledHermesRuntime bundledHermes, StageTodoReminders reminders) : IDesktopAppUi, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly StageAdapterConnection Local = new("stage", "Mash Stage", "1", "local",
@@ -49,7 +50,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         [DeskPropKind.Settings] = ("settings-folio-r4", 860, 780),
         [DeskPropKind.Journal] = ("journal-book-r4", 1060, 730),
         [DeskPropKind.Todo] = ("todo-clipboard-r4", 680, 800),
-        [DeskPropKind.Letter] = ("chat-envelope-r4", 860, 760),
+        [DeskPropKind.Letter] = ("chat-envelope-r4", 1120, 780),
     };
 
     private readonly Dispatcher dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
@@ -69,6 +70,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private string facing = "right";
     private string? shelvedReport;
     private bool reportVisible;
+    private readonly StageR4TipCoordinator tips = new();
     private Rect[] drawerDropRegions = [];
     private TransparentPropWindow? dragGhost;
     private DeskPropKind? draggingProp;
@@ -79,13 +81,19 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private (string Role, StageAdapterConnection? Adapter)? lastContext;
     private string? topicId;
     private string? topicTitle;
+    private bool showConnectionPage;
     private string? pendingJournalChapter;
     private string? pendingTodoId;
     private TimeSpan actionUntil;
     private TimeSpan nextGate;
+    private TimeSpan nextJournalFlag;
+    private bool journalUnread;
+    private bool rendererPaused;
+    private TimeSpan nextReminder;
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private readonly CancellationTokenSource shutdown = new();
     private bool disposed;
+    private (string Id, string Title)? activeReminder;
 
     private TrayService? tray;
     private string? offeredPack;
@@ -103,6 +111,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         tray.SettingsRequested += OpenSettingsFromTray;
         tray.OpenPackFolderRequested += OpenPackagesFromTray;
         tray.ExitRequested += ExitFromTray;
+        tray.AddStagePrivacyActions(() => HideUntil(DateTimeOffset.Now.AddHours(1)), HideForToday, RegisterStageHotkey());
     }
 
     public void ShowLibrary(string? offeredPackPath = null)
@@ -124,7 +133,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     {
         if (drawer?.IsVisible == true)
         {
-            HideStage();
+            SuspendStage();
         }
         else Show();
     }
@@ -144,11 +153,14 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     private void HideStage()
     {
+        propSound?.Close();
         stowQueue.Clear();
         CancelFetch();
         EndDrawerDrag();
         ReleasePet();
         foreach (var prop in open.Keys.ToArray()) CloseProp(prop, immediate: true);
+        if (tips.Reset() is { } activeTip)
+            TipSurfaceHost(activeTip.SurfaceKey)?.PostEvent(new { type = "tips.hide", id = activeTip.TipId });
         drawer?.Hide();
         petStage?.Hide();
     }
@@ -157,7 +169,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     {
         if (drawer is not null)
         {
-            if (!drawer.IsVisible) { Dock(); drawer.Show(); petStage?.Show(); }
+            if (!drawer.IsVisible) { drawer.Show(); petStage?.Show(); RevealStageProps(); Dock(); }
             return;
         }
         manager = new(dispatcher);
@@ -242,6 +254,9 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 PublishBubble();
                 PublishReport();
                 PublishPetPreferences();
+                PublishPetPreview();
+                PublishReminder();
+                PetHost?.PostEvent(new { type = "character.suspend", suspended = rendererPaused });
             }
             else if (kind is null) Dock();
             else PublishOpen(kind.Value);
@@ -251,6 +266,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             if (kind is { } prop)
             {
                 if (prop == DeskPropKind.Letter) ClearLetterAttachments();
+                tips.Release(PropName(prop));
                 open.Remove(prop);
                 propStates.Remove(prop);
             }
@@ -316,6 +332,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     {
         if (!open.TryGetValue(kind, out var window) || window.IsClosed) return;
         propStates.Remove(kind);
+        ReleaseTipsForSurface(PropName(kind), notifyWindow: true);
         if (!window.IsVisible)
         {
             closing.Remove(kind);
@@ -529,6 +546,11 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             stowQueue.Add(kind);
             return;
         }
+        if (preferences.Current.ReduceMotion || proactive.RecentlyUsedDesktop)
+        {
+            CloseProp(kind, immediate: true);
+            return;
+        }
         _ = FetchAndStowProp(kind, Center(window));
     }
 
@@ -551,6 +573,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         using var operation = new CancellationTokenSource();
         fetch = operation;
         fetchingProp = kind;
+        SyncTimerCadence();
         var token = operation.Token;
         LogStage("stow.dispatch", "STAGE_STOW_STARTED");
         try
@@ -590,25 +613,35 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private async Task Travel(Window stage, Point destination, string action, CancellationToken token,
         System.Drawing.Rectangle? area = null)
     {
-        var position = Center(stage);
-        var delta = destination - position;
-        if (Math.Abs(delta.X) > 1) facing = delta.X < 0 ? "left" : "right";
+        var start = Center(stage);
+        var dx = destination.X - start.X;
+        if (Math.Abs(dx) > 1) facing = dx < 0 ? "left" : "right";
+        var dpi = VisualTreeHelper.GetDpi(stage);
+        var speed = pack.RunSpeedDip * preferences.Current.Scale / 100d * dpi.DpiScaleX;
         fetchAction = action;
-        var clock = Stopwatch.StartNew();
-        var previous = 0d;
-        while ((destination - position).Length > 1)
+        var groundEnd = new Point(destination.X, start.Y);
+        await MoveOverTime(start, groundEnd, Math.Min(6, Math.Abs(dx) / speed), lift: false);
+        if (Math.Abs(destination.Y - start.Y) > 1)
         {
-            await Task.Delay(16, token);
-            var now = clock.Elapsed.TotalSeconds;
-            var dpi = VisualTreeHelper.GetDpi(stage);
-            var step = 480 * dpi.DpiScaleX * Math.Min(now - previous, 0.05);
-            previous = now;
-            delta = destination - position;
-            position += delta * Math.Min(1, step / delta.Length);
-            var bob = Math.Sin(now * 2 * Math.PI * 5) * (5 * dpi.DpiScaleY);
-            MoveCenter(stage, position + new Vector(0, bob));
+            fetchAction = "dragged";
+            await MoveOverTime(groundEnd, destination, .36, lift: true);
         }
         MoveCenter(stage, destination, area);
+
+        async Task MoveOverTime(Point from, Point to, double duration, bool lift)
+        {
+            if (duration <= 0 || preferences.Current.ReduceMotion) return;
+            var clock = Stopwatch.StartNew();
+            double progress;
+            do
+            {
+                await Task.Delay(16, token);
+                progress = Math.Min(1, clock.Elapsed.TotalSeconds / duration);
+                var position = from + (to - from) * progress;
+                if (lift) position.Y -= 64 * dpi.DpiScaleY * progress * (1 - progress);
+                MoveCenter(stage, position);
+            } while (progress < 1);
+        }
     }
 
     private void CancelFetch()
@@ -634,6 +667,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         CancelFetch();
         if (petStage is not null && GetCursorPos(out var cursor))
             petGrab = Center(petStage) - new Point(cursor.X, cursor.Y);
+        SyncTimerCadence();
     }
 
     private void MovePet()
@@ -646,6 +680,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         petDragging = true;
         actionUntil = TimeSpan.Zero;
         MoveCenter(petStage, center);
+        SyncTimerCadence();
     }
 
     private void ReleasePet()
@@ -655,11 +690,15 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         petDragging = false;
         petHome = Center(petStage);
         performance.Physical("land");
-        actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(800);
+        actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1450);
+        SyncTimerCadence();
     }
 
     private void PublishPetPreferences() =>
         PetHost?.PostEvent(new { type = "character.preferences", preferences = preferences.Current });
+
+    private void PublishPetPreview() =>
+        PetHost?.PostEvent(new { type = "character.preview", image = pack.ReadPreview(runtime.ActiveRole) });
 
     private void PublishBubble()
     {
@@ -667,11 +706,17 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         PetHost?.PostEvent(new { type = "proactive.bubble", id = lastBubble, text = proactive.Bubble?.Text });
     }
 
-    private async Task<byte[]?> ReadCharacterBundle(CancellationToken token)
+    private void PublishReminder() =>
+        PetHost?.PostEvent(new { type = "character.reminder", id = activeReminder?.Id, title = activeReminder?.Title });
+
+    private async Task<byte[]?> ReadCharacterBundle(string query, CancellationToken token)
     {
+        var clip = query.StartsWith("?clip=", StringComparison.Ordinal) ? query[6..] : null;
+        if (query.Length > 0 && (clip is null || clip.Length is < 1 or > 32 ||
+            clip.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))) return null;
         LogStage("bundle.receive", "STAGE_BUNDLE_REQUESTED");
         var role = runtime.ActiveRole;
-        var bundle = await Task.Run(() => pack.ReadChibi(role), token);
+        var bundle = await Task.Run(() => pack.ReadChibi(role, clip), token);
         if (runtime.ActiveRole != role)
         {
             LogStage("bundle.result", "STAGE_BUNDLE_STALE");
@@ -690,7 +735,12 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private void PublishOpen(DeskPropKind kind)
     {
         if (!propStates.TryGetValue(kind, out var initialState)) return;
-        Host(kind)?.PostEvent(new { type = "prop.open", initialState });
+        Host(kind)?.PostEvent(new { type = "prop.open", initialState, preferences = preferences.Current });
+        if (kind == DeskPropKind.Settings && showConnectionPage && Host(kind) is { State: WebSurfaceState.Ready } settings)
+        {
+            settings.PostEvent(new { type = "settings.openConnection" });
+            showConnectionPage = false;
+        }
         if (kind == DeskPropKind.Journal && pendingJournalChapter is { } chapter)
             Host(kind)?.PostEvent(new { type = "journal.open", chapter });
         if (kind == DeskPropKind.Todo && pendingTodoId is { } id)
@@ -719,7 +769,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         {
             drawer.TryDock(work, scale, 36, height, drawerTopDip, side == "right", []);
         }
-        DrawerHost?.PostEvent(new { type = "drawer.placement", side, compact, preferences = preferences.Current, openProps = OpenPropNames() });
+        DrawerHost?.PostEvent(new { type = "drawer.placement", side, compact, preferences = preferences.Current, openProps = OpenPropNames(), journalUnread });
     }
 
     private void Tick(object? sender, EventArgs args)
@@ -727,14 +777,39 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         var now = elapsed.Elapsed;
         if (actionUntil != TimeSpan.Zero && now >= actionUntil)
         {
-            performance.Physical(null);
-            performance.LocalAction(null);
-            actionUntil = TimeSpan.Zero;
+            if (performance.Snapshot.ActionId == "greet_proactive")
+            {
+                performance.LocalAction("greet_exit");
+                actionUntil = now + TimeSpan.FromMilliseconds(1500);
+            }
+            else
+            {
+                performance.Physical(null);
+                performance.LocalAction(null);
+                actionUntil = TimeSpan.Zero;
+            }
         }
         if (now >= nextGate)
         {
             nextGate = now + TimeSpan.FromMilliseconds(250);
             proactive.Tick();
+            var paused = proactive.FullScreen || petStage?.IsVisible != true;
+            if (paused != rendererPaused)
+            {
+                var hadBeenPaused = rendererPaused;
+                rendererPaused = paused;
+                PetHost?.PostEvent(new { type = "character.suspend", suspended = paused });
+                if (hadBeenPaused && !paused && !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
+                {
+                    performance.LocalAction("greet_proactive");
+                    actionUntil = now + TimeSpan.FromMilliseconds(3500);
+                }
+            }
+            if (!paused && proactive.JustResumed && !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
+            {
+                performance.LocalAction("greet_proactive");
+                actionUntil = now + TimeSpan.FromMilliseconds(3500);
+            }
             TickInteraction();
             var role = runtime.ActiveRole;
             var key = (role is null ? "" : $"{role.PackageId}/{role.PackageVersion}/{role.AppearanceId}", bridge.ConnectedAdapter);
@@ -750,9 +825,37 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 foreach (var window in open.Values)
                     if (window.Content is WebView2SurfaceHost host) host.PostEvent(new { type = "stage.changed" });
                 PetHost?.PostEvent(new { type = "character.changed" });
+                PublishPetPreview();
             }
             if (proactive.Bubble?.ProactiveId != lastBubble) PublishBubble();
             if (HasPendingReport != reportVisible) PublishReport();
+        }
+        if (now >= nextJournalFlag)
+        {
+            nextJournalFlag = now + TimeSpan.FromSeconds(4);
+            bool unread;
+            try { unread = bridge.HasUnreadJournal(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                unread = false;
+                if (journalUnread) LogStage("journal.read-indicator", "STAGE_JOURNAL_MIRROR_UNAVAILABLE");
+            }
+            if (unread != journalUnread)
+            {
+                journalUnread = unread;
+                DrawerHost?.PostEvent(new { type = "drawer.journalUnread", unread });
+            }
+        }
+        if (now >= nextReminder && drawer?.IsVisible == true)
+        {
+            nextReminder = now + TimeSpan.FromSeconds(1);
+            reminders.Dispatch(DateTimeOffset.UtcNow, routes.ReminderTitle, (reminderId, title) =>
+            {
+                var traySent = tray?.ShowNotification("待办提醒", title) == true;
+                activeReminder = (reminderId, title);
+                PublishReminder();
+                return traySent || PetHost is not null;
+            });
         }
         var snapshot = performance.Snapshot;
         if (HasReport) CancelFetch();
@@ -766,26 +869,61 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         var receiving = now < attachmentCatchUntil && projected is not ("dragged" or "land") && !HasReport;
         var action = projected is "dragged" or "land" ? projected
             : HasReport ? "holding_letter" : receiving ? "catch"
-            : fetchAction ?? (projected is "idle" or "holding_letter" ? "sit" : projected);
+            : fetchAction ?? (projected is "idle" or "holding_letter"
+                ? routes.FocusInProgress && !preferences.Current.ReduceMotion ? "write_journal"
+                    : run is not null && !preferences.Current.ReduceMotion ? "thinking"
+                    : DateTime.Now.Hour is >= 23 or < 5 ? "sleep" : "sit"
+                : projected);
         var held = fetchingProp is { } prop && fetchAction is "catch" or "run" or "walk-drawer" &&
             open.GetValueOrDefault(prop)?.IsVisible != true ? PropName(prop) : receiving ? "carrier" : null;
         var frame = (action, snapshot.Intent?.Emotion ?? "neutral",
             StageR4Projection.Mouth(snapshot.MouthLevel), (int)snapshot.Priority, facing, held);
+        SyncTimerCadence(now, snapshot.MouthLevel);
         if (frame == lastFrame) return;
         lastFrame = frame;
         PetHost?.PostEvent(new { type = "character.frame", action = frame.Item1, emotion = frame.Item2,
             mouth = frame.Item3, priority = frame.Item4, facing, held });
     }
 
+    private void SyncTimerCadence(TimeSpan? now = null, double? mouthLevel = null)
+    {
+        if (timer is null) return;
+        var current = now ?? elapsed.Elapsed;
+        var active = petDragging || fetchingProp is not null || stowQueue.Count > 0 ||
+            actionUntil != TimeSpan.Zero || run is not null || current < attachmentCatchUntil ||
+            (mouthLevel ?? performance.Snapshot.MouthLevel) > 0;
+        var desired = TimeSpan.FromMilliseconds(active ? 33 : 250);
+        if (timer.Interval != desired) timer.Interval = desired;
+    }
+
     private WebView2SurfaceHost? Host(DeskPropKind kind) => open.GetValueOrDefault(kind)?.Content as WebView2SurfaceHost;
     private WebView2SurfaceHost? PetHost => petStage?.Content as WebView2SurfaceHost;
     private WebView2SurfaceHost? DrawerHost => drawer?.Content as WebView2SurfaceHost;
+
+    private WebView2SurfaceHost? TipSurfaceHost(string surfaceKey) =>
+        surfaceKey == "drawer" ? DrawerHost
+        : Enum.TryParse<DeskPropKind>(surfaceKey, true, out var kind) ? Host(kind) : null;
+
+    private void ReleaseTipsForSurface(string surfaceKey, bool notifyWindow)
+    {
+        if (tips.Release(surfaceKey) && notifyWindow)
+            TipSurfaceHost(surfaceKey)?.PostEvent(new { type = "tips.hide" });
+    }
+
+    private void BroadcastTipsEvent(object payload)
+    {
+        DrawerHost?.PostEvent(payload);
+        foreach (var window in open.Values)
+            if (window.Content is WebView2SurfaceHost host) host.PostEvent(payload);
+    }
 
     public void Dispose()
     {
         dispatcher.VerifyAccess();
         if (disposed) return;
         disposed = true;
+        DisposeVisibility();
+        propSound?.Close();
         ClearLetterAttachments();
         ReleaseSentLetterAttachments(_ => true);
         shutdown.Cancel();

@@ -14,6 +14,20 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
     Func<string?> activeRole, Dispatcher focusDispatcher, TimeProvider clock)
 {
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
+    private string? selectedTodoId;
+    private string? linkedSessionId;
+    private DateTimeOffset? restUntil;
+
+    internal bool FocusInProgress => focus.Current.Status == FocusStatus.Focusing;
+
+    internal bool SelectFocusTodo(string? id)
+    {
+        if (focus.Current.Status is not (FocusStatus.Idle or FocusStatus.Completed) ||
+            (id is not null && todo.GetTask(id) is not { Status: TodoStatus.Planned })) return false;
+        linkedSessionId = null;
+        selectedTodoId = id;
+        return true;
+    }
 
     internal async ValueTask<StageRpcResult> ExecuteAsync(StageRpcRequest request, CancellationToken cancellationToken)
     {
@@ -38,6 +52,8 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
     }
 
     internal void DeleteLocalTodo(string id, string etag, CancellationToken token) => todo.DeleteTask(id, etag, token);
+    internal string? ReminderTitle(string id) =>
+        todo.GetTask(id) is { Status: not TodoStatus.Completed } task ? task.Title : null;
 
     private StageRpcResult Focus(StageRpcRequest request)
     {
@@ -59,10 +75,27 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
                         (supplied.ValueKind != JsonValueKind.Number || !supplied.TryGetInt32(out minutes)))
                         return Invalid();
                     focus.Start(FocusPreset.Create(minutes, 5, 1), roleId);
+                    linkedSessionId = focus.Current.SessionId;
+                    restUntil = null;
+                    break;
+                case "rest" when status == "idle" && request.Adapter.HarnessKind == "local":
+                    restUntil = clock.GetUtcNow().AddMinutes(5);
+                    break;
+                case "clearTodo" when status == "idle" && request.Adapter.HarnessKind == "local":
+                    SelectFocusTodo(null);
+                    break;
+                case "completeTodo" when session.Status == FocusStatus.Completed && request.Adapter.HarnessKind == "local":
+                    if (linkedSessionId != session.SessionId || selectedTodoId is not { } taskId ||
+                        todo.GetTask(taskId) is not { Status: TodoStatus.Planned } task)
+                        return StageRpcResult.Failure(409, "FOCUS_TODO_UNAVAILABLE", "There is no task to complete.");
+                    if (task.Steps.Any(step => !step.IsCompleted))
+                        return StageRpcResult.Failure(409, "TODO_CONFIRM_INCOMPLETE_STEPS", "Incomplete steps require confirmation.");
+                    todo.SetCompletion(taskId, true, false, default, task.Etag);
+                    selectedTodoId = null;
                     break;
                 case "pause" when status == "running": focus.Pause(); break;
                 case "resume" when status == "paused": focus.Resume(); break;
-                case "stop" when status is "running" or "paused": focus.Stop(); break;
+                case "stop" when status is "running" or "paused": focus.Stop(); linkedSessionId = null; break;
                 case "start" or "pause" or "resume" or "stop":
                     return StageRpcResult.Failure(409, "FOCUS_INVALID_STATE", "Focus cannot change from its current state.");
                 default: return Invalid();
@@ -73,11 +106,20 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
         var today = clock.GetLocalNow().Date;
         var start = TimeZoneInfo.ConvertTimeToUtc(today, clock.LocalTimeZone);
         var end = TimeZoneInfo.ConvertTimeToUtc(today.AddDays(1), clock.LocalTimeZone);
+        var localView = request.Adapter.HarnessKind == "local";
+        var linkedTodo = localView && selectedTodoId is { } linked && todo.GetTask(linked) is { Status: TodoStatus.Planned } selected
+            ? selected.Title : null;
+        var restSeconds = localView && restUntil is { } rest
+            ? Math.Max(0, (int)Math.Ceiling((rest - clock.GetUtcNow()).TotalSeconds)) : 0;
         return StageRpcResult.Success(new
         {
             status, presetMinutes = session.FocusSeconds == 0 ? 25 : session.FocusSeconds / 60,
             remainingSeconds = session.RemainingSeconds,
             todayMinutes = roleId is null ? 0 : focusHistory.ReadCompletedSeconds(roleId, start, end) / 60,
+            linkedTodo,
+            showRestChoice = localView && restUntil is null && session.Status == FocusStatus.Completed,
+            canCompleteLinkedTodo = localView && linkedSessionId == session.SessionId && session.Status == FocusStatus.Completed && linkedTodo is not null,
+            restSeconds,
         });
     }
 

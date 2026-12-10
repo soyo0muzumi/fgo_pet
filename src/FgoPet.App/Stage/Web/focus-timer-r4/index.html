@@ -7,18 +7,58 @@
   <title>专注怀表</title>
   <link rel="stylesheet" href="../shared-r4/transparent.css">
   <link rel="stylesheet" href="focus.css">
+  <link rel="stylesheet" href="../shared-r4/tips.css">
   <script defer src="../shared-r4/host.js"></script>
+  <script defer src="../shared-r4/tips.js"></script>
   <script defer src="focus.js"></script>
 </head>
 <body>
   <main id="rigShell" aria-label="专注怀表">
     <div id="stage">
       <div id="drums"></div>
+      <div id="presetSlider" role="slider" tabindex="0" aria-label="专注预设分钟"
+        aria-valuemin="10" aria-valuemax="50" aria-valuenow="25" aria-valuetext="25 分钟" hidden>
+        <svg width="160" height="52" viewBox="206 277 160 52" aria-hidden="true">
+          <rect x="206" y="288" width="148" height="22" rx="10" fill="none" stroke="#6c4565" stroke-width="2.2"/>
+          <path d="M216 289.5H344" stroke="#ebd1e4" stroke-width="2"/>
+          <path d="M228 287v4m0 17v4m52-25v4m0 17v4m52-25v4m0 17v4" stroke="#f5cb92" stroke-width="2.6"/>
+          <g fill="#633c5d" stroke="#532a47" stroke-width="1.6">
+            <rect x="213" y="311.5" width="30" height="15" rx="4"/>
+            <rect x="265" y="311.5" width="30" height="15" rx="4"/>
+            <rect x="317" y="311.5" width="30" height="15" rx="4"/>
+          </g>
+          <g fill="#fae2a1" text-anchor="middle" font-size="10" font-family="Georgia" font-weight="bold">
+            <text x="228" y="322.5">10</text>
+            <text x="280" y="322.5">25</text>
+            <text x="332" y="322.5">50</text>
+          </g>
+          <g id="presetInterlock" data-layer="08c-slider-interlock">
+            <rect x="353" y="282" width="11" height="14" rx="3" fill="#e2cae0" stroke="#4e2640" stroke-width="2.2"/>
+            <path d="M356 285h5" stroke="#fff3f8" stroke-width="1.8"/>
+            <circle cx="358.5" cy="292" r="2.8" stroke="#4e2640" stroke-width="1.4"/>
+          </g>
+          <g id="presetShuttle" data-layer="08b-preset-slider" stroke="#4e2640">
+            <rect x="262" y="294" width="36" height="10" rx="3" fill="#c98d59" stroke-width="2"/>
+            <rect x="265" y="286" width="30" height="26" rx="7" fill="#efc088" stroke-width="2.8"/>
+            <path d="M268 290h24m-24 3v12" fill="none" stroke="#fff2cb" stroke-width="2.2"/>
+            <path d="M270 293v12m20-12v12" stroke="#b67856" stroke-width="2"/>
+            <circle cx="280" cy="299" r="7.4" fill="#d93860" stroke-width="2.2"/>
+            <ellipse cx="277.8" cy="296.8" rx="2.4" ry="1.7" fill="#ffc9cf" stroke="none"/>
+          </g>
+        </svg>
+      </div>
       <button id="ruby" type="button" aria-label="开始专注" disabled></button>
       <button id="reset" type="button" aria-label="复位计时器" disabled></button>
       <button id="shutterLatch" class="shutter-control" type="button" aria-label="开合机械窗" aria-expanded="false"></button>
       <button id="shutterHandle" class="shutter-control" type="button" aria-label="开合机械窗" aria-expanded="false"></button>
       <button id="stow" type="button" aria-label="双击底扣收纳怀表"></button>
+      <div id="focusSessionActions" class="session-actions" hidden>
+        <span id="focusAssociation"></span>
+        <button id="clearFocusTodo" type="button" hidden aria-label="解除关联待办">×</button>
+        <button id="finishFocusTodo" type="button" hidden>勾选待办</button>
+        <button id="restFocus" type="button" hidden>休息 5 分钟</button>
+        <button id="continueFocus" type="button" hidden>继续专注</button>
+      </div>
     </div>
     <output id="status" class="visually-hidden" aria-live="polite"></output>
   </main>

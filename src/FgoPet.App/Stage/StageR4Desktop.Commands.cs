@@ -12,23 +12,26 @@ internal sealed partial class StageR4Desktop
 {
     private static IEnumerable<string> Commands(DeskPropKind? kind, bool isPet) => isPet
         ? ["window.regions", "character.diagnostic", "character.grab", "character.move", "character.release",
-            "proactive.click", "proactive.open", "proactive.dismiss", "report.dismiss"]
-        : new[] { "stage.state", "window.regions", "window.close", "window.move", "window.drop" }
+            "proactive.click", "proactive.open", "proactive.dismiss", "report.dismiss", "reminder.open", "reminder.dismiss"]
+        : new[] { "stage.state", "window.regions", "window.close", "window.move", "window.drop", "tips.trigger", "tips.dismiss" }
         .Concat(kind is null ? [] : new[] { "prop.state", "prop.stow" })
         .Concat(kind switch
         {
             null => ["drawer.open", "drawer.collect", "drawer.side", "drawer.move",
                 "drawer.drag.start", "drawer.drag.move", "drawer.drag.end",
                 "character.action", "focus.state", "focus.command"],
-            DeskPropKind.Focus => ["focus.state", "focus.command"],
+            DeskPropKind.Focus => ["focus.state", "focus.command", "prop.sound"],
             DeskPropKind.Settings => ["settings.preferences", "settings.profile", "settings.link", "settings.pack.list",
-                "settings.pack.import", "settings.pack.activate", "settings.profile.export", "drawer.open"],
-            DeskPropKind.Journal => ["journal.read", "journal.correct", "journal.source", "journal.discuss", "sticker.read"],
-            DeskPropKind.Todo => ["todo.list", "todo.create", "todo.update", "todo.completion", "todo.delete"],
-            DeskPropKind.Letter => ["letter.draft", "letter.send", "letter.stop", "letter.tear", "letter.topic.clear", "letter.history.list",
-                "letter.history.get", "letter.history.delete", "letter.history.continue", "letter.approval", "letter.answer",
-                "sticker.read", "drawer.open", "letter.image.choose", "letter.image.remove",
-                "letter.attachment.state", "letter.context.choose", "letter.context.remove"],
+                "settings.pack.import", "settings.pack.activate", "settings.profile.export", "drawer.open", "tips.reset"],
+            DeskPropKind.Journal => ["journal.read", "journal.correct", "journal.source", "journal.discuss",
+                "journal.topic.feedback", "sticker.read", "share.page", "prop.sound"],
+            DeskPropKind.Todo => ["todo.list", "todo.create", "todo.update", "todo.completion", "todo.delete",
+                "todo.reminder.read", "todo.reminder.set", "drawer.open", "prop.sound"],
+            DeskPropKind.Letter => ["letter.draft", "letter.send", "letter.stop", "letter.tear", "letter.auto_seal",
+                "letter.topic.clear", "letter.history.list", "letter.history.get", "letter.history.delete",
+                "letter.history.continue", "letter.approval", "letter.answer", "sticker.read", "drawer.open",
+                "letter.image.choose", "letter.image.remove", "letter.attachment.state", "letter.context.choose",
+                "letter.context.remove", "share.page", "prop.sound"],
             _ => [],
         });
 
@@ -40,6 +43,23 @@ internal sealed partial class StageR4Desktop
         var id = Field(data, "id");
         switch (action)
         {
+            case "prop.sound" when kind is { } soundKind:
+                var clip = soundKind switch
+                {
+                    DeskPropKind.Focus => "brass-click.wav",
+                    DeskPropKind.Todo => "pencil-stroke.wav",
+                    DeskPropKind.Journal or DeskPropKind.Letter => "paper-turn.wav",
+                    _ => null,
+                };
+                if (clip is null) return Fail();
+                if (window.IsVisible && drawer?.IsVisible == true && !speech.Load().Connection.DoNotDisturb)
+                    PlayPropSound(clip);
+                return Ok();
+            case "share.page" when kind is DeskPropKind.Letter or DeskPropKind.Journal:
+                if (Number(data, "entries") is not { } total || total is < 0 or > 9999)
+                    return Fail();
+                try { return Ok(new { saved = StageShareCard.Save(window, kind == DeskPropKind.Letter, (int)total) }); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return Fail("SHARE_SAVE_FAILED"); }
             case "window.regions":
                 if (!data.TryGetProperty("regions", out var value) || ReadRegions(value) is not { } regions) return Fail();
                 if (window == drawer)
@@ -48,7 +68,7 @@ internal sealed partial class StageR4Desktop
                     if (targets is null || targets.Length > 2 || targets.Any(rect => !regions.Contains(rect))) return Fail();
                     drawerDropRegions = targets;
                 }
-                if (window == petStage) petAttachmentRegion = regions.FirstOrDefault();
+                if (window == petStage) petAttachmentRegions = regions;
                 window.UpdateHitRegions(regions);
                 return Ok();
             case "window.close" when kind is not null:
@@ -92,11 +112,34 @@ internal sealed partial class StageR4Desktop
                 shelvedReport = pending?.RequestId;
                 PublishReport();
                 return Ok();
+            case "reminder.open":
+                var openReminderId = activeReminder?.Id ?? id;
+                activeReminder = null;
+                PublishReminder();
+                if (openReminderId is { Length: > 0 and <= 128 }) pendingTodoId = openReminderId;
+                Open(DeskPropKind.Todo);
+                return Ok();
+            case "reminder.dismiss":
+                activeReminder = null;
+                PublishReminder();
+                return Ok();
             case "drawer.open":
                 if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var prop) || !Views.ContainsKey(prop)) return Fail();
+                if (kind == DeskPropKind.Todo && (prop != DeskPropKind.Focus || id is not { Length: > 0 and <= 128 } ||
+                    !routes.SelectFocusTodo(id))) return Fail("FOCUS_TODO_UNAVAILABLE");
+                if (kind is null && Field(data, "initialState") == "folded" &&
+                    open.TryGetValue(prop, out var onDesk) && onDesk.IsVisible &&
+                    !closing.Contains(prop) && fetchingProp != prop)
+                {
+                    onDesk.Activate();
+                    Host(prop)?.PostEvent(new { type = "prop.attention" });
+                    return Ok();
+                }
                 if (prop == DeskPropKind.Journal)
                     pendingJournalChapter = Field(data, "chapter") is "diary" or "memo" or "topics" ? Field(data, "chapter") : null;
                 if (prop == DeskPropKind.Todo) pendingTodoId = id;
+                if (kind == DeskPropKind.Letter && prop == DeskPropKind.Settings)
+                    showConnectionPage = true;
                 Open(prop, initialState: kind is null && Field(data, "initialState") == "folded" ? "folded" : "open");
                 return Ok();
             case "drawer.collect":
@@ -131,16 +174,25 @@ internal sealed partial class StageR4Desktop
                 Dock();
                 performance.LocalAction("run");
                 actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1400);
+                SyncTimerCadence();
                 return Ok(preferences.Current);
 
-            case "settings.link":
+            case "settings.link" when kind == DeskPropKind.Settings:
+                if (id is "settings" or "workbench" && bundledHermes.Managed &&
+                    bridge.ConnectedAdapter?.HarnessKind is null or "hermes")
+                    return await bundledHermes.OpenSettingsAsync(paths.StorageRoot, token) ? Ok() : Fail("LINK_UNAVAILABLE");
                 return OpenExternal(policy, id switch
                 {
                     "settings" => bridge.ConnectedAdapter?.SettingsUrl?.AbsoluteUri,
                     "workbench" => bridge.ConnectedAdapter?.WorkbenchUrl?.AbsoluteUri,
                     _ => null,
                 });
-            case "journal.read": return Ok(bridge.ReadJournal());
+            case "journal.read":
+                if (Field(data, "backend") is null && propStates.GetValueOrDefault(DeskPropKind.Journal) == "open")
+                    bridge.MarkJournalRead();
+                return Field(data, "backend") is "hermes" or "dsh" or "legacy"
+                    ? Ok(bridge.ReadJournalMirror(Field(data, "backend")!))
+                    : Ok(bridge.ReadJournal());
             case "journal.correct" when id is { Length: > 0 and <= 128 }:
                 var fact = Field(data, "correctedFact");
                 if (!data.TryGetProperty("correctedFact", out var correction) ||
@@ -149,6 +201,9 @@ internal sealed partial class StageR4Desktop
                 try { await bridge.CorrectMemoAsync(id, fact, token); }
                 catch (KeyNotFoundException) { return Fail("MEMO_NOT_FOUND"); }
                 return Ok(bridge.ReadJournal());
+            case "journal.topic.feedback" when kind == DeskPropKind.Journal && id is { Length: > 0 and <= 128 } &&
+                Field(data, "choice") is { } choice:
+                return await bridge.RecordTopicFeedbackAsync(id, choice, token) ? Ok() : Fail("TOPIC_FEEDBACK_UNAVAILABLE");
             case "journal.source":
             case "journal.discuss":
                 var topic = bridge.ReadJournal("topics").FirstOrDefault(entry => Field(entry, "id") == id);
@@ -160,10 +215,12 @@ internal sealed partial class StageR4Desktop
                 return Ok();
             case "sticker.read" when id is not null: return Ok(pack.Sticker(runtime.ActiveRole, id));
             case "character.action":
-                if (id is not ("dragged" or "land" or "walk-drawer" or "run" or "catch" or "sit" or "sleep")) return Fail();
+                if (id is not ("dragged" or "land" or "walk-drawer" or "run" or "catch" or "sit" or "sleep" or "greet_proactive")) return Fail();
                 if (id is "dragged" or "land") performance.Physical(id);
                 else performance.LocalAction(id);
-                actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(id == "dragged" ? 15000 : 1600);
+                actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(
+                    id == "dragged" ? 15000 : id == "greet_proactive" ? 3500 : id == "catch" ? 2600 : 1800);
+                SyncTimerCadence();
                 return Ok();
             case "proactive.click":
                 CancelFetch();
@@ -174,8 +231,17 @@ internal sealed partial class StageR4Desktop
                     Open(DeskPropKind.Letter);
                 else if (!proactive.ClickCue())
                 {
-                    performance.LocalAction("greet_proactive");
-                    actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1600);
+                    var current = performance.Snapshot.ActionId;
+                    if (current == "greet_proactive")
+                    {
+                        performance.LocalAction("greet_ack");
+                        actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1200);
+                    }
+                    else if (current is not ("react_touch" or "greet_ack"))
+                    {
+                        performance.LocalAction("react_touch");
+                        actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(2300);
+                    }
                 }
                 PublishReport();
                 return Ok();
@@ -194,10 +260,54 @@ internal sealed partial class StageR4Desktop
             case "todo.completion":
                 var result = await routes.ExecuteAsync(new(action, data, Local, id), token);
                 return new(result.Ok, result.Data, result.Error?.Code);
+            case "todo.reminder.read" when kind == DeskPropKind.Todo && id is { Length: > 0 and <= 128 }:
+                return Ok(new { remindAtUtc = reminders.Read(id) });
+            case "todo.reminder.set" when kind == DeskPropKind.Todo && id is { Length: > 0 and <= 128 }:
+                if (routes.ReminderTitle(id) is null || !data.TryGetProperty("remindAtUtc", out var remindAt)) return Fail();
+                DateTimeOffset? due = null;
+                if (remindAt.ValueKind != JsonValueKind.Null)
+                {
+                    if (remindAt.ValueKind != JsonValueKind.String || !remindAt.TryGetDateTimeOffset(out var parsed)) return Fail();
+                    due = parsed.ToUniversalTime();
+                }
+                return reminders.Set(id, due, DateTimeOffset.UtcNow) ? Ok(new { remindAtUtc = due }) : Fail("TODO_REMINDER_FAILED");
             case "todo.delete" when id is not null && Field(data, "expectedEtag") is { Length: 64 } etag:
-                try { routes.DeleteLocalTodo(id, etag, token); return Ok(); }
+                try
+                {
+                    routes.DeleteLocalTodo(id, etag, token);
+                    reminders.Set(id, null, DateTimeOffset.UtcNow);
+                    return Ok();
+                }
                 catch (InvalidOperationException) { return Fail("TODO_CONFLICT"); }
                 catch (KeyNotFoundException) { return Fail("TODO_NOT_FOUND"); }
+            case "tips.trigger" when window != petStage:
+                if (!StageR4Tips.IsValidId(id)) return Fail();
+                var manual = Flag(data, "manual") ?? false;
+                var surface = kind is { } tipKind ? PropName(tipKind) : "drawer";
+                var seen = preferences.Current.SeenTips ?? [];
+                var alreadySeen = seen.Contains(id, StringComparer.Ordinal);
+                var suppressed = proactive.IsTipsSuppressed();
+                var shown = tips.TryAcquire(surface, id, manual, alreadySeen, suppressed,
+                    out var displacedSurface, out var displacedTipId, out var reason);
+                if (shown && displacedSurface is not null)
+                    TipSurfaceHost(displacedSurface)?.PostEvent(new { type = "tips.hide", id = displacedTipId });
+                return Ok(new { shown, id, reason, seenTips = seen });
+            case "tips.dismiss" when window != petStage:
+                if (!StageR4Tips.IsValidId(id)) return Fail();
+                var markSeen = Flag(data, "markSeen") ?? true;
+                var tipSurface = kind is { } dismissKind ? PropName(dismissKind) : "drawer";
+                tips.Release(tipSurface, id);
+                if (markSeen)
+                    preferences.TryUpdate(current => current with { SeenTips = StageR4Tips.AddSeen(current.SeenTips, id) });
+                var updatedSeen = preferences.Current.SeenTips ?? [];
+                if (markSeen) BroadcastTipsEvent(new { type = "tips.state", seenTips = updatedSeen });
+                return Ok(new { seenTips = updatedSeen });
+            case "tips.reset" when kind == DeskPropKind.Settings:
+                tips.Reset();
+                preferences.TryUpdate(current => current with { SeenTips = [] });
+                BroadcastTipsEvent(new { type = "tips.hide" });
+                BroadcastTipsEvent(new { type = "tips.state", seenTips = Array.Empty<string>() });
+                return Ok(new { seenTips = Array.Empty<string>() });
         }
 
         var state = bridge.GetViewState();
@@ -232,6 +342,8 @@ internal sealed partial class StageR4Desktop
             Speech = new { speech.Load().Connection.DoNotDisturb, speech.Load().Connection.Volume },
             EndpointReady = File.Exists(Path.Combine(StageApplicationRuntime.ResolveStageRoot(paths), "runtime", "stage-endpoint.json")),
             PackageVersion = runtime.ActiveRole?.PackageVersion,
+            MirrorBackends = bridge.ReadableMirrorBackends(),
+            BundledHermesAvailable = bundledHermes.Managed,
             AppearanceId = runtime.ActiveRole?.AppearanceId,
             RoleName = roleData.Name ?? (state.RoleId == "official.mash" ? "玛修" : state.RoleId),
             Actions = roleData.Stage?.Actions, Emotions = roleData.Stage?.Emotions,

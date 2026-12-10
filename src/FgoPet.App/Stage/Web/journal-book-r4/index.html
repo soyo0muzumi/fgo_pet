@@ -6,7 +6,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
   <title>角色手记 · 私人藏书</title>
   <link rel="stylesheet" href="book.css">
+  <link rel="stylesheet" href="../shared-r4/tips.css">
   <script defer src="../shared-r4/host.js"></script>
+  <script defer src="../shared-r4/tips.js"></script>
   <script defer src="chapters.js"></script>
   <script defer src="book.js"></script>
   <script defer src="native.js"></script>
@@ -21,6 +23,7 @@
   <article id="book" aria-label="角色手记" inert>
     <img class="book-shell" src="layers/journal-open-shell.png" alt="" draggable="false">
     <nav id="tabs" aria-label="章节"></nav>
+    <select id="journalMirror" aria-label="手记来源" hidden></select>
     <div class="sheets">
       <img class="page-art" src="layers/journal-pages-base.png" alt="" draggable="false">
       <section class="leaf left">
@@ -29,7 +32,7 @@
         <footer><span id="leftNum"></span></footer>
       </section>
       <section class="leaf right">
-        <header><span id="running"></span></header>
+        <header><span id="running"></span><button type="button" id="shareJournal">分享匿名图</button></header>
         <div class="copy" id="recto"></div>
         <footer><span>丝带书签 · 往返目录</span><span id="rightNum"></span></footer>
       </section>

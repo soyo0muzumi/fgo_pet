@@ -21,7 +21,6 @@ const messageOf = error => ({
 function renderImageTray() {
   const tray = $('#imageTray'), preview = $('#letterImagePreview'), thumb = $('#letterImageThumb');
   tray.hidden = envelope.dataset.state !== 'open' || !state.caps.canAttachLetterImage || !!state.viewing;
-  $('#attachmentSleeve').hidden = tray.hidden;
   const image = selectedImage;
   preview.hidden = !image;
   if (image && thumb.getAttribute('src') !== image.preview) {
@@ -31,16 +30,16 @@ function renderImageTray() {
     thumb.removeAttribute('src');
     $('#letterImageSize').textContent = '';
   }
-  $('#chooseLetterImage').textContent = image ? '更换图片' : '添加图片';
+  $('#chooseLetterImage').textContent = image ? '更换照片' : '照片';
   $('#chooseLetterImage').disabled = changingImage || working() || pending();
   $('#removeLetterImage').disabled = changingImage || working();
   for (const [kind, suffix] of [['window', 'Window'], ['file', 'File']]) {
     const context = selectedContexts.find(item => item.kind === kind);
-    const preview = $('#letter' + suffix + 'Preview');
-    preview.hidden = !context;
+    const box = $('#letter' + suffix + 'Preview');
+    box.hidden = !context;
     const title = context ? context.title + (context.truncated ? ' · 摘录' : '') : '';
-    if ($('strong', preview).textContent !== title) $('strong', preview).textContent = title;
-    const excerpt = $('.context-excerpt', preview);
+    if ($('strong', box).textContent !== title) $('strong', box).textContent = title;
+    const excerpt = $('.context-excerpt', box);
     excerpt.hidden = !context?.text;
     if (excerpt.textContent !== (context?.text || '')) excerpt.textContent = context?.text || '';
     $('#chooseLetter' + suffix).disabled = changingImage || working() || pending();
@@ -112,24 +111,31 @@ async function changeImage(remove = false) {
 }
 $('#chooseLetterImage').onclick = () => changeImage();
 $('#removeLetterImage').onclick = () => changeImage(true);
+
+async function checkAutoSeal() {
+  if (isOffline() || working() || pending() || state.viewing) return;
+  try {
+    const result = await StageHost.call('letter.auto_seal', {});
+    if (result?.autoSealed) await refreshState({ reset: true });
+  } catch { /* Offline or busy adapter skips auto-seal safely. */ }
+}
+
 async function refreshState(options = {}) {
   const generation = ++stateGeneration;
   try {
     const data = await StageHost.call('stage.state');
     if (generation !== stateGeneration) return;
-    const roleChanged = state.roleId !== data.roleId, letterChanged = state.id !== data.activeLetterId;
+    const roleChanged = state.roleId !== data.roleId || state.caps.adapter?.harnessKind !== data.adapter?.harnessKind;
+    const letterChanged = state.id !== data.activeLetterId;
     if (roleChanged) {
       ++historyGeneration;
       ++bookSelection;
       state.books.clear();
       state.stickers.clear();
       state.roster = [];
-      state.historyPage = 0;
       state.historyCursor = null;
       state.revision = null;
-      state.historyQuery = historyQuery.value = '';
       bookLoads.clear();
-      if (!historyPane.hidden) renderHistory();
     }
     if (roleChanged || letterChanged) {
       ++attachmentRefresh;
@@ -171,14 +177,15 @@ async function refreshState(options = {}) {
     }
     draw(options);
     if (data.canAttachLetterImage) void refreshAttachments();
-    if (!historyPane.hidden) await refreshHistory();
+    if (envelope.dataset.state === 'open') await refreshHistory({ showErrors: false });
   } catch (error) { notify(messageOf(error)); }
 }
+
 async function refreshHistory({ append = false, showErrors = true } = {}) {
   const id = ++historyGeneration;
   try {
     const data = await StageHost.call('letter.history.list', {
-      query: state.historyQuery.trim(), cursor: append ? state.historyCursor : null
+      query: '', cursor: append ? state.historyCursor : null
     });
     if (id !== historyGeneration) return false;
     state.revision = data.indexRevision;
@@ -189,10 +196,11 @@ async function refreshHistory({ append = false, showErrors = true } = {}) {
       state.roster.push(...items.filter(item => !seen.has(item.letterId)));
     } else {
       state.roster = items;
-      state.historyPage = Math.min(state.historyPage,
-        Math.max(0, Math.ceil(items.filter(item => item.letterId !== state.id).length / 4) - 1));
     }
-    if (!historyPane.hidden) renderHistory();
+    if (envelope.dataset.state === 'open') {
+      renderPager(shown());
+    }
+    StageHost.refreshRegions?.();
     return true;
   } catch (error) {
     if (showErrors && id === historyGeneration) notify(messageOf(error));
@@ -200,27 +208,17 @@ async function refreshHistory({ append = false, showErrors = true } = {}) {
   }
 }
 
-let pagingHistory = false;
-async function nextHistoryPage() {
-  if (pagingHistory) return;
-  const count = () => state.roster.filter(item => item.letterId !== state.id).length;
-  if ((state.historyPage + 1) * 4 >= count() && state.historyCursor) {
-    pagingHistory = true;
-    try {
-      if (!await refreshHistory({ append: true })) return;
-    } finally { pagingHistory = false; }
-  }
-  state.historyPage = (state.historyPage + 1) * 4 < count() ? state.historyPage + 1 : 0;
-  renderHistory();
-}
 function updateBook(book, data) {
   const record = data.letter || data;
   book.title = record.title || book.title;
-  book.updatedAtUtc = record.updatedAtUtc;
+  book.updatedAtUtc = record.updatedAtUtc || book.updatedAtUtc;
   book.resumedFromTitle = record.resumedFromTitle;
+  book.recap = record.recap || book.recap || '';
+  if (record.status) book.status = record.status;
   if (!Array.isArray(data.turns)) return;
   book.turns = data.turns.map((turn, i) => ({ ...turn, id: turn.turnId || 'turn-' + i }));
 }
+
 async function loadBook(id) {
   if (state.books.has(id)) return state.books.get(id);
   if (bookLoads.has(id)) return bookLoads.get(id);
@@ -278,7 +276,7 @@ async function changeLetter(action, id) {
   } catch (error) {
     if (state.roleId === owner) {
       notify(messageOf(error));
-      if (error.message === 'LETTER_REVISION_CONFLICT' || !historyPane.hidden) refreshHistory();
+      if (error.message === 'LETTER_REVISION_CONFLICT') refreshHistory();
     }
     return false;
   } finally { changing = false; }
@@ -293,10 +291,9 @@ async function tear() {
     return;
   }
   if (!await changeLetter('letter.tear', state.id)) return;
-  state.historyPage = 0;
-  if (!historyPane.hidden) renderHistory();
   animateTopSheet('tear');
 }
+
 let sendWatchdog;
 async function send() {
   if (!state.caps.canSendLetter || state.viewing || pending() || working() || changingImage) return;
@@ -308,8 +305,10 @@ async function send() {
   book.turns.push(turn);
   draw({ stream: true });
   try {
-    await StageHost.call('letter.send', { letterId: book.id, text, attachmentId: selectedImage?.id,
-      contextIds: selectedContexts.map(item => item.id) });
+    const result = await StageHost.call('letter.send', {
+      letterId: book.id, text, attachmentId: selectedImage?.id,
+      contextIds: selectedContexts.map(item => item.id)
+    });
     if (current() === book) {
       ++attachmentRefresh;
       selectedImage = null;
@@ -318,6 +317,14 @@ async function send() {
     book.draft = '';
     state.topic = null;
     state.topicTitle = '';
+    if (result?.autoSealed && result?.letterId && result.letterId !== book.id) {
+      book.turns = book.turns.filter(candidate => candidate !== turn);
+      const nextBook = makeBook(result.letterId);
+      nextBook.turns.push(turn);
+      state.books.set(result.letterId, nextBook);
+      state.id = result.letterId;
+      void refreshState({ stream: true });
+    }
     if (state.sending) {
       clearTimeout(sendWatchdog);
       sendWatchdog = setTimeout(() => { state.sending = false; draw(); }, 30000);
@@ -330,21 +337,41 @@ async function send() {
   }
   draw({ stream: true });
 }
+
 async function stop() {
   try { await StageHost.call('letter.stop'); }
   catch (error) { notify(messageOf(error)); }
 }
-async function replyToInteraction(native) {
+
+async function replyToInteraction(native, directDecision = null) {
   const request = current()?.request;
   if (!request || !pending()) return;
   try {
-    await StageHost.call(native ? 'letter.approval' : 'letter.answer', {
+    const payload = {
       id: request.requestId, revision: request.revision, answers: [...request.answers.values()]
-    });
-    if (current()?.request === request) current().request = null;
+    };
+    if (native && directDecision) payload.decision = directDecision;
+    await StageHost.call(native ? 'letter.approval' : 'letter.answer', payload);
+    if (current()?.request === request) {
+      if (native && directDecision) {
+        const turns = current().turns;
+        const lastAssistant = [...turns].reverse().find(t => t.role !== 'user');
+        if (lastAssistant) {
+          lastAssistant.toolReceipts = lastAssistant.toolReceipts || [];
+          lastAssistant.toolReceipts.push({
+            toolCallId: 'approval-' + request.requestId,
+            visibility: 'companion_receipt',
+            status: directDecision === 'allow_once' ? 'succeeded' : 'failed',
+            summary: directDecision === 'allow_once' ? '签批：已签字准许' : '签批：已划掉'
+          });
+        }
+      }
+      current().request = null;
+    }
     draw();
   } catch (error) { notify(messageOf(error)); }
 }
+
 function renderEvent(type, event) {
   const data = event.data;
   if (!data || data.roleId !== state.roleId || data.letterId !== state.id) return;
@@ -399,13 +426,15 @@ function renderEvent(type, event) {
 for (const type of ['turn.started', 'turn.delta', 'turn.tool', 'turn.ask', 'turn.approval', 'turn.completed', 'turn.failed'])
   StageHost.on(type, event => renderEvent(type, event));
 StageHost.on('interaction.expired', () => { if (current()) current().request = null; draw(); });
-StageHost.on('letter.open', () => refreshState());
+StageHost.on('letter.open', async () => {
+  await refreshState();
+  void checkAutoSeal();
+});
 StageHost.on('letter.attachment.received', event => {
   if (event.roleId !== state.roleId || event.letterId !== state.id) return;
   ++bookSelection;
   const wasViewing = !!state.viewing;
   state.viewing = null;
-  if (!historyPane.hidden) setHistory(false);
   draw({ reset: wasViewing });
   void refreshAttachments();
 });

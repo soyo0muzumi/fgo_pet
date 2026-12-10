@@ -1,7 +1,8 @@
-using Microsoft.Extensions.Logging;
 using System.IO;
+using System.Runtime;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using FgoPet.App.Bootstrap;
 using FgoPet.Core.Packs;
 using FgoPet.Core.Portraits;
@@ -10,15 +11,20 @@ using FgoPet.App.Runtime;
 
 namespace FgoPet.App.Stage;
 
-internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackData> log)
+internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackData> log) : IDisposable
 {
     private readonly object gate = new();
     private (string Package, string Version)? key;
     private StagePackManifest? metadata;
     private string? root;
     private string? name;
-    private byte[]? chibi;
+    private string? previewPath;
+    private string? preview;
+    private StageChibiIndex? chibiIndexData;
     private bool chibiRead;
+    private double runSpeedDip = 175;
+
+    internal double RunSpeedDip { get { lock (gate) return runSpeedDip; } }
 
     internal (StagePackManifest? Stage, string? Name) Read(ActiveRoleState? role)
     {
@@ -29,7 +35,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
         }
     }
 
-    internal byte[]? ReadChibi(ActiveRoleState? role)
+    internal byte[]? ReadChibi(ActiveRoleState? role, string? clipId)
     {
         lock (gate)
         {
@@ -39,13 +45,48 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
                 try
                 {
                     if (metadata?.Chibi is { } asset)
-                        chibi = Encoding.UTF8.GetBytes(StagePackAssets.ReadChibi(root!, asset).GetRawText());
+                    {
+                        chibiIndexData = StagePackAssets.OpenChibiIndex(root!, asset);
+                        runSpeedDip = chibiIndexData.RunSpeedDip;
+                        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                    }
                     else Diagnostic("bundle.select", "STAGE_CHIBI_MISSING");
                 }
                 catch (Exception error) when (InvalidAsset(error)) { Diagnostic("bundle.verify", "STAGE_CHIBI_INVALID"); }
                 chibiRead = true;
             }
-            return chibi;
+            if (clipId is null) return chibiIndexData?.IndexUtf8;
+            if (chibiIndexData is null || metadata?.Chibi is not { } chibiAsset ||
+                !chibiIndexData.Clips.TryGetValue(clipId, out var slice))
+                return null;
+            try
+            {
+                return StagePackAssets.ReadVerifiedClipSlice(root!, chibiAsset, slice);
+            }
+            catch (Exception error) when (InvalidAsset(error))
+            {
+                Diagnostic("bundle.verify", "STAGE_CHIBI_INVALID");
+                return null;
+            }
+        }
+    }
+
+    internal string? ReadPreview(ActiveRoleState? role)
+    {
+        lock (gate)
+        {
+            Select(role);
+            if (previewPath is null) return preview;
+            try
+            {
+                var bytes = StagePackAssets.ReadFile(root!, previewPath, 2 * 1024 * 1024);
+                StagePackAssets.ValidatePng(bytes);
+                preview = "data:image/png;base64," + Convert.ToBase64String(bytes);
+            }
+            catch (Exception error) when (InvalidAsset(error)) { Diagnostic("preview.verify", "STAGE_PREVIEW_UNAVAILABLE"); }
+            previewPath = null;
+            return preview;
         }
     }
 
@@ -99,7 +140,8 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
         (string, string)? next = role is null ? null : (role.PackageId, role.PackageVersion);
         if (key == next) return;
         key = next;
-        (metadata, root, name, chibi, chibiRead) = (null, null, null, null, false);
+        (metadata, root, name, chibiIndexData, chibiRead, previewPath, preview) = (null, null, null, null, false, null, null);
+        runSpeedDip = 175;
         if (role is null || !SafeComponent(role.PackageId) || !SafeComponent(role.PackageVersion)) return;
         try
         {
@@ -107,8 +149,14 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
             var manifest = ReadManifest(directory);
             if (manifest.PackageId != role.PackageId || manifest.PackageVersion != role.PackageVersion) return;
             (metadata, root, name) = (manifest.Stage, directory, manifest.DisplayName);
+            previewPath = manifest.PreviewPath;
         }
         catch (Exception error) when (InvalidAsset(error)) { Diagnostic("manifest.verify", "STAGE_MANIFEST_UNAVAILABLE"); }
+    }
+
+    public void Dispose()
+    {
+        lock (gate) Select(null);
     }
 
     private void Diagnostic(string phase, string code) =>

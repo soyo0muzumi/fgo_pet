@@ -20,6 +20,7 @@ public partial class App : Application
     private SingleInstanceCoordinator? _singleInstance;
     private FileStream? _storageOwnership;
     private StageRpcHost? _stageRpc;
+    private BundledHermesRuntime? _bundledHermes;
     private ShutdownCoordinator? _shutdown;
     private ProcessLifetime? _processLifetime;
     private BackgroundOperationTracker? _operations;
@@ -51,7 +52,7 @@ public partial class App : Application
             _processLifetime = _provider.GetRequiredService<ProcessLifetime>();
             _operations = _provider.GetRequiredService<BackgroundOperationTracker>();
             _shutdown = new ShutdownCoordinator(_processLifetime, _operations,
-                [new ShutdownParticipant("STAGE_RPC", _ => StopStageRpcAsync()),
+                [new ShutdownParticipant("STAGE_RPC", _ => StopBackendAsync()),
                  new ShutdownParticipant("ACTIVATION_PIPE", _ => _singleInstance?.StopAsync() ?? Task.CompletedTask)],
                 ReleaseHostAsync, () => Shutdown(_exitCode), _provider.GetRequiredService<PluginRuntime>());
             var pendingRestore = _provider.GetRequiredService<PendingBackupRestoreService>();
@@ -89,7 +90,7 @@ public partial class App : Application
             singleInstance.ListenForActivation(payload => _ = HandleActivationAsync(startup, payload), _processLifetime!.StoppingToken);
             await _operations!.RunAsync("APPLICATION_STARTUP", token => startup.StartAsync(e.Args, token));
             if (startup.Decide(e.Args) != StartupMode.SmokeTest && !_processLifetime.IsStopping)
-                await _operations.RunAsync("STAGE_RPC_STARTUP", StartStageRpcAsync);
+                await _operations.RunAsync("STAGE_RPC_STARTUP", token => StartBackendAsync(e.Args, token));
         }
         catch (OperationCanceledException) when (_processLifetime?.IsStopping == true) { }
         catch (Exception error)
@@ -124,6 +125,27 @@ public partial class App : Application
             services.GetRequiredService<ILogger<App>>().LogWarning("Local Stage RPC startup failed ({Code}).",
                 "STAGE_RPC_UNAVAILABLE");
         }
+    }
+
+    private async Task StartBackendAsync(string[] arguments, CancellationToken token)
+    {
+        var services = _provider!;
+        var mode = arguments.Contains("--offline", StringComparer.Ordinal) ? "offline" :
+            arguments.Contains("--external-dsh", StringComparer.Ordinal) ? "external-dsh" :
+            services.GetRequiredService<StageR4PreferenceStore>().Current.BackendMode;
+        if (mode == "offline") return;
+        await StartStageRpcAsync(token);
+        if (_stageRpc is null || mode == "external-dsh") return;
+        var paths = services.GetRequiredService<AppPaths>();
+        _bundledHermes = services.GetRequiredService<BundledHermesRuntime>();
+        await _bundledHermes.StartAsync(paths.StorageRoot, StageApplicationRuntime.ResolveStageRoot(paths), token);
+    }
+
+    private async Task StopBackendAsync()
+    {
+        if (Interlocked.Exchange(ref _bundledHermes, null) is { } hermes)
+            await hermes.StopAsync();
+        await StopStageRpcAsync();
     }
 
     private async Task StopStageRpcAsync()

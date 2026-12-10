@@ -51,6 +51,13 @@ public sealed class TrayService : IDisposable
 
     internal void HandleDoubleClick() => RestoreRequested?.Invoke(this, EventArgs.Empty);
 
+    public void AddStagePrivacyActions(Action hideForHour, Action hideForToday, bool showShortcut)
+    {
+        if (showShortcut && Menu.Items[1] is ToolStripMenuItem toggle) toggle.ShortcutKeyDisplayString = "Ctrl+Alt+M";
+        Menu.Items.Insert(2, new ToolStripMenuItem("隐藏 1 小时", null, (_, _) => hideForHour()));
+        Menu.Items.Insert(3, new ToolStripMenuItem("今天别打扰", null, (_, _) => hideForToday()));
+    }
+
     private static Icon LoadApplicationIcon()
     {
         var resource = System.Windows.Application.GetResourceStream(new Uri(
