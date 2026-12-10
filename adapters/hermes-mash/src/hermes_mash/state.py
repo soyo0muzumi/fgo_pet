@@ -156,7 +156,16 @@ class State:
         earlier = turns[:-8]
         sample = earlier[:2] + earlier[max(2, len(earlier) - 8):]
         summary = "\n".join(f"{turn['role']}: " + " ".join(turn["text"].split())[:200] for turn in sample)
-        return {"summary": summary or item["preview"], "recent": [
+        recap_source = ""
+        for turn in reversed(turns):
+            candidate = bounded_text(turn.get("text"), 120)
+            if candidate:
+                recap_source = candidate
+                break
+        if not recap_source:
+            recap_source = bounded_text(item.get("preview"), 120)
+        recap = f"上回说到：{recap_source}" if recap_source else str(item.get("recap") or "")
+        return {"summary": summary or item["preview"], "recap": recap, "recent": [
             {"role": turn["role"], "content": turn["text"][:4000]} for turn in turns[-8:]
         ]}
 
@@ -211,6 +220,9 @@ class State:
                 receipts.clear()
             else:
                 mode = request.get("mode") or "branch_new"
+                reason = request.get("reason")
+                if action == "letter.tear" and reason not in {None, "user_tear", "idle_timeout", "day_rollover"}:
+                    raise Fault("INVALID_REQUEST")
                 if action == "letter.tear" and item is not active:
                     raise Fault("LETTER_STALE")
                 if mode not in {"branch_new", "reopen"}:
@@ -227,15 +239,17 @@ class State:
                 else:
                     del letters[active["letterId"]]
                 context = self._continuity(item)
+                recap_fields = {"recap": context["recap"]} if context.get("recap") else {}
                 if action == "letter.tear":
-                    replacement = self._new_letter(context=context, contextSource=letter_id)
+                    replacement = self._new_letter(context=context, contextSource=letter_id, **recap_fields)
                 elif mode == "reopen":
                     replacement = item
                     replacement.update(status="active", updatedAtUtc=utcnow(), context=context, contextSource=letter_id)
                     replacement.pop("sessionId", None)
                 else:
                     replacement = self._new_letter(resumedFromLetterId=letter_id,
-                                                   resumedFromTitle=item["title"], context=context, contextSource=letter_id)
+                                                   resumedFromTitle=item["title"], context=context, contextSource=letter_id,
+                                                   **recap_fields)
                 letters[replacement["letterId"]] = replacement
                 data["active"] = replacement["letterId"]
                 result["activeLetter"] = self._index(replacement)
@@ -254,7 +268,8 @@ class State:
                     del receipts[next(iter(receipts))]
             return result
 
-    def record_turn(self, request, message_id, user, reply, tools, session_id=None, *, sticker=None, reply_id=None):
+    def record_turn(self, request, message_id, user, reply, tools, session_id=None, *, sticker=None, reply_id=None,
+                    attachments=None):
         role = request["roleId"]
         with self.transaction(role, "letters.json", write=True) as data:
             if data["active"] != request["letterId"]:
@@ -270,8 +285,25 @@ class State:
                 ):
                     sticker = None
             timestamp = utcnow()
+            sanitized_attachments = []
+            for item in (attachments or [])[:8]:
+                if not isinstance(item, dict):
+                    continue
+                kind = item.get("kind")
+                if kind not in {"polaroid", "file", "receipt"}:
+                    continue
+                sanitized_attachments.append({
+                    "id": bounded_text(item.get("id") or new_id("att"), 64),
+                    "kind": kind,
+                    "title": bounded_text(item.get("title"), 80) or "随信附物",
+                    "detail": bounded_text(item.get("detail"), 160),
+                    **({"tag": bounded_text(item.get("tag"), 36)} if item.get("tag") else {}),
+                })
+            user_turn = {"turnId": message_id, "role": "user", "text": user, "modality": "text", "createdAtUtc": timestamp}
+            if sanitized_attachments:
+                user_turn["attachments"] = sanitized_attachments
             letter["turns"].extend([
-                {"turnId": message_id, "role": "user", "text": user, "modality": "text", "createdAtUtc": timestamp},
+                user_turn,
                 {"turnId": reply_id or new_id("msg"), "role": "assistant", "text": reply, "modality": "text",
                  "toolReceipts": tools, "createdAtUtc": timestamp, **({"stickerId": sticker} if sticker else {})},
             ])

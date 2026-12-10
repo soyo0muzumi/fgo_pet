@@ -32,7 +32,7 @@ function Copy-MashTree {
 }
 
 function Assert-MashPayload {
-    param([string]$Root)
+    param([string]$Root, [switch]$AllowDefaultMashPack)
     foreach ($required in 'FgoPet.App.exe','FgoPet.App.dll','hostfxr.dll','Live2D/index.html','Live2D/runtime-info.json',
         'Stage/Web/chat-envelope-r4/index.html','adapters/README.md') {
         if (!(Test-Path -LiteralPath (Join-Path $Root $required) -PathType Leaf)) { throw "Missing payload file: $required" }
@@ -42,15 +42,16 @@ function Assert-MashPayload {
         if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
             $path -match '(^|/)(\.git|\.env(?:\..*)?|mash-data|tts-cache|\.pytest_cache|__pycache__|stage-endpoint\.json|relationship-profile\.v1\.json|(?:letters|journal)-mirror\.json)(/|$)' -or
             $path -match '^profile(?:/|$)' -or
-            (!$item.PSIsContainer -and $path -match '\.(?:fgopetpack|sqlite3?|db3?|pdb|log|pyc|pfx|key)$')) {
+            (!$item.PSIsContainer -and $path -match '\.(?:fgopetpack|sqlite3?|db3?|pdb|log|pyc|pfx|key)$' -and
+                !($AllowDefaultMashPack -and $path -ceq 'role-packs/default-mash.fgopetpack'))) {
             throw "Disallowed payload path: $path"
         }
     }
 }
 
 function Write-MashZip {
-    param([string]$Payload, [string]$OutputDirectory, [string]$Name)
-    Assert-MashPayload -Root $Payload
+    param([string]$Payload, [string]$OutputDirectory, [string]$Name, [switch]$AllowDefaultMashPack)
+    Assert-MashPayload -Root $Payload -AllowDefaultMashPack:$AllowDefaultMashPack
     $target = Join-Path $OutputDirectory $Name
     $pending = Join-Path (Split-Path $Payload -Parent) $Name
     & tar.exe -a -cf $pending -C $Payload .
@@ -62,7 +63,8 @@ function Write-MashZip {
             $relative = $entry.FullName -replace '^\./', ''
             if ($relative -match '(^|/)(\.git|\.env(?:\..*)?|mash-data|tts-cache|\.pytest_cache|__pycache__|stage-endpoint\.json|relationship-profile\.v1\.json|(?:letters|journal)-mirror\.json)(/|$)' -or
                 $relative -match '^profile(?:/|$)' -or
-                $relative -match '\.(?:fgopetpack|sqlite3?|db3?|pdb|log|pyc|pfx|key)$') {
+                ($relative -match '\.(?:fgopetpack|sqlite3?|db3?|pdb|log|pyc|pfx|key)$' -and
+                    !($AllowDefaultMashPack -and $relative -ceq 'role-packs/default-mash.fgopetpack'))) {
                 throw "Disallowed archive entry: $relative"
             }
         }

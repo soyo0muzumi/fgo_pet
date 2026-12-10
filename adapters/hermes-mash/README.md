@@ -98,3 +98,7 @@ dotnet run --project tests/FgoPet.StageRpc.Conformance -c Release -- check --tie
 ```
 
 The L3 launcher runs the shipping adapter entry point against a temporary Hermes home and a synthetic loopback Gateway. Native probes exercise the installed Hermes parser and Cron scheduler without model calls.
+
+## Bundled Stage runtime
+
+The Windows bundle starts the public desktop entry point and manages Hermes under the app's local state root. The default template reserves `mash-bundle-generation` for a separate loopback Gateway with an empty API toolset, one turn per request and independent memory and session state. Managed setup can pass the selected provider's API-key variables to this process. An explicitly configured generation profile keeps its own configuration and lifecycle.

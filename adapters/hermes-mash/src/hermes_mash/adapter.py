@@ -15,10 +15,10 @@ from .patrol import cron_now, run_patrol
 from .proactive import Policy
 from .speech import Speech, VoiceSessionAdapter
 from .stage import StageClient, Wire, audit, discover, parse_frame
-from .state import Fault, identifier, new_id
+from .state import Fault, bounded_text, identifier, new_id
 
 REQUESTS = {"letter.tear", "letter.history.list", "letter.history.get", "letter.history.continue",
-            "letter.history.delete", "journal.memo.corrected", "journal.memo.deleted"}
+            "letter.history.delete", "journal.memo.corrected", "journal.memo.deleted", "journal.topic.feedback"}
 INTERNAL = {"memory", "session_search", "skill_view", "skill_manage", "clarify", "todo",
             "read_file", "list_files", "search_files", "session_context"}
 _CARE_PROMPT = (
@@ -70,7 +70,8 @@ def tool_receipt(kind, event):
     return {"toolCallId": call, "name": name if label else "hermes_tool",
             "visibility": "companion_receipt" if label else "collapsed_summary",
             "status": status,
-            "summary": (label or "Hermes 工具") + {"running": "进行中", "failed": "失败", "succeeded": "已完成"}[status]}
+            "summary": (label or "Hermes 工具") + {"running": "进行中", "failed": "失败", "succeeded": "已完成"}[status],
+            "detail": f"{label or 'Hermes 工具'}：{'进行中' if status == 'running' else ('执行失败' if status == 'failed' else '已整理结果')}"}
 
 
 class Adapter:
@@ -229,6 +230,19 @@ class Adapter:
                 self.spawn(self.sync_native_correction(payload, action))
             self.spawn(self.sync_journal(role))
             return result
+        elif action == "journal.topic.feedback":
+            entry_id = identifier(payload.get("entryId"))
+            weight = {"more": 1, "less": -1}.get(payload.get("choice"))
+            entry = next((row for row in self.state.entries(role)
+                          if row["id"] == entry_id and row["chapter"] == "topics"), None)
+            if entry is None or weight is None:
+                raise Fault("INVALID_REQUEST")
+            with self.state.transaction(role, "topic-feedback.json", write=True) as data:
+                items = data.setdefault("items", {})
+                items[entry_id] = {"weight": weight, "title": entry["title"][:120]}
+                if len(items) > 80:
+                    items.pop(next(iter(items)))
+            return {"saved": True}
         elif action in {"interaction.answer_ask", "interaction.decide_approval"}:
             self.answer(action, payload)
         elif action == "speech.interrupted":
@@ -365,9 +379,28 @@ class Adapter:
                                   "userMessage": "已停笔。" if code == "TURN_CANCELLED" else "这轮暂时无法完成。",
                                   "retryable": retryable})
 
+    @staticmethod
+    def _sanitize_attachments(raw_items):
+        meta = []
+        for idx, item in enumerate(raw_items or ()):
+            if not isinstance(item, dict):
+                continue
+            kind = item.get("kind")
+            if kind == "image":
+                meta.append({"id": f"att-img-{idx}", "kind": "polaroid", "title": "随信图片", "detail": "已随信发给玛修"})
+            elif kind == "file":
+                title = bounded_text(item.get("title"), 60) or "随信文档"
+                tag = bounded_text(item.get("title"), 36) or "文档"
+                meta.append({"id": f"att-file-{idx}", "kind": "file", "tag": tag, "title": title, "detail": "已随信发给 Hermes 提取"})
+            elif kind == "window":
+                excerpt = bounded_text(item.get("textExcerpt"), 120) or "已选取桌面窗口文字摘录"
+                meta.append({"id": f"att-win-{idx}", "kind": "file", "tag": "窗口摘录", "title": "桌面窗口摘录", "detail": excerpt})
+        return meta
+
     async def complete(self, request, fields, final, tools, session, sticker=None):
+        attachments_meta = self._sanitize_attachments(request.get("attachments"))
         sticker = self.state.record_turn(request, request["clientMessageId"], request["text"], final, tools, session,
-                                         sticker=sticker, reply_id=fields["messageId"])
+                                         sticker=sticker, reply_id=fields["messageId"], attachments=attachments_meta)
         result = {**fields, "finalText": final, "modality": "text"}
         if sticker:
             result["stickerId"] = sticker
@@ -455,7 +488,7 @@ class Adapter:
 
     async def pulse(self, role, payload):
         trigger = payload.get("trigger")
-        if trigger not in {"focus_done", "idle_resumed", "cue_clicked"}:
+        if trigger not in {"focus_done", "idle_resumed", "cue_clicked", "day_started"}:
             return
         prefs = self.profile.get("proactivePreferences") or {}
         if prefs.get("mode") == "off" or self.policy.config.get("mode") == "off" or role != self.role:
@@ -466,7 +499,9 @@ class Adapter:
             return
         now = datetime.now().astimezone()
         proposal = new_id("pro")
-        if not self.policy.reserve(role, proposal, None, now):
+        if trigger == "day_started" and (payload.get("dnd") or {}).get("active"):
+            return
+        if not self.policy.reserve(role, proposal, None, now, morning=trigger == "day_started"):
             return
         speech = None
         accepted = False
@@ -481,6 +516,8 @@ class Adapter:
                 if trigger == "focus_done" and type(minutes) is int and 0 < minutes <= 1440:
                     data["focusMinutesCompleted"] = minutes
                 text = care_text(await self.generator.generate(_CARE_PROMPT, data, limit=120))
+                if not text and trigger == "day_started":
+                    text = "前辈，早上好。我在桌边陪你，按自己的步调来就好。"
                 if text and re.search(r"手记|剪报|资料夹", text):
                     text = None
                 if text and (relevant := related_topic(self.state.entries(role), letters)):

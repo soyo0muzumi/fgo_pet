@@ -1,10 +1,12 @@
-# The launcher registers mash-desk-kit against the bundled Python at first run.
-# Configure inference and optional web search using the Hermes settings CLI.
+# Stage registers mash-desk-kit against the bundled Python at first run.
+gateway:
+  multiplex_profiles: false
 plugins:
   entries:
     hermes-mash:
       config:
         role_id: official.mash
+        generation_profile: mash-bundle-generation
         tts_mode: off
         proactive:
           mode: gentle

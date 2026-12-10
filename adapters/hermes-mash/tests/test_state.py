@@ -74,3 +74,41 @@ def test_diary_uses_verified_counts_and_is_idempotent(tmp_path):
     asyncio.run(case())
     entry, = state.entries(ROLE)
     assert entry["chapter"] == "diary" and "25 分钟" in entry["bodyMarkdown"]
+
+
+def test_tear_reasons_recap_and_sanitized_attachment_receipts(tmp_path):
+    from hermes_mash.adapter import Adapter, tool_receipt
+
+    state = State(tmp_path)
+    state.bootstrap(ROLE, CHANNEL, "letter-a")
+    req = {"roleId": ROLE, "mainChannelId": CHANNEL, "letterId": "letter-a"}
+    att_meta = Adapter._sanitize_attachments([
+        {"kind": "image", "mime": "image/png", "localPath": r"C:\secret\user.png"},
+        {"kind": "file", "mime": "application/pdf", "localPath": r"C:\secret\report.pdf", "title": "report.pdf"},
+        {"kind": "window", "mime": "text/plain", "textExcerpt": "Selected window snippet"},
+    ])
+    state.record_turn(req, "msg-a", "帮我看下附件", "已经查看过了。", [], attachments=att_meta)
+
+    torn = state.letter("letter.tear", {**req, "reason": "idle_timeout"})
+    new_id = torn["activeLetter"]["letterId"]
+    assert torn["activeLetter"]["recap"].startswith("上回说到：")
+    assert "已经查看过了" in torn["activeLetter"]["recap"]
+
+    state.record_turn({"roleId": ROLE, "mainChannelId": CHANNEL, "letterId": new_id}, "msg-b", "第二天继续", "早安，前辈。", [])
+    rolled = state.letter("letter.tear", {"roleId": ROLE, "mainChannelId": CHANNEL, "letterId": new_id, "reason": "day_rollover"})
+    assert rolled["activeLetter"]["recap"].startswith("上回说到：")
+    assert "早安" in rolled["activeLetter"]["recap"]
+
+    with pytest.raises(Fault, match="INVALID_REQUEST"):
+        state.letter("letter.tear", {"roleId": ROLE, "mainChannelId": CHANNEL, "letterId": rolled["activeLetter"]["letterId"], "reason": "bad_reason"})
+
+    saved = state.letter("letter.history.get", req)
+    saved_atts = saved["turns"][0]["attachments"]
+    assert len(saved_atts) == 3
+    assert saved_atts[0]["kind"] == "polaroid"
+    assert saved_atts[1]["title"] == "report.pdf"
+    assert "C:\\secret" not in str(saved_atts)
+
+    rc = tool_receipt("tool.completed", {"tool_name": "mcp__mash_desk_kit__todo_board", "tool_call_id": "tc-1"})
+    assert rc["detail"] == "待办夹：已整理结果"
+    assert "kind" not in rc

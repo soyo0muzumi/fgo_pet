@@ -20,12 +20,14 @@ class Policy:
         self.state = state
         self.config = config
 
-    def reserve(self, role, proposal, topic, now):
+    def reserve(self, role, proposal, topic, now, *, morning=False):
         with self.state.transaction(role, "proactive.json", write=True) as data:
             mode = self.config.get("mode", "gentle")
             if mode == "off" or topic in data.get("discussed", []):
                 return False
             today = now.date().isoformat()
+            if morning and data.get("morning_note_local_date") == today:
+                return False
             if data.get("day") != today:
                 data.update(day=today, count=0)
             if (data["count"] >= self.config.get("daily_budget", 8)
@@ -36,6 +38,8 @@ class Policy:
                    for row in pending.values()):
                 return False
             data["count"] += 1
+            if morning:
+                data["morning_note_local_date"] = today
             pending[proposal] = {"topic": topic, "status": "offered", "expires": now.timestamp() + 1800}
             if len(pending) > 64:
                 del pending[next(iter(pending))]

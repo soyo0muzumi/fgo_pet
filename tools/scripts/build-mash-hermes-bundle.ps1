@@ -6,7 +6,8 @@ param(
     [string]$Live2DRuntime,
     [Parameter(Mandatory)][string]$HermesSource,
     [Parameter(Mandatory)][string]$PythonHome,
-    [Parameter(Mandatory)][string]$HermesSitePackages
+    [Parameter(Mandatory)][string]$HermesSitePackages,
+    [Parameter(Mandatory)][string]$DefaultMashPack
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -57,6 +58,10 @@ $archive = Join-Path $staging 'hermes-source.tar'
 if ($LASTEXITCODE -ne 0) { throw 'Unable to archive Hermes source.' }
 & tar -xf $archive -C $source
 if ($LASTEXITCODE -ne 0) { throw 'Unable to extract Hermes source.' }
+$dashboard = Join-Path $HermesSource 'hermes_cli/web_dist'
+if (Test-Path -LiteralPath (Join-Path $dashboard 'index.html') -PathType Leaf) {
+    Copy-MashTree $dashboard (Join-Path $source 'hermes_cli/web_dist') @('/XF', '*.map', '*.log')
+}
 $revision = & git -C $HermesSource rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Unable to read Hermes source revision.' }
 $revision | Set-Content -LiteralPath (Join-Path $runtime 'SOURCE-REVISION.txt') -Encoding ascii
@@ -65,10 +70,36 @@ foreach ($file in 'config.yaml.template', 'README.txt', 'mash_bundle_bootstrap.p
     Copy-Item -LiteralPath (Join-Path $launcher $file) -Destination $runtime
 }
 Copy-Item -LiteralPath (Join-Path $launcher 'README.txt') -Destination (Join-Path $payload 'README.txt') -Force
-$launcherOutput = Join-Path $staging 'launcher'
-& dotnet publish (Join-Path $launcher 'launcher/Mash.Hermes.Launcher.csproj') -c Release -r win-x64 --self-contained true -p:DebugType=None -warnaserror -o $launcherOutput --nologo | Out-Host
-if ($LASTEXITCODE -ne 0) { throw "Bundle launcher publish failed with exit code $LASTEXITCODE." }
-Get-ChildItem -LiteralPath $launcherOutput -File -Filter 'Mash.Hermes.Launcher.*' | Copy-Item -Destination $payload
+$mashPack = Get-Item -LiteralPath $DefaultMashPack
+if ($mashPack.PSIsContainer -or $mashPack.Extension -ne '.fgopetpack' -or
+    ($mashPack.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Supply the official Mash .fgopetpack as a regular file.'
+}
+$packZip = [IO.Compression.ZipFile]::OpenRead($mashPack.FullName)
+try {
+    $manifestEntry = $packZip.GetEntry('package.json')
+    if (!$manifestEntry -or $manifestEntry.Length -lt 1 -or $manifestEntry.Length -gt 1MB) {
+        throw 'The default Mash pack must contain a bounded package.json manifest.'
+    }
+    $reader = [IO.StreamReader]::new($manifestEntry.Open())
+    try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json }
+    finally { $reader.Dispose() }
+    if ($manifest.package_id -cne 'official.mash') { throw 'The default pack must identify as official.mash.' }
+}
+finally { $packZip.Dispose() }
+$packDir = Join-Path $payload 'role-packs'
+[void][IO.Directory]::CreateDirectory($packDir)
+Copy-Item -LiteralPath $mashPack.FullName -Destination (Join-Path $packDir 'default-mash.fgopetpack')
+$dumpHelper = Join-Path $payload 'createdump.exe'
+if (Test-Path -LiteralPath $dumpHelper -PathType Leaf) {
+    $runtimeTools = Join-Path $payload 'runtime/dotnet-tools'
+    [void][IO.Directory]::CreateDirectory($runtimeTools)
+    Move-Item -LiteralPath $dumpHelper -Destination (Join-Path $runtimeTools 'createdump.exe')
+}
+$entryPoints = @(Get-ChildItem -LiteralPath $payload -File -Filter '*.exe')
+if ($entryPoints.Count -ne 1 -or $entryPoints[0].Name -ne 'FgoPet.App.exe') {
+    throw 'The bundle must expose FgoPet.App.exe as its only executable in the ZIP root.'
+}
 $oldHermesHome = $env:HERMES_HOME
 try {
     $env:HERMES_HOME = Join-Path $staging 'import-check-state'
@@ -92,4 +123,4 @@ subprocess.run(
 finally {
     $env:HERMES_HOME = $oldHermesHome
 }
-Write-MashZip -Payload $payload -OutputDirectory $output -Name 'Mash-Hermes-Bundle-win-x64.zip'
+Write-MashZip -Payload $payload -OutputDirectory $output -Name 'Mash-Hermes-Bundle-win-x64.zip' -AllowDefaultMashPack
