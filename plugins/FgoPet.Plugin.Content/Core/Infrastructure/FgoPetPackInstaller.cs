@@ -356,7 +356,10 @@ public sealed class FgoPetPackInstaller : IPackInstaller
             {
                 foreach (var sticker in stage.Stickers)
                     StagePackAssets.ValidatePng(StagePackAssets.ReadVerified(fullRoot, sticker.Image, 512 * 1024));
-                if (stage.Chibi is { } chibi) StagePackAssets.ReadChibi(fullRoot, chibi);
+                if (stage.Chibi is { } chibi)
+                {
+                    _ = StagePackAssets.OpenChibiIndex(fullRoot, chibi);
+                }
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or FormatException)
             {
