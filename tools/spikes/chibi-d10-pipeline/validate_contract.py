@@ -121,7 +121,7 @@ def main() -> None:
 
     for entry in catalog["clips"]:
         clip_id = entry["clip"]
-        if entry["kind"] == "planned":
+        if entry["kind"] in {"planned", "authored"} and not (output_dir / clip_id / "clip.json").exists():
             tpl_path = output_dir / "planned" / f"{clip_id}.clip.template.json"
             if not tpl_path.exists():
                 failures.append(f"Missing planned template: {tpl_path}")

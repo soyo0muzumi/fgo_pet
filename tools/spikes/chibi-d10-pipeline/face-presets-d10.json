@@ -77,6 +77,30 @@
       "viseme": "open",
       "controls": { "face_plate": 2, "blink.L": 0.0, "blink.R": 0.0, "mouth_open": 0.65, "mouth_round": 0.15, "blush": 0.0 }
     },
+    "thinking_closed": {
+      "emotion": "thinking",
+      "blink": "open",
+      "viseme": "closed",
+      "controls": { "face_plate": 2, "look_x": -0.32, "look_y": -0.15, "brow_tilt": 0.18, "mouth_smile": 0.08 }
+    },
+    "thinking_blink_half": {
+      "emotion": "thinking",
+      "blink": "half",
+      "viseme": "closed",
+      "controls": { "face_plate": 2, "look_x": -0.32, "look_y": -0.15, "brow_tilt": 0.18, "blink.L": 0.55, "blink.R": 0.55 }
+    },
+    "sleepy_closed": {
+      "emotion": "sleepy",
+      "blink": "half",
+      "viseme": "closed",
+      "controls": { "face_plate": 0, "blink.L": 0.68, "blink.R": 0.68, "look_y": -0.25, "mouth_smile": 0.1 }
+    },
+    "sleepy_blink_closed": {
+      "emotion": "sleepy",
+      "blink": "closed",
+      "viseme": "closed",
+      "controls": { "face_plate": 0, "blink.L": 1.0, "blink.R": 1.0, "mouth_smile": 0.1 }
+    },
     "shy_closed": {
       "emotion": "shy",
       "blink": "open",

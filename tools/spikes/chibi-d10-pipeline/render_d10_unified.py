@@ -30,9 +30,11 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-root", required=True)
     parser.add_argument("--output-dir", required=True)
-    parser.add_argument("--mode", default="pilot", choices=["pilot", "full"])
+    parser.add_argument("--mode", default="pilot", choices=["pilot", "full", "sit-review"])
     parser.add_argument("--direction", default="right", choices=["right", "left"])
     parser.add_argument("--clips", default="")
+    parser.add_argument("--style", default="legacy", choices=["legacy", "warm"])
+    parser.add_argument("--authored-root", type=pathlib.Path)
     parser.add_argument("--overwrite", action="store_true")
     return parser.parse_args(argv)
 
@@ -77,7 +79,7 @@ def mix_input(nt, sock, color, factor: float) -> None:
         sock.default_value = color
 
 
-def remap_palette(nt, sock, entries, mix: float = 0.9) -> None:
+def remap_palette(nt, sock, entries, mix: float = 0.9, interpolation: str = "CONSTANT") -> None:
     if not sock.is_linked:
         return
     src = sock.links[0].from_socket
@@ -88,12 +90,145 @@ def remap_palette(nt, sock, entries, mix: float = 0.9) -> None:
     palette = nt.nodes.new("ShaderNodeValToRGB")
     palette.label = "Artist-selected local colors"
     ramp(palette, [(v, srgb(c)) for v, c in entries])
+    palette.color_ramp.interpolation = interpolation
     nt.links.new(gray.outputs[0], palette.inputs[0])
     blend = nt.nodes.new("ShaderNodeMixRGB")
     blend.inputs[0].default_value = mix
     nt.links.new(src, blend.inputs[1])
     nt.links.new(palette.outputs[0], blend.inputs[2])
     nt.links.new(blend.outputs[0], sock)
+
+
+def warm_cel_review(scene, camera, *, extra_meshes=(), outline=True) -> None:
+    """Apply the one-frame EEVEE look in memory, leaving the source blend intact."""
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.render.use_freestyle = False
+    scene.render.film_transparent = True
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0
+    scene.view_settings.gamma = 1
+    if scene.world:
+        scene.world.use_nodes = False
+        scene.world.color = (.06, .06, .06)
+
+    def light(name, vector, energy, color, size, *, shadows=True):
+        data = bpy.data.lights.new(name, "AREA")
+        data.energy, data.color, data.size = energy, color, size
+        data.use_shadow = shadows
+        obj = bpy.data.objects.new(name, data)
+        scene.collection.objects.link(obj)
+        target = camera.location + camera.rotation_euler.to_matrix() @ Vector((0, 0, -3))
+        obj.location = target + Vector(vector)
+        obj.rotation_euler = (target - obj.location).to_track_quat("-Z", "Y").to_euler()
+
+    for obj in scene.objects:
+        if obj.type == "LIGHT":
+            obj.hide_render = True
+    light("Warm top key", (-.85, -1.6, 1.45), 455, (1, .94, .88), 2.6)
+    light("Broad front fill", (1.3, -1.65, .4), 270, (1, .965, .94), 3.4, shadows=False)
+    light("Soft rim", (1, .95, 1.2), 105, (1, .88, .81), 2.1)
+
+    inks = {}
+    for part, color in (("garment", "4E2640"), ("hair", "6E3A54"), ("skin", "8A5350")):
+        ink = bpy.data.materials.new("Warm outline · " + part)
+        ink.use_nodes = True
+        ink.use_backface_culling = True
+        nt = ink.node_tree
+        nt.nodes.clear()
+        emission = nt.nodes.new("ShaderNodeEmission")
+        emission.inputs[0].default_value = srgb(color)
+        nt.links.new(emission.outputs[0], nt.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+        inks[part] = ink
+
+    changed = set()
+    for obj in list(scene.objects):
+        if obj.type != "MESH" or (obj.hide_render and obj.name not in extra_meshes) or not obj.material_slots:
+            continue
+        part = None
+        for slot in obj.material_slots:
+            mat = slot.material
+            if not mat or not mat.use_nodes:
+                continue
+            nt = mat.node_tree
+            old_shade = nt.nodes.get("Cel shadow amount")
+            if not old_shade or mat.name.startswith(("QA", "Seat")):
+                continue
+            hair = "Hair ·" in mat.name
+            skin = "Skin ·" in mat.name or "Hands ·" in mat.name
+            part = "hair" if hair else "skin" if skin else "garment"
+            if mat in changed:
+                continue
+            changed.add(mat)
+            base = old_shade.inputs[1]
+            if skin:
+                mix_input(nt, base, srgb("FFE3D5"), .72)
+            elif hair:
+                mix_input(nt, base, srgb("D9AED0"), .36)
+                remap_palette(nt, base, [(0, "B281AB"), (.34, "CEA3C7"), (.66, "E9CBE1"), (1, "F2E2ED")],
+                              .23, "LINEAR")
+            else:
+                # Lift low baked values without removing the colored tie, piping or seams.
+                if base.is_linked:
+                    source = base.links[0].from_socket
+                    gamma = nt.nodes.new("ShaderNodeGamma")
+                    gamma.inputs[1].default_value = .77
+                    nt.links.new(source, gamma.inputs[0])
+                    nt.links.new(gamma.outputs[0], base)
+                remap_palette(nt, base, [(0, "695065"), (.22, "A388A0"), (.55, "D6BECD"), (1, "FFF1E1")],
+                              .16, "LINEAR")
+            diffuse = nt.nodes.new("ShaderNodeBsdfDiffuse")
+            diffuse.inputs["Color"].default_value = (1, 1, 1, 1)
+            shader_rgb = nt.nodes.new("ShaderNodeShaderToRGB")
+            shade = nt.nodes.new("ShaderNodeValToRGB")
+            shadow = srgb("FFF1E9" if skin else "ECE3EA")
+            ramp(shade, [(0, shadow), (.45, shadow), (.52, (1, 1, 1, 1)), (1, (1, 1, 1, 1))])
+            shade.color_ramp.interpolation = "LINEAR"
+            mix = nt.nodes.new("ShaderNodeMixRGB")
+            mix.blend_type = "MULTIPLY"
+            mix.inputs[0].default_value = 1
+            nt.links.new(diffuse.outputs[0], shader_rgb.inputs[0])
+            nt.links.new(shader_rgb.outputs[0], shade.inputs[0])
+            nt.links.new(shade.outputs[0], mix.inputs[2])
+            if base.is_linked:
+                nt.links.new(base.links[0].from_socket, mix.inputs[1])
+            else:
+                mix.inputs[1].default_value = base.default_value
+            emission = nt.nodes.get("Cel color")
+            nt.links.new(mix.outputs[0], emission.inputs[0])
+
+        if obj.name.startswith(("Glasses.", "ordinary • cheek")):
+            continue
+        if "• sculpted skin" in obj.name:
+            evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            bounds = [evaluated.matrix_world @ Vector(vertex) for vertex in evaluated.bound_box]
+            center = sum(bounds, Vector()) / len(bounds)
+            radius = max((point - center).length for point in bounds) * .85
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=radius, location=center)
+            sphere = bpy.context.object
+            sphere.hide_render = True
+            for face in sphere.data.polygons:
+                face.use_smooth = True
+            transfer = obj.modifiers.new("Rounded face lighting", "DATA_TRANSFER")
+            transfer.object = sphere
+            transfer.use_loop_data = True
+            transfer.data_types_loops = {"CUSTOM_NORMAL"}
+            transfer.loop_mapping = "POLYINTERP_NEAREST"
+            transfer.use_object_transform = True
+            transfer.mix_factor = 1
+        if part:
+            for face in obj.data.polygons:
+                face.use_smooth = True
+        if part and outline:
+            obj.data.materials.append(inks[part])
+            shell = obj.modifiers.new("Fine colored back-face outline", "SOLIDIFY")
+            shell.thickness = .0023
+            shell.offset = 1
+            shell.use_flip_normals = True
+            shell.use_rim = False
+            shell.material_offset = len(obj.material_slots) - 1
 
 
 def set_style(scene, rig, root_xy_offset: Vector, mode: str = "flat") -> None:
@@ -481,6 +616,7 @@ def render_clip_pass(
     direction: str,
     pass_kind: str,
     overwrite: bool,
+    style: str,
 ) -> None:
     blend_path = source_root / clip_doc["source"]["blend_rel"]
     bpy.ops.wm.open_mainfile(filepath=str(blend_path))
@@ -499,8 +635,13 @@ def render_clip_pass(
     root_xy_offset = Vector((root_f1.x, root_f1.y, 0.0))
 
     if pass_kind == "beauty":
-        set_style(scene, rig, root_xy_offset, "flat")
-        art_direct(scene, root_xy_offset)
+        if style == "warm":
+            anchor = common.compute_anchor(rig, clip_doc["tracking_mode"], spec, Vector)
+            common.position_camera(cam, anchor, direction, spec, Vector)
+            warm_cel_review(scene, cam, extra_meshes={obj.name for obj in scene.objects if "• sculpted skin" in obj.name})
+        else:
+            set_style(scene, rig, root_xy_offset, "flat")
+            art_direct(scene, root_xy_offset)
     else:
         setup_matte_pass(scene)
 
@@ -538,8 +679,32 @@ def main() -> None:
     catalog = common.load_catalog(PIPELINE_DIR)
     wanted = {c.strip() for c in args.clips.split(",") if c.strip()} if args.clips else None
 
+    if args.mode == "sit-review":
+        if wanted not in (None, {"sit"}):
+            raise ValueError("sit-review only accepts sit frame 1")
+        entry = next(clip for clip in catalog["clips"] if clip["clip"] == "sit")
+        bpy.ops.wm.open_mainfile(filepath=str(source_root / entry["blend_rel"]))
+        scene = common.find_review_scene(bpy)
+        bpy.context.window.scene = scene
+        scene.frame_set(entry["source_start"])
+        common.hide_proxy_objects(scene, spec["hide_render_prefixes"])
+        rig = common.find_armature(scene)
+        camera = common.ensure_runtime_camera(bpy, scene, spec)
+        bpy.context.view_layer.update()
+        anchor = common.compute_anchor(rig, entry["tracking_mode"], spec, Vector)
+        common.position_camera(camera, anchor, args.direction, spec, Vector)
+        warm_cel_review(scene, camera)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        destination = output_dir / "sit-001-eevee.png"
+        if destination.exists() and not args.overwrite:
+            raise FileExistsError(destination)
+        scene.render.filepath = str(destination)
+        bpy.ops.render.render(write_still=True)
+        print("RENDERED sit review frame 1")
+        return
+
     for entry in catalog["clips"]:
-        if entry["kind"] != "existing":
+        if entry["kind"] != "existing" and not (entry["kind"] == "authored" and args.authored_root):
             continue
         clip_id = entry["clip"]
         if wanted is not None and clip_id not in wanted:
@@ -558,11 +723,14 @@ def main() -> None:
             else list(range(frame_count))
         )
         render_clip_pass(
-            clip_doc, source_root, clip_dir, spec, selected, args.direction, "beauty", args.overwrite
+            clip_doc, args.authored_root if entry["kind"] == "authored" else source_root,
+            clip_dir, spec, selected, args.direction, "beauty", args.overwrite, args.style
         )
-        render_clip_pass(
-            clip_doc, source_root, clip_dir, spec, selected, args.direction, "matte", args.overwrite
-        )
+        if args.style == "legacy":
+            render_clip_pass(
+                clip_doc, args.authored_root if entry["kind"] == "authored" else source_root,
+                clip_dir, spec, selected, args.direction, "matte", args.overwrite, args.style
+            )
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--direction", default="right", choices=["right", "left"])
     parser.add_argument("--clips", default="")
+    parser.add_argument("--authored-root", type=pathlib.Path)
     return parser.parse_args(argv)
 
 
@@ -314,7 +315,10 @@ def main() -> None:
             exported = json.loads((output_dir / entry["clip"] / "clip.json").read_text(encoding="utf-8"))
             if entry["tracking_mode"] == "root_xy":
                 canonical_baseline = exported["foot_baseline_px"]
-        elif entry["kind"] == "planned":
+        elif entry["kind"] == "authored" and args.authored_root:
+            local = entry | {"source_fps": 12, "source_start": 1, "source_end": entry["frame_count"]}
+            export_existing_clip(local, args.authored_root, output_dir, args.direction, spec)
+        elif entry["kind"] in {"planned", "authored"}:
             export_planned_template(entry, output_dir, args.direction, spec, canonical_baseline)
 
 

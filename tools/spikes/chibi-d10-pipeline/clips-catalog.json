@@ -143,7 +143,8 @@
     },
     {
       "clip": "holding_letter",
-      "kind": "planned",
+      "kind": "authored",
+      "blend_rel": "holding_letter.blend",
       "frame_count": 44,
       "tracking_mode": "root_xy",
       "priority_tier": "P2",
@@ -160,7 +161,8 @@
     },
     {
       "clip": "catch",
-      "kind": "planned",
+      "kind": "authored",
+      "blend_rel": "catch.blend",
       "frame_count": 38,
       "tracking_mode": "root_xy",
       "priority_tier": "P1",
@@ -177,7 +179,8 @@
     },
     {
       "clip": "pending_cue",
-      "kind": "planned",
+      "kind": "authored",
+      "blend_rel": "pending_cue.blend",
       "frame_count": 40,
       "tracking_mode": "root_xy",
       "priority_tier": "P4",
@@ -190,6 +193,30 @@
         "entry": { "start_frame": 1, "end_frame": 8, "playback": "once" },
         "loop": { "start_frame": 9, "end_frame": 32, "playback": "loop" },
         "exit": { "start_frame": 33, "end_frame": 40, "playback": "once" }
+      }
+    },
+    {
+      "clip": "react_touch",
+      "kind": "authored",
+      "blend_rel": "react_touch.blend",
+      "frame_count": 18,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P2",
+      "face_overlay": { "enabled": true, "mode": "sandwich_mask", "eligible_segments": ["once"] },
+      "segments": { "once": { "start_frame": 1, "end_frame": 18, "playback": "once" } }
+    },
+    {
+      "clip": "thinking",
+      "kind": "authored",
+      "blend_rel": "thinking.blend",
+      "frame_count": 36,
+      "tracking_mode": "root_xy",
+      "priority_tier": "P3",
+      "face_overlay": { "enabled": true, "mode": "sandwich_mask", "eligible_segments": ["loop"] },
+      "segments": {
+        "entry": { "start_frame": 1, "end_frame": 7, "playback": "once" },
+        "loop": { "start_frame": 8, "end_frame": 24, "playback": "loop" },
+        "exit": { "start_frame": 25, "end_frame": 36, "playback": "once" }
       }
     }
   ]

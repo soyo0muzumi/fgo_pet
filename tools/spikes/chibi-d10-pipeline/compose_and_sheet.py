@@ -28,6 +28,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--mode", default="pilot", choices=["pilot", "full"])
+    parser.add_argument("--style", default="legacy", choices=["legacy", "warm"])
+    parser.add_argument("--clips", default="")
     return parser.parse_args()
 
 
@@ -85,6 +87,16 @@ def compose_frame(beauty_path: pathlib.Path, matte_path: pathlib.Path, out_path:
         raise RuntimeError(f"Empty alpha bbox in composed frame {out_path}")
     sha = hashlib.sha256(out_path.read_bytes()).hexdigest()
     return list(bbox), sha
+
+
+def compose_warm_frame(beauty_path: pathlib.Path, out_path: pathlib.Path) -> tuple[list[int], str]:
+    beauty = Image.open(beauty_path).convert("RGBa").resize((512, 512), Image.Resampling.LANCZOS).convert("RGBA")
+    bbox = beauty.getchannel("A").getbbox()
+    if bbox is None:
+        raise RuntimeError(f"Empty alpha bbox in {beauty_path}")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    beauty.save(out_path)
+    return list(bbox), hashlib.sha256(out_path.read_bytes()).hexdigest()
 
 
 def build_comparison_sheet(output_dir: pathlib.Path, clip_docs: list[dict]) -> pathlib.Path:
@@ -152,11 +164,14 @@ def main() -> None:
     output_dir = pathlib.Path(args.output_dir)
     catalog = common.load_catalog(PIPELINE_DIR)
     rendered_docs: list[dict] = []
+    wanted = set(args.clips.split(",")) if args.clips else None
 
     for entry in catalog["clips"]:
-        if entry["kind"] != "existing":
+        if entry["kind"] not in {"existing", "authored"}:
             continue
         clip_id = entry["clip"]
+        if wanted is not None and clip_id not in wanted:
+            continue
         clip_dir = output_dir / clip_id
         clip_json_path = clip_dir / "clip.json"
         if not clip_json_path.exists():
@@ -174,9 +189,10 @@ def main() -> None:
             beauty_p = clip_dir / "beauty" / name
             matte_p = clip_dir / "matte" / name
             rgba_p = clip_dir / frame["file"]
-            if not beauty_p.exists() or not matte_p.exists():
+            if not beauty_p.exists() or (args.style == "legacy" and not matte_p.exists()):
                 raise FileNotFoundError(f"Missing beauty/matte for {clip_id} {name}")
-            bbox, sha = compose_frame(beauty_p, matte_p, rgba_p)
+            bbox, sha = (compose_warm_frame(beauty_p, rgba_p) if args.style == "warm"
+                         else compose_frame(beauty_p, matte_p, rgba_p))
             frame["bbox"] = bbox
             frame["sha256"] = sha
 

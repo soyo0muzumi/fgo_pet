@@ -48,6 +48,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--direction", default="right", choices=["right", "left"])
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--style", default="legacy", choices=["legacy", "warm"])
     return parser.parse_args(argv)
 
 
@@ -174,9 +175,12 @@ def main() -> None:
     crop_x0 = max(0, min(out_res - patch_w, int(round(cx - patch_w / 2.0))))
     crop_y0 = max(0, min(out_res - patch_h, int(round(cy - patch_h / 2.0))))
 
-    d10_render.set_style(scene, rig, root_xy_offset, "flat")
-    d10_render.art_direct(scene, root_xy_offset)
     by_plate, all_plate_objs = collect_plate_objects(scene)
+    if args.style == "warm":
+        d10_render.warm_cel_review(scene, cam, extra_meshes=all_plate_objs, outline=False)
+    else:
+        d10_render.set_style(scene, rig, root_xy_offset, "flat")
+        d10_render.art_direct(scene, root_xy_offset)
 
     # Check blush driver survival on copied face material
     blush_drivers = 0
@@ -225,8 +229,11 @@ def main() -> None:
         scene, rig, cam, root_xy_offset, _ = setup_scene_base(
             blend_path, ref_frame, args.direction, spec
         )
-        d10_render.set_style(scene, rig, root_xy_offset, "flat")
-        d10_render.art_direct(scene, root_xy_offset)
+        if args.style == "warm":
+            d10_render.warm_cel_review(scene, cam)
+        else:
+            d10_render.set_style(scene, rig, root_xy_offset, "flat")
+            d10_render.art_direct(scene, root_xy_offset)
         apply_face_controls(rig, {"face_plate": 0})
 
         # Keep Freestyle ONLY on Hair.Fringe*
@@ -256,13 +263,17 @@ def main() -> None:
 
     # 3. Render Ground-Truth full-frame references (beauty + matte) for diff verification
     gt_variants = presets["ground_truth_variants"]
-    for pass_kind in ("beauty", "matte"):
+    for pass_kind in (("beauty",) if args.style == "warm" else ("beauty", "matte")):
         scene, rig, cam, root_xy_offset, _ = setup_scene_base(
             blend_path, ref_frame, args.direction, spec
         )
         if pass_kind == "beauty":
-            d10_render.set_style(scene, rig, root_xy_offset, "flat")
-            d10_render.art_direct(scene, root_xy_offset)
+            if args.style == "warm":
+                _, plate_objects = collect_plate_objects(scene)
+                d10_render.warm_cel_review(scene, cam, extra_meshes=plate_objects)
+            else:
+                d10_render.set_style(scene, rig, root_xy_offset, "flat")
+                d10_render.art_direct(scene, root_xy_offset)
         else:
             d10_render.setup_matte_pass(scene)
         scene.render.use_border = False

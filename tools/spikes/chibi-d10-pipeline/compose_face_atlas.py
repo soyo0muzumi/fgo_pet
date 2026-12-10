@@ -16,7 +16,7 @@ import sys
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 PIPELINE_DIR = pathlib.Path(__file__).resolve().parent
 if str(PIPELINE_DIR) not in sys.path:
@@ -28,6 +28,7 @@ import compose_and_sheet as base_comp
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--style", default="legacy", choices=["legacy", "warm"])
     return parser.parse_args()
 
 
@@ -48,6 +49,30 @@ def apply_chin_preserving_feather(patch: Image.Image, erode_px: int = 3) -> Imag
     new_alpha = np.minimum(alpha.astype(np.float32), blurred).clip(0, 255).astype(np.uint8)
     arr[:, :, 3] = new_alpha
     return Image.fromarray(arr, mode="RGBA")
+
+
+def warm_shy_blush(patch: Image.Image) -> Image.Image:
+    opacity = Image.new("L", patch.size)
+    drawing = ImageDraw.Draw(opacity)
+    for x, y in ((48, 113), (108, 110)):
+        drawing.ellipse((x - 12, y - 5, x + 12, y + 5), fill=92)
+    opacity = opacity.filter(ImageFilter.GaussianBlur(3))
+    visible = np.minimum(np.asarray(opacity), np.asarray(patch.getchannel("A")))
+    tint = Image.new("RGBA", patch.size, "#db8889")
+    tint.putalpha(Image.fromarray(visible))
+    result = patch.copy()
+    result.alpha_composite(tint)
+    return result
+
+
+def lighten_fringe_over_eye(mask: Image.Image) -> Image.Image:
+    pixels = np.array(mask, dtype=np.float32)
+    height, width = pixels.shape[:2]
+    y, x = np.mgrid[:height, :width]
+    softness = np.exp(-((x - 54) / 22)**2 - ((y - 84) / 14)**2)
+    hair = (pixels[:, :, 0] > 145) & (pixels[:, :, 0] - pixels[:, :, 1] > 21)
+    pixels[:, :, 3] *= 1 - .27 * softness * hair
+    return Image.fromarray(pixels.astype(np.uint8))
 
 
 def composite_sandwich(
@@ -158,14 +183,7 @@ def render_proof_sheet(
         paste_cell(1, c, comp.crop(crop_box), vid)
 
     # Row 2: Emotion plates + surprised ground-truth check
-    row2 = [
-        "happy_closed",
-        "happy_mouth_round",
-        "troubled_closed",
-        "shy_closed",
-        "surprised_closed",
-        "surprised_mouth_open",
-    ]
+    row2 = ["ordinary_closed", "happy_closed", "thinking_closed", "shy_closed", "sleepy_closed", "surprised_closed"]
     for c, vid in enumerate(row2):
         comp = composite_sandwich(base_rgba, patches[vid], fg_mask, crop_origin)
         paste_cell(2, c, comp.crop(crop_box), vid)
@@ -247,7 +265,7 @@ let blinkFramesLeft = 0;
 let nextBlinkAt = performance.now() + 2600;
 let tick = 0;
 
-const emotions = ['ordinary', 'happy', 'troubled', 'shy', 'surprised'];
+const emotions = ['ordinary', 'happy', 'thinking', 'shy', 'sleepy', 'surprised'];
 const emoWrap = document.getElementById('emotions');
 for (const e of emotions) {{
   const b = document.createElement('button');
@@ -337,6 +355,8 @@ def main() -> None:
     # 1. Crop & hash fg_mask
     fg_raw = atlas_dir / "raw" / "fg_mask.png"
     fg_mask = resize_premultiplied_crop(fg_raw, crop_box)
+    if args.style == "warm":
+        fg_mask = lighten_fringe_over_eye(fg_mask)
     fg_out = atlas_dir / atlas_doc["fg_mask"]["file"]
     fg_mask.save(fg_out)
     atlas_doc["fg_mask"]["sha256"] = hashlib.sha256(fg_out.read_bytes()).hexdigest()
@@ -347,6 +367,8 @@ def main() -> None:
         raw_p = atlas_dir / "raw" / "patches" / f"{vid}.png"
         cropped = resize_premultiplied_crop(raw_p, crop_box)
         feathered = apply_chin_preserving_feather(cropped, erode_px=3)
+        if args.style == "warm" and vdef["emotion"] == "shy":
+            feathered = warm_shy_blush(feathered)
         out_p = atlas_dir / vdef["file"]
         feathered.save(out_p)
         vdef["sha256"] = hashlib.sha256(out_p.read_bytes()).hexdigest()
@@ -363,11 +385,10 @@ def main() -> None:
     presets = json.loads((PIPELINE_DIR / "face-presets-d10.json").read_text(encoding="utf-8"))
     for vid in presets["ground_truth_variants"]:
         gt_out = gt_dir / f"{vid}_rgba.png"
-        base_comp.compose_frame(
-            gt_dir / f"{vid}_beauty.png",
-            gt_dir / f"{vid}_matte.png",
-            gt_out,
-        )
+        if args.style == "warm":
+            base_comp.compose_warm_frame(gt_dir / f"{vid}_beauty.png", gt_out)
+        else:
+            base_comp.compose_frame(gt_dir / f"{vid}_beauty.png", gt_dir / f"{vid}_matte.png", gt_out)
         gt_im = Image.open(gt_out).convert("RGBA")
         gt_rgba_map[vid] = gt_im
         sandwich = composite_sandwich(base_rgba, patches[vid], fg_mask, (x0, y0))
