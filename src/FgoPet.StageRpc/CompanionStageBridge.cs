@@ -17,7 +17,9 @@ public sealed class CompanionStageBridge(
     TimeProvider? time = null, Func<string>? proactiveRemind = null) : IStageRpcApplication, ICompanionStageBridge
 {
     private readonly TimeProvider clock = time ?? TimeProvider.System;
-    private readonly ConcurrentDictionary<(string Role, string Letter), string> drafts = new();
+    private readonly ConcurrentDictionary<(string? Backend, string Role, string Letter), string> drafts = new();
+    private static readonly string[] Backends = ["hermes", "dsh"];
+    private readonly ConcurrentDictionary<string, string> offlineBackends = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim synchronize = new(1);
     private readonly SemaphoreSlim refresh = new(1);
     private IStageRpcAdapterChannel? active;
@@ -35,7 +37,7 @@ public sealed class CompanionStageBridge(
     {
         if (identityProvider().RoleId != roleId || !StageProtocol.ValidId(id)) return;
         var now = clock.GetUtcNow();
-        mirrors.UpdateJournal(roleId, JsonSerializer.SerializeToElement(new
+        CurrentMirror(roleId).UpdateJournal(roleId, JsonSerializer.SerializeToElement(new
         {
             id = "pro_" + id[..Math.Min(120, id.Length)], roleId, chapter = "diary",
             title = "桌边手记", bodyMarkdown = text, createdAtUtc = now, updatedAtUtc = now,
@@ -44,6 +46,65 @@ public sealed class CompanionStageBridge(
 
     private IStageRpcAdapterChannel? Channel =>
         Volatile.Read(ref active) is { IsConnected: true } connected ? connected : null;
+
+    private string? CurrentBackend(string roleId)
+    {
+        if (Channel is { } connected)
+            return Backend(connected.Adapter.HarnessKind);
+        return Backend(offlineBackends.GetOrAdd(roleId, id => Backends.Select(name => (Name: name, Date: NewestMirrorDate(mirrors.ForBackend(name), id)))
+            .Where(item => item.Date != DateTimeOffset.MinValue).OrderByDescending(item => item.Date)
+            .Select(item => item.Name).FirstOrDefault() ?? ""));
+    }
+
+    private static DateTimeOffset NewestMirrorDate(StageOfflineMirrors mirror, string roleId)
+        => mirror.LastSnapshotChange(roleId);
+
+    private static string? Backend(string? harness) => harness is "hermes" or "dsh" ? harness : null;
+
+    private StageOfflineMirrors CurrentMirror(string roleId) => mirrors.ForBackend(CurrentBackend(roleId));
+
+    public string[] ReadableMirrorBackends()
+    {
+        string roleId = identityProvider().RoleId;
+        string? current = CurrentBackend(roleId);
+        return Backends.Append("legacy").Where(name => name != (current ?? "legacy") &&
+            NewestMirrorDate(mirrors.ForBackend(Backend(name)), roleId) != DateTimeOffset.MinValue)
+            .ToArray();
+    }
+
+    public IReadOnlyList<JsonElement> ReadJournalMirror(string backend) =>
+        backend is "hermes" or "dsh" or "legacy" ? mirrors.ForBackend(Backend(backend)).ReadJournal(identityProvider().RoleId) : [];
+
+    public bool HasUnreadJournal()
+    {
+        var roleId = identityProvider().RoleId;
+        return CurrentMirror(roleId).HasUnreadJournal(roleId);
+    }
+
+    public void MarkJournalRead()
+    {
+        var roleId = identityProvider().RoleId;
+        CurrentMirror(roleId).MarkJournalRead(roleId);
+    }
+
+    public async Task<bool> RecordTopicFeedbackAsync(string id, string choice, CancellationToken token)
+    {
+        var roleId = identityProvider().RoleId;
+        var channel = Channel;
+        if (channel is not { Adapter: { HarnessKind: "hermes", Tier: StageAdapterTier.L3 } } ||
+            choice is not ("more" or "less") || !ReadJournal("topics").Any(entry => Field(entry, "id") == id))
+            return false;
+        var receipt = await channel.RequestAsync("journal.topic.feedback", new { roleId, entryId = id, choice }, token);
+        return receipt.Ok;
+    }
+
+    public CompanionStageLetterResult ReadLetterMirror(string backend, string action, JsonElement payload)
+    {
+        if (backend is not ("hermes" or "dsh" or "legacy") || action is not ("letter.history.list" or "letter.history.get"))
+            return new(false, null, "INVALID_REQUEST");
+        var result = ReadOfflineLetter(mirrors.ForBackend(Backend(backend)), identityProvider().RoleId, action, payload);
+        return new(result.Ok, result.Data is null ? null : JsonSerializer.SerializeToElement(result.Data, StageProtocol.Json), result.Error?.Code);
+    }
 
     public CompanionStageViewState GetViewState()
     {
@@ -57,7 +118,8 @@ public sealed class CompanionStageBridge(
     public IReadOnlyList<JsonElement> ReadJournal(string? chapter = null)
     {
         var role = identityProvider();
-        return mirrors.ReadJournal(role.RoleId, chapter, Overlays(profiles.Read(role.RoleId)));
+        var backend = CurrentBackend(role.RoleId);
+        return mirrors.ForBackend(backend).ReadJournal(role.RoleId, chapter, Overlays(profiles.Read(role.RoleId), backend));
     }
 
     public bool TryUpdateProfile(string roleId, long expectedRevision, CompanionIdentityOverlay identity,
@@ -75,7 +137,7 @@ public sealed class CompanionStageBridge(
         if (current.RoleId == roleId && Channel is { Adapter.Tier: StageAdapterTier.L3 } channel)
         {
             channel.TryPublish("persona.sync", current.Persona);
-            channel.TryPublish("profile.sync", ProfilePayload(profiles.Read(roleId)));
+            channel.TryPublish("profile.sync", ProfilePayload(profiles.Read(roleId), Backend(channel.Adapter.HarnessKind)));
         }
         return true;
     }
@@ -87,9 +149,20 @@ public sealed class CompanionStageBridge(
             CurrentLetter(role), role.PresentationMode, proactiveRemind?.Invoke() ?? "bubble");
     }
 
+    public StageActiveSnapshot GetSnapshot(StageAdapterConnection adapter)
+    {
+        var role = identityProvider();
+        var backend = Backend(adapter.HarnessKind);
+        var letter = mirrors.ForBackend(backend).ReadLetters(role.RoleId).Items
+            .FirstOrDefault(item => item.Status == "active")?.LetterId ?? role.InitialLetterId;
+        return new(role.Persona, ProfilePayload(profiles.Read(role.RoleId), backend), role.MainChannelId,
+            letter, role.PresentationMode, proactiveRemind?.Invoke() ?? "bubble");
+    }
+
     public async Task OnConnectedAsync(IStageRpcAdapterChannel channel, CancellationToken cancellationToken)
     {
         Volatile.Write(ref active, channel);
+        offlineBackends[identityProvider().RoleId] = Backend(channel.Adapter.HarnessKind) ?? "";
         if (channel.Adapter.Tier != StageAdapterTier.L3) return;
         var role = identityProvider();
         await SyncProfileAsync(channel, role, cancellationToken).ConfigureAwait(false);
@@ -97,14 +170,15 @@ public sealed class CompanionStageBridge(
     }
 
     public string GetDraft(string roleId, string letterId) =>
-        drafts.TryGetValue((roleId, letterId), out var draft) ? draft : "";
+        drafts.TryGetValue((CurrentBackend(roleId), roleId, letterId), out var draft) ? draft : "";
 
     public void SaveDraft(string roleId, string letterId, string draft)
     {
         if (!StageProtocol.ValidId(roleId) || !StageProtocol.ValidId(letterId) || draft.Length > 16000)
             throw new ArgumentException("Invalid draft.");
-        if (draft.Length == 0) drafts.TryRemove((roleId, letterId), out _);
-        else drafts[(roleId, letterId)] = draft;
+        var key = (CurrentBackend(roleId), roleId, letterId);
+        if (draft.Length == 0) drafts.TryRemove(key, out _);
+        else drafts[key] = draft;
     }
 
     public bool TrySendLetter(object payload) => TryPublishLetter("letter.send", payload);
@@ -136,18 +210,20 @@ public sealed class CompanionStageBridge(
     {
         var role = identityProvider();
         var profile = profiles.Read(role.RoleId);
-        var entry = mirrors.ReadJournal(role.RoleId, "memo", Overlays(profile))
+        var backend = CurrentBackend(role.RoleId);
+        var mirror = mirrors.ForBackend(backend);
+        var entry = mirror.ReadJournal(role.RoleId, "memo", Overlays(profile, backend))
             .FirstOrDefault(item => Field(item, "id") == entryId);
         if (entry.ValueKind == JsonValueKind.Undefined) throw new KeyNotFoundException("MEMO_NOT_FOUND");
-        var correction = new CompanionMemoryCorrection($"cor_{Guid.NewGuid():N}", entryId,
+        var correction = new CompanionMemoryCorrection($"cor_{(backend is null ? "" : backend + "_")}{Guid.NewGuid():N}", entryId,
             correctedFact is null ? "delete" : "correct", Field(entry, "originalClaim") ?? Field(entry, "bodyMarkdown")!,
             correctedFact, clock.GetUtcNow(), "pending_sync");
         cancellationToken.ThrowIfCancellationRequested();
         if (!profiles.TrySave(profile with { MemoryCorrections = [.. profile.MemoryCorrections, correction] }, profile.Revision))
             throw new InvalidOperationException("PROFILE_CONFLICT");
-        var overlays = Overlays(profiles.Read(role.RoleId));
-        mirrors.ReplaceJournal(role.RoleId, mirrors.ReadJournal(role.RoleId), overlays);
-        if (Channel is { Adapter.Tier: StageAdapterTier.L3 } channel)
+        var overlays = Overlays(profiles.Read(role.RoleId), backend);
+        mirror.ReplaceJournal(role.RoleId, mirror.ReadJournal(role.RoleId), overlays);
+        if (Channel is { Adapter.Tier: StageAdapterTier.L3 } channel && Backend(channel.Adapter.HarnessKind) == backend)
             await SyncProfileAsync(channel, role, cancellationToken).ConfigureAwait(false);
     }
 
@@ -180,21 +256,23 @@ public sealed class CompanionStageBridge(
     {
         string? target = Field(request.Payload, "roleId") ?? request.Query?.GetValueOrDefault("roleId");
         if (target != role.RoleId) return StageRpcResult.Invalid();
-        var overlays = Overlays(profiles.Read(role.RoleId));
+        var backend = Backend(request.Adapter.HarnessKind);
+        var mirror = mirrors.ForBackend(backend);
+        var overlays = Overlays(profiles.Read(role.RoleId), backend);
         switch (request.Action)
         {
             case "journal.list":
-                return StageRpcResult.Success(mirrors.ReadJournal(role.RoleId, request.Query?.GetValueOrDefault("chapter"), overlays));
+                return StageRpcResult.Success(mirror.ReadJournal(role.RoleId, request.Query?.GetValueOrDefault("chapter"), overlays));
             case "journal.upsert":
-                mirrors.UpdateJournal(role.RoleId, request.Payload, overlays);
+                mirror.UpdateJournal(role.RoleId, request.Payload, overlays);
                 return StageRpcResult.Success();
             case "journal.sync-snapshot":
                 if (!request.Payload.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
                     return StageRpcResult.Invalid();
-                mirrors.ReplaceJournal(role.RoleId, entries.EnumerateArray().ToArray(), overlays);
+                mirror.ReplaceJournal(role.RoleId, entries.EnumerateArray().ToArray(), overlays);
                 return StageRpcResult.Success();
             case "journal.remove" when request.ResourceId is not null:
-                mirrors.RemoveJournalEntry(role.RoleId, request.ResourceId);
+                mirror.RemoveJournalEntry(role.RoleId, request.ResourceId);
                 return StageRpcResult.Success();
             default: return StageRpcResult.Invalid();
         }
@@ -247,7 +325,7 @@ public sealed class CompanionStageBridge(
             Field(payload, "mainChannelId") is { } main && main != role.MainChannelId) return StageRpcResult.Invalid();
         if (channel is null || channel.Adapter.Tier != StageAdapterTier.L3)
             return action is "letter.history.list" or "letter.history.get"
-                ? ReadOfflineLetter(role.RoleId, action, payload)
+                ? ReadOfflineLetter(CurrentMirror(role.RoleId), role.RoleId, action, payload)
                 : channel is null ? StageRpcResult.Offline() : StageRpcResult.Unsupported();
         if (action == "letter.history.continue")
         {
@@ -257,6 +335,8 @@ public sealed class CompanionStageBridge(
             payload = JsonSerializer.SerializeToElement(fields, StageProtocol.Json);
         }
 
+        var backend = Backend(channel.Adapter.HarnessKind);
+        var mirror = mirrors.ForBackend(backend);
         var result = await channel.RequestAsync(action, payload, cancellationToken).ConfigureAwait(false);
         if (!result.Ok || action == "letter.history.list") return result;
         if (action == "letter.history.get")
@@ -264,7 +344,7 @@ public sealed class CompanionStageBridge(
             if (Field(payload, "letterId") is { } letterId &&
                 result.Data is JsonElement { ValueKind: JsonValueKind.Object } data &&
                 data.TryGetProperty("turns", out var turns) && turns.ValueKind == JsonValueKind.Array)
-                mirrors.CacheLetterTurns(role.RoleId, channel.Adapter.AdapterId, letterId, turns.EnumerateArray().ToArray());
+                mirror.CacheLetterTurns(role.RoleId, channel.Adapter.AdapterId, letterId, turns.EnumerateArray().ToArray());
             return result;
         }
         if (result.Data is not JsonElement { ValueKind: JsonValueKind.Object } receipt ||
@@ -280,25 +360,26 @@ public sealed class CompanionStageBridge(
         if (action != "letter.history.delete" && Field(receipt, "mainChannelId") != role.MainChannelId ||
             action == "letter.history.delete" && (deleted is null || deleted != Field(payload, "letterId")))
             return StageRpcResult.Invalid();
-        if (!mirrors.ApplyLetterRevision(role.RoleId, channel.Adapter.AdapterId, role.MainChannelId, revision, affected, deleted))
+        if (!mirror.ApplyLetterRevision(role.RoleId, channel.Adapter.AdapterId, role.MainChannelId, revision, affected, deleted))
         {
             await RefreshIndexAsync(channel, role, cancellationToken).ConfigureAwait(false);
-            if (mirrors.ReadLetters(role.RoleId).IndexRevision < revision)
+            if (mirror.ReadLetters(role.RoleId).IndexRevision < revision)
                 return StageRpcResult.Failure(409, "LETTER_REVISION_CONFLICT", "The adapter revision is not available in the mirror.", true);
         }
-        if (deleted is not null) drafts.TryRemove((role.RoleId, deleted), out _);
+        if (deleted is not null) drafts.TryRemove((backend, role.RoleId, deleted), out _);
         return result;
     }
 
     private async Task RefreshIndexAsync(IStageRpcAdapterChannel channel, StageRoleIdentity role, CancellationToken token)
     {
+        var mirror = mirrors.ForBackend(Backend(channel.Adapter.HarnessKind));
         var result = await channel.RequestAsync("letter.history.list", new { roleId = role.RoleId, limit = 50 }, token)
             .ConfigureAwait(false);
         if (!result.Ok || result.Data is not JsonElement { ValueKind: JsonValueKind.Object } data ||
             !data.TryGetProperty("indexRevision", out var revision) || revision.ValueKind != JsonValueKind.Number ||
             !revision.TryGetInt64(out long value) || !data.TryGetProperty("items", out var list) ||
             list.ValueKind != JsonValueKind.Array) return;
-        var previous = mirrors.ReadLetters(role.RoleId);
+        var previous = mirror.ReadLetters(role.RoleId);
         var items = (list.Deserialize<StageLetterIndexItem[]>(StageProtocol.Json) ?? [])
             .OrderByDescending(item => item.Status == "active").ThenByDescending(item => item.UpdatedAtUtc)
             .Take(50).ToArray();
@@ -310,7 +391,7 @@ public sealed class CompanionStageBridge(
                 ? item with { Turns = old.Turns } : item).ToArray();
         }
         if (!channel.IsConnected || identityProvider().RoleId != role.RoleId) return;
-        if (!mirrors.ReplaceLetters(role.RoleId, new(channel.Adapter.AdapterId, role.MainChannelId, value, items))) return;
+        if (!mirror.ReplaceLetters(role.RoleId, new(channel.Adapter.AdapterId, role.MainChannelId, value, items))) return;
 
         await Parallel.ForEachAsync(items.Take(10).Where(item => item.TurnCount > 0 && item.Turns is null),
             new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = token },
@@ -323,11 +404,11 @@ public sealed class CompanionStageBridge(
                 if (detail is not { Ok: true, Data: JsonElement { ValueKind: JsonValueKind.Object } letter } ||
                     !letter.TryGetProperty("turns", out var turns) || turns.ValueKind != JsonValueKind.Array ||
                     !channel.IsConnected || identityProvider().RoleId != role.RoleId) return;
-                mirrors.CacheLetterTurns(role.RoleId, channel.Adapter.AdapterId, item.LetterId, turns.EnumerateArray().ToArray());
+                mirror.CacheLetterTurns(role.RoleId, channel.Adapter.AdapterId, item.LetterId, turns.EnumerateArray().ToArray());
             }).ConfigureAwait(false);
     }
 
-    private StageRpcResult ReadOfflineLetter(string roleId, string action, JsonElement payload)
+    private static StageRpcResult ReadOfflineLetter(StageOfflineMirrors mirrors, string roleId, string action, JsonElement payload)
     {
         var snapshot = mirrors.ReadLetters(roleId);
         if (action == "letter.history.get")
@@ -360,9 +441,10 @@ public sealed class CompanionStageBridge(
         try
         {
             var profile = profiles.Read(role.RoleId);
+            var backend = Backend(channel.Adapter.HarnessKind);
             channel.TryPublish("persona.sync", role.Persona);
-            channel.TryPublish("profile.sync", ProfilePayload(profile));
-            foreach (var correction in profile.MemoryCorrections.Where(item => item.SyncState == "pending_sync")
+            channel.TryPublish("profile.sync", ProfilePayload(profile, backend));
+            foreach (var correction in profile.MemoryCorrections.Where(item => item.SyncState == "pending_sync" && OwnsCorrection(item, backend))
                          .OrderBy(item => item.UpdatedAtUtc))
             {
                 var result = correction.Action == "delete"
@@ -381,23 +463,28 @@ public sealed class CompanionStageBridge(
             }
             var confirmed = profiles.Read(role.RoleId);
             if (profile.Revision != confirmed.Revision)
-                channel.TryPublish("profile.sync", ProfilePayload(confirmed));
+                channel.TryPublish("profile.sync", ProfilePayload(confirmed, backend));
         }
         finally { synchronize.Release(); }
     }
 
-    private string CurrentLetter(StageRoleIdentity role) => mirrors.ReadLetters(role.RoleId).Items
+    private string CurrentLetter(StageRoleIdentity role) => CurrentMirror(role.RoleId).ReadLetters(role.RoleId).Items
         .FirstOrDefault(item => item.Status == "active")?.LetterId ?? role.InitialLetterId;
 
-    private static StageMemoOverlay[] Overlays(CompanionRelationshipProfileV1 profile) => profile.MemoryCorrections
+    private static bool OwnsCorrection(CompanionMemoryCorrection correction, string? backend) =>
+        backend is null ? !Backends.Any(name => correction.CorrectionId.StartsWith("cor_" + name + "_", StringComparison.Ordinal)) :
+            correction.CorrectionId.StartsWith("cor_" + backend + "_", StringComparison.Ordinal);
+
+    private static StageMemoOverlay[] Overlays(CompanionRelationshipProfileV1 profile, string? backend) => profile.MemoryCorrections
+        .Where(item => OwnsCorrection(item, backend))
         .Select(item => new StageMemoOverlay(item.EntryId, item.WrongClaim, item.CorrectedFact, item.UpdatedAtUtc,
             item.SyncState == "pending_sync")).ToArray();
 
-    private static object ProfilePayload(CompanionRelationshipProfileV1 profile) => new
+    private static object ProfilePayload(CompanionRelationshipProfileV1 profile, string? backend = null) => new
     {
         profile.SchemaVersion, profile.RoleId, profile.Revision, profile.UpdatedAtUtc, profile.IdentityOverlay,
         profile.RelationshipState, profile.ConfirmedPreferences, profile.ProactivePreferences,
-        memoryCorrections = profile.MemoryCorrections.Select(item => new
+        memoryCorrections = profile.MemoryCorrections.Where(item => OwnsCorrection(item, backend)).Select(item => new
         {
             item.CorrectionId, item.Action, item.WrongClaim, item.CorrectedFact, item.UpdatedAtUtc, item.SyncState,
         }).ToArray(),

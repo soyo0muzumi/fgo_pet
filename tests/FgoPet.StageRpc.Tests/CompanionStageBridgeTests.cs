@@ -92,6 +92,40 @@ public sealed class CompanionStageBridgeTests : IDisposable
             (_, _) => ValueTask.FromResult(StageRpcResult.Failure(403, "CAPABILITY_NOT_SUPPORTED", "Fixture.")));
 
     [Fact]
+    public async Task Switching_backends_keeps_identical_letter_and_memo_ids_in_separate_mirrors()
+    {
+        var profiles = new JsonCompanionProfileStore(root);
+        var mirrors = new StageOfflineMirrors(root);
+        var bridge = Create(profiles, mirrors);
+        var now = DateTimeOffset.UtcNow;
+        var hermes = new FixtureAdapter((_, _) => StageRpcResult.Success(), "hermes");
+        var dsh = new FixtureAdapter((_, _) => StageRpcResult.Success(), "dsh");
+        foreach (var channel in new[] { hermes, dsh })
+        {
+            var name = channel.Adapter.HarnessKind;
+            var active = new StageLetterIndexItem(name + "_letter", name + " letter", "", "active", now, 0);
+            mirrors.ForBackend(name).ReplaceLetters(Role, new("fixture", MainChannel, 1, [active]));
+            await bridge.OnConnectedAsync(channel, default);
+            var answer = await bridge.ExecuteAsync(new("journal.upsert", JsonSerializer.SerializeToElement(new
+            {
+                roleId = Role, chapter = "memo", id = "shared_id", title = "Fixture", bodyMarkdown = name, updatedAtUtc = now,
+            }), channel.Adapter), default);
+            Assert.True(answer.Ok);
+            bridge.SaveDraft(Role, "shared_letter", name + " draft");
+        }
+        Assert.Equal("dsh_letter", bridge.GetViewState().ActiveLetterId);
+        Assert.Equal("hermes_letter", bridge.GetSnapshot(hermes.Adapter).ActiveLetterId);
+        Assert.Equal("dsh draft", bridge.GetDraft(Role, "shared_letter"));
+        Assert.Equal("dsh", Assert.Single(bridge.ReadJournal()).GetProperty("bodyMarkdown").GetString());
+        Assert.Equal("hermes", Assert.Single(bridge.ReadJournalMirror("hermes")).GetProperty("bodyMarkdown").GetString());
+        await bridge.CorrectMemoAsync("shared_id", "DSH only", default);
+        await bridge.OnConnectedAsync(hermes, default);
+        Assert.Equal("hermes draft", bridge.GetDraft(Role, "shared_letter"));
+        Assert.Equal("hermes", Assert.Single(bridge.ReadJournal()).GetProperty("bodyMarkdown").GetString());
+        Assert.DoesNotContain(hermes.Requests, request => request.Action == "journal.memo.corrected");
+    }
+
+    [Fact]
     public async Task Reconnect_prefetches_recent_transcripts_for_offline_search()
     {
         var profiles = new JsonCompanionProfileStore(root);
@@ -124,9 +158,9 @@ public sealed class CompanionStageBridgeTests : IDisposable
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 
-    private sealed class FixtureAdapter(Func<string, JsonElement, StageRpcResult> execute) : IStageRpcAdapterChannel
+    private sealed class FixtureAdapter(Func<string, JsonElement, StageRpcResult> execute, string harness = "fixture") : IStageRpcAdapterChannel
     {
-        public StageAdapterConnection Adapter { get; } = new("fixture", "Fixture", "1.0", "fixture", StageAdapterTier.L3,
+        public StageAdapterConnection Adapter { get; } = new("fixture", "Fixture", "1.0", harness, StageAdapterTier.L3,
             new(true, true, true, true, new(true, true), true, true, true, true, null), null, null);
         public bool IsConnected { get; set; } = true;
         internal List<(string Action, JsonElement Payload)> Requests { get; } = [];

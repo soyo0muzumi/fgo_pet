@@ -88,6 +88,13 @@ public sealed class StageCompanionTests
         Assert.Equal(.4, coordinator.Snapshot.MouthLevel);
         coordinator.SetMouthLevel(null);
         Assert.Equal(StageAnimationPriority.Idle, coordinator.Snapshot.Priority);
+        coordinator.SetLocalAction("greet_proactive");
+        Assert.Equal("greet_proactive", coordinator.Snapshot.ActionId);
+        coordinator.SetLocalAction("greet_ack");
+        Assert.Equal("greet_ack", coordinator.Snapshot.ActionId);
+        coordinator.SetLocalAction("greet_exit");
+        Assert.Equal("greet_exit", coordinator.Snapshot.ActionId);
+        coordinator.SetLocalAction(null);
         clock.Now += TimeSpan.FromSeconds(4);
         Assert.True(coordinator.TryPerform(new("thinking")));
         clock.Now += TimeSpan.FromSeconds(4);

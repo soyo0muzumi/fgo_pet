@@ -185,7 +185,7 @@ public sealed class StageRpcHost : IAsyncDisposable
             return StageRpcResult.Failure(400, "PROTOCOL_VERSION_UNSUPPORTED", "No common Stage RPC protocol version.");
         if (hello.Negotiate() is not { } adapter)
             return StageRpcResult.Invalid();
-        var snapshot = application.GetSnapshot();
+        var snapshot = application.GetSnapshot(adapter);
         if (adapter.Tier < StageAdapterTier.L3)
             snapshot = snapshot with { Persona = new { }, RelationshipProfile = null };
         lock (state)

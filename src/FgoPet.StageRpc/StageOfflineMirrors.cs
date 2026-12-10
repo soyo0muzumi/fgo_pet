@@ -5,7 +5,7 @@ namespace FgoPet.StageRpc;
 
 public sealed record StageLetterIndexItem(string LetterId, string Title, string Preview, string Status,
     DateTimeOffset UpdatedAtUtc, int TurnCount, string? ResumedFromLetterId = null,
-    string? ResumedFromTitle = null, JsonElement[]? Turns = null);
+    string? ResumedFromTitle = null, JsonElement[]? Turns = null, string? Recap = null);
 
 public sealed record StageLettersMirror(string AdapterId, string MainChannelId, long IndexRevision,
     IReadOnlyList<StageLetterIndexItem> Items)
@@ -22,18 +22,70 @@ public sealed class StageOfflineMirrors
     private const int MaxItems = 500;
     private const int MaxDocumentBytes = 16 * 1024 * 1024;
     private readonly string profileRoot;
-    private readonly object gate = new();
+    private readonly object gate;
+    private readonly string? backend;
+    private readonly Dictionary<string, StageOfflineMirrors> partitions = new(StringComparer.Ordinal);
 
     public StageOfflineMirrors(string stageRoot)
     {
         if (!Path.IsPathFullyQualified(stageRoot)) throw new ArgumentException("An absolute stage root is required.", nameof(stageRoot));
         profileRoot = Path.Combine(stageRoot, "profile");
+        gate = new object();
+    }
+
+    private StageOfflineMirrors(string profileRoot, object gate, string backend) =>
+        (this.profileRoot, this.gate, this.backend) = (profileRoot, gate, backend);
+
+    public StageOfflineMirrors ForBackend(string? name)
+    {
+        if (name is not ("hermes" or "dsh")) return this;
+        lock (gate)
+        {
+            if (!partitions.TryGetValue(name, out var partition))
+                partitions.Add(name, partition = new StageOfflineMirrors(profileRoot, gate, name));
+            return partition;
+        }
     }
 
     public StageLettersMirror ReadLetters(string roleId)
     {
         lock (gate) return Read<StageLettersMirror>(PathFor(roleId, "letters-mirror.json")) ?? StageLettersMirror.Empty;
     }
+
+    public DateTimeOffset LastSnapshotChange(string roleId)
+    {
+        lock (gate)
+        {
+            var letters = File.GetLastWriteTimeUtc(PathFor(roleId, "letters-mirror.json"));
+            var journal = File.GetLastWriteTimeUtc(PathFor(roleId, "journal-mirror.json"));
+            if (letters.Year < 1900 && journal.Year < 1900) return DateTimeOffset.MinValue;
+            return new DateTimeOffset(letters > journal ? letters : journal);
+        }
+    }
+
+    public bool HasUnreadJournal(string roleId)
+    {
+        lock (gate)
+        {
+            var seen = Read<JournalRead>(PathFor(roleId, "journal-read.json"))?.Through ?? DateTimeOffset.MinValue;
+            return ReadJournal(roleId).Any(entry => String(entry, "chapter") is "diary" or "topics" && UpdatedAt(entry) > seen);
+        }
+    }
+
+    public void MarkJournalRead(string roleId)
+    {
+        lock (gate)
+        {
+            var through = ReadJournal(roleId).Where(entry => String(entry, "chapter") is "diary" or "topics")
+                .Select(UpdatedAt).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
+            if (through == DateTimeOffset.MinValue) return;
+            var path = PathFor(roleId, "journal-read.json");
+            if (through > (Read<JournalRead>(path)?.Through ?? DateTimeOffset.MinValue))
+                Write(path, new JournalRead(through));
+        }
+    }
+
+    private sealed record JournalRead(DateTimeOffset Through);
 
     public bool ReplaceLetters(string roleId, StageLettersMirror snapshot)
     {
@@ -197,8 +249,11 @@ public sealed class StageOfflineMirrors
                                 stem.StartsWith("LPT", StringComparison.Ordinal)) && char.IsAsciiDigit(stem[3]))
             throw new ArgumentException("Invalid role identifier.", nameof(roleId));
         var role = Path.Combine(profileRoot, roleId);
-        var path = Path.Combine(role, file);
-        foreach (string current in new[] { profileRoot, role, path })
+        var backends = Path.Combine(role, "backends");
+        var directory = backend is null ? role : Path.Combine(backends, backend);
+        var path = Path.Combine(directory, file);
+        var paths = backend is null ? new[] { profileRoot, role, path } : [profileRoot, role, backends, directory, path];
+        foreach (string current in paths)
         {
             try
             {

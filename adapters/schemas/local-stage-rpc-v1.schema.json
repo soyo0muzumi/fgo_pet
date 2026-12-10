@@ -601,7 +601,9 @@
         },
         "reason": {
           "enum": [
-            "user_tear"
+            "user_tear",
+            "idle_timeout",
+            "day_rollover"
           ]
         }
       },
@@ -1237,6 +1239,16 @@
       ],
       "additionalProperties": false
     },
+    "journal.topic.feedback": {
+      "type": "object",
+      "properties": {
+        "roleId": { "$ref": "#/$defs/id" },
+        "entryId": { "$ref": "#/$defs/id" },
+        "choice": { "enum": ["more", "less"] }
+      },
+      "required": ["roleId", "entryId", "choice"],
+      "additionalProperties": false
+    },
     "envelope": {
       "type": "object",
       "properties": {
@@ -1634,6 +1646,25 @@
                   {
                     "$ref": "#/$defs/receipt"
                   }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "journal.topic.feedback"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "anyOf": [
+                  { "$ref": "#/$defs/journal.topic.feedback" },
+                  { "$ref": "#/$defs/receipt" }
                 ]
               }
             }

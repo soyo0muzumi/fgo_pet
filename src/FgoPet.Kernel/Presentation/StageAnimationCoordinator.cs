@@ -83,7 +83,7 @@ public sealed class StageAnimationCoordinator(TimeProvider? time = null)
 
     public void SetLocalAction(string? action)
     {
-        if (action is not (null or "walk-drawer" or "run" or "catch" or "sit" or "sleep"))
+        if (action is not (null or "walk-drawer" or "run" or "catch" or "sit" or "sleep" or "react_touch" or "greet_proactive" or "greet_ack" or "greet_exit"))
             throw new ArgumentException("Unknown desktop action.", nameof(action));
         lock (gate) localAction = action;
     }

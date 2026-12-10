@@ -64,6 +64,7 @@ public sealed record StageRpcResult(bool Ok, object? Data, StageRpcError? Error,
 public interface IStageRpcApplication
 {
     StageActiveSnapshot GetSnapshot();
+    StageActiveSnapshot GetSnapshot(StageAdapterConnection adapter) => GetSnapshot();
     ValueTask<StageRpcResult> ExecuteAsync(StageRpcRequest request, CancellationToken cancellationToken);
     Task OnConnectedAsync(IStageRpcAdapterChannel channel, CancellationToken cancellationToken) => Task.CompletedTask;
 }
@@ -144,7 +145,7 @@ internal static class StageProtocol
             => StageAdapterTier.L2,
         "persona.sync" or "profile.sync" or "letter.tear" or "letter.history.list" or "letter.history.get"
             or "letter.history.continue" or "letter.history.delete" or "journal.list" or "journal.upsert"
-            or "journal.remove" or "journal.sync-snapshot" or "journal.memo.corrected" or "journal.memo.deleted"
+            or "journal.remove" or "journal.sync-snapshot" or "journal.memo.corrected" or "journal.memo.deleted" or "journal.topic.feedback"
             => StageAdapterTier.L3,
         _ => null,
     };
@@ -156,5 +157,5 @@ internal static class StageProtocol
         or "letter.history.list" or "letter.history.get" or "letter.history.continue" or "letter.history.delete"
         or "persona.sync" or "profile.sync" or "ambient.pulse" or "ambient.proactive_ack"
         or "interaction.answer_ask" or "interaction.decide_approval" or "speech.interrupted"
-        or "journal.memo.corrected" or "journal.memo.deleted";
+        or "journal.memo.corrected" or "journal.memo.deleted" or "journal.topic.feedback";
 }
