@@ -11,7 +11,7 @@ namespace FgoPet.App.Stage;
 
 /// <summary>Projects Stage RPC operations through the existing Focus and Todo state owners.</summary>
 internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionService focus, SqliteFocusRepository focusHistory,
-    Func<string?> activeRole, Dispatcher focusDispatcher, TimeProvider clock)
+    Func<string?> activeRole, Dispatcher focusDispatcher, TimeProvider clock, Func<string, DateTimeOffset?>? readReminder = null)
 {
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
     private string? selectedTodoId;
@@ -88,9 +88,11 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
                     if (linkedSessionId != session.SessionId || selectedTodoId is not { } taskId ||
                         todo.GetTask(taskId) is not { Status: TodoStatus.Planned } task)
                         return StageRpcResult.Failure(409, "FOCUS_TODO_UNAVAILABLE", "There is no task to complete.");
-                    if (task.Steps.Any(step => !step.IsCompleted))
+                    var confirmIncomplete = request.Payload.TryGetProperty("confirmIncompleteSteps", out var confirmProp) &&
+                        confirmProp.ValueKind == JsonValueKind.True;
+                    if (task.Steps.Any(step => !step.IsCompleted) && !confirmIncomplete)
                         return StageRpcResult.Failure(409, "TODO_CONFIRM_INCOMPLETE_STEPS", "Incomplete steps require confirmation.");
-                    todo.SetCompletion(taskId, true, false, default, task.Etag);
+                    todo.SetCompletion(taskId, true, confirmIncomplete, default, task.Etag);
                     selectedTodoId = null;
                     break;
                 case "pause" when status == "running": focus.Pause(); break;
@@ -143,7 +145,7 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
                 if (String(data, "title") is not { } title) return Invalid();
                 var stepTitles = ReadSteps(data)?.Select(step => step.Title).ToArray();
                 return StageRpcResult.Success(Project(todo.CreateTask(title, String(data, "description"),
-                    Priority(data) ?? TodoPriority.Normal, DueAt(data), stepTitles, token)));
+                    Priority(data) ?? TodoPriority.Low, DueAt(data), stepTitles, token)));
             case "todo.update" when request.ResourceId is { } id && String(data, "expectedEtag") is { Length: 64 } etag:
                 var current = todo.GetTask(id, token) ?? throw new KeyNotFoundException();
                 return StageRpcResult.Success(Project(todo.UpdateTask(id, etag, String(data, "title") ?? current.Title,
@@ -193,11 +195,12 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
         return value.ValueKind == JsonValueKind.String ? value.GetString() : throw new JsonException();
     }
 
-    private static object Project(TodoTaskDetail task) => new
+    private object Project(TodoTaskDetail task) => new
     {
         task.Id, task.Etag, task.Title, task.Description, dueAtUtc = task.DueAt?.ToUniversalTime(),
         priority = task.Priority.ToString().ToLowerInvariant(), status = task.Status.ToString().ToLowerInvariant(),
         task.Steps, task.CreatedAt, task.CompletedAt,
+        remindAtUtc = readReminder?.Invoke(task.Id)?.ToUniversalTime(),
     };
 
     private static StageRpcResult Invalid() => StageRpcResult.Failure(400, "INVALID_REQUEST", "The command payload is invalid.");

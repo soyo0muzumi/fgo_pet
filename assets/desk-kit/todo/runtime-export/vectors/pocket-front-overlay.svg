@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 327" aria-hidden="true">
+          <defs>
+            <clipPath id="pocketFrontClip">
+              <path d="M 20,38 C 120,38 180,78 295,78 C 410,78 470,38 570,38 L 570,248 Q 570,285 524,285 L 66,285 Q 20,285 20,248 Z"/>
+            </clipPath>
+            <linearGradient id="pocketBellyShade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="rgba(255,248,228,0.14)"/>
+              <stop offset="45%" stop-color="rgba(255,248,228,0.02)"/>
+              <stop offset="100%" stop-color="rgba(34,48,41,0.20)"/>
+            </linearGradient>
+            <linearGradient id="gussetLeftGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="rgba(26,39,33,0.42)"/>
+              <stop offset="42%" stop-color="rgba(35,51,44,0.20)"/>
+              <stop offset="68%" stop-color="rgba(255,246,222,0.12)"/>
+              <stop offset="100%" stop-color="rgba(35,51,44,0)"/>
+            </linearGradient>
+            <linearGradient id="gussetRightGrad" x1="1" y1="0" x2="0" y2="0">
+              <stop offset="0%" stop-color="rgba(26,39,33,0.44)"/>
+              <stop offset="42%" stop-color="rgba(35,51,44,0.20)"/>
+              <stop offset="68%" stop-color="rgba(255,246,222,0.12)"/>
+              <stop offset="100%" stop-color="rgba(35,51,44,0)"/>
+            </linearGradient>
+            <linearGradient id="leatherPipingGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#7c5267"/>
+              <stop offset="48%" stop-color="#583648"/>
+              <stop offset="100%" stop-color="#3c2230"/>
+            </linearGradient>
+            <linearGradient id="tabLeatherGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#6d4759"/>
+              <stop offset="100%" stop-color="#432836"/>
+            </linearGradient>
+          </defs>
+          <g clip-path="url(#pocketFrontClip)">
+            <rect x="20" y="34" width="550" height="252" fill="url(#pocketBellyShade)"/>
+            <rect x="20" y="36" width="52" height="248" fill="url(#gussetLeftGrad)"/>
+            <path d="M 49,47 C 50,108 50,178 49,254" fill="none" stroke="rgba(24,36,30,0.36)" stroke-width="2.2"/>
+            <path d="M 51.5,47 C 52.5,108 52.5,178 51.5,254" fill="none" stroke="rgba(248,237,212,0.18)" stroke-width="1.2"/>
+            <path d="M 62,51 C 63,115 63,182 62,256" fill="none" stroke="rgba(24,36,30,0.16)" stroke-width="2.4"/>
+            <rect x="518" y="36" width="52" height="248" fill="url(#gussetRightGrad)"/>
+            <path d="M 541,47 C 540,108 540,178 541,254" fill="none" stroke="rgba(24,36,30,0.36)" stroke-width="2.2"/>
+            <path d="M 538.5,47 C 537.5,108 537.5,178 538.5,254" fill="none" stroke="rgba(248,237,212,0.18)" stroke-width="1.2"/>
+            <path d="M 528,51 C 527,115 527,182 528,256" fill="none" stroke="rgba(24,36,30,0.16)" stroke-width="2.4"/>
+            <path d="M 20,45 C 120,45 180,85 295,85 C 410,85 470,45 570,45" fill="none" stroke="rgba(24, 34, 29, 0.34)" stroke-width="9"/>
+            <g fill="none" stroke-linecap="round">
+              <path d="M 33,47.5 C 124,49.5 184,88 295,88 C 406,88 466,49.5 557,47.5" stroke="rgba(24, 34, 29, 0.46)" stroke-width="2.3" stroke-dasharray="7.5 5.5"/>
+              <path d="M 39,54.5 C 128,56.5 186,95 295,95 C 404,95 462,56.5 551,54.5" stroke="rgba(24, 34, 29, 0.42)" stroke-width="2.3" stroke-dasharray="7.5 5.5"/>
+              <path d="M 32,62 L 32,228" stroke="rgba(24, 34, 29, 0.42)" stroke-width="2.2" stroke-dasharray="7.5 5.5"/>
+              <path d="M 557,62 L 557,228" stroke="rgba(24, 34, 29, 0.42)" stroke-width="2.2" stroke-dasharray="7.5 5.5"/>
+              <path d="M 33,46.7 C 124,48.7 184,87.2 295,87.2 C 406,87.2 466,48.7 557,46.7" stroke="#efe2c2" stroke-width="1.65" stroke-dasharray="7.5 5.5"/>
+              <path d="M 39,53.7 C 128,55.7 186,94.2 295,94.2 C 404,94.2 462,55.7 551,53.7" stroke="#efe2c2" stroke-width="1.65" stroke-dasharray="7.5 5.5"/>
+              <path d="M 32,61.2 L 32,228" stroke="#ece0c0" stroke-width="1.6" stroke-dasharray="7.5 5.5"/>
+              <path d="M 557,61.2 L 557,228" stroke="#ece0c0" stroke-width="1.6" stroke-dasharray="7.5 5.5"/>
+            </g>
+          </g>
+          <path d="M 19,38 C 120,38 180,78 295,78 C 410,78 470,38 571,38" fill="none" stroke="#3a202e" stroke-width="11.5" stroke-linecap="round"/>
+          <path d="M 20,38 C 120,38 180,78 295,78 C 410,78 470,38 570,38" fill="none" stroke="url(#leatherPipingGrad)" stroke-width="7.6" stroke-linecap="round"/>
+          <path d="M 22,36.2 C 121,36.2 181,76.2 295,76.2 C 409,76.2 469,36.2 568,36.2" fill="none" stroke="rgba(255, 240, 214, 0.34)" stroke-width="1.6" stroke-linecap="round"/>
+          <g>
+            <path d="M 17,33 L 43,33 Q 51,33 51,42 L 51,57 Q 51,66 41,66 L 17,66 Z" fill="url(#tabLeatherGrad)" stroke="#381f2d" stroke-width="2.2" stroke-linejoin="round"/>
+            <path d="M 22,38 L 42,38 Q 46,38 46,43 L 46,56 Q 46,61 40,61 L 22,61" fill="none" stroke="#efe2c2" stroke-width="1.2" stroke-dasharray="4 3.5" opacity="0.88"/>
+            <circle cx="34" cy="49.5" r="4.8" fill="#d3a668" stroke="#3c2231" stroke-width="1.4"/>
+            <circle cx="32.8" cy="48.2" r="1.5" fill="#fae6b8"/>
+            <path d="M 573,33 L 547,33 Q 539,33 539,42 L 539,57 Q 539,66 549,66 L 573,66 Z" fill="url(#tabLeatherGrad)" stroke="#381f2d" stroke-width="2.2" stroke-linejoin="round"/>
+            <path d="M 568,38 L 548,38 Q 544,38 544,43 L 544,56 Q 544,61 550,61 L 568,61" fill="none" stroke="#efe2c2" stroke-width="1.2" stroke-dasharray="4 3.5" opacity="0.88"/>
+            <circle cx="556" cy="49.5" r="4.8" fill="#d3a668" stroke="#3c2231" stroke-width="1.4"/>
+            <circle cx="554.8" cy="48.2" r="1.5" fill="#fae6b8"/>
+          </g>
+        </svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="pocket-back" viewBox="0 0 680 327" aria-hidden="true">
+        <defs>
+          <linearGradient id="pocketCavityGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#4d685b"/>
+            <stop offset="28%" stop-color="#3c554a"/>
+            <stop offset="100%" stop-color="#2d4138"/>
+          </linearGradient>
+        </defs>
+        <path d="M 20,38 C 145,23 220,25 295,25 C 370,25 445,23 570,38 L 568,250 Q 568,284 524,284 L 66,284 Q 22,284 22,250 Z"
+              fill="url(#pocketCavityGrad)"/>
+        <path d="M 21,38 C 145,23 220,25 295,25 C 370,25 445,23 569,38"
+              fill="none" stroke="#3c2231" stroke-width="5.6" stroke-linecap="round"/>
+        <path d="M 23,37.5 C 145,22.5 220,24.5 295,24.5 C 370,24.5 445,22.5 567,37.5"
+              fill="none" stroke="#644153" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+        <path d="M 32,46 C 150,35 225,37 295,37 C 365,37 440,35 558,46"
+              fill="none" stroke="rgba(27, 43, 34, 0.30)" stroke-width="4"/>
+      </svg>

@@ -79,8 +79,9 @@ const TodoRig = (() => {
       }
     });
     document.addEventListener("keydown",event=>{
-      if($("dialog").open||frame.hidden)return;
-      if(event.key==="Escape"&&open()){event.preventDefault();config.toggle()}
+      if($("dialog").open||frame.hidden||frame.inert)return;
+      if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
+      if(event.key==="Escape"&&open()){event.preventDefault();config.escape()}
       if(event.ctrlKey&&event.altKey&&event.code==="KeyT"){event.preventDefault();config.action("new",part("pencil-hit"))}
     });
   }
@@ -100,6 +101,7 @@ const TodoRig = (() => {
 
   function setOpen(value,publish=true){
     if(!value&&$(".paper").contains(document.activeElement))part("spring-hit").focus({preventScroll:true});
+    config.overview?.(value);
     frame.dataset.state=value?"open":"folded";
     $(".paper").inert=!value;
     $(".tabrail").inert=!value;
@@ -116,6 +118,15 @@ const TodoRig = (() => {
       part(id+"-hit").setAttribute("aria-pressed",String(selected));
     }
     trackRegions(260);
+  }
+
+  function bindGrip(handle){
+    handle.addEventListener("pointerdown",beginGesture);
+    handle.addEventListener("pointermove",moveGesture);
+    handle.addEventListener("pointerup",e=>endGesture(e,true));
+    handle.addEventListener("pointercancel",e=>endGesture(e,false));
+    handle.addEventListener("lostpointercapture",e=>endGesture(e,false));
+    handle.onclick=e=>{if(!suppressClick||!e.detail)config.toggle()};
   }
 
   function regions(){
@@ -258,5 +269,5 @@ const TodoRig = (() => {
     await flight.finished.catch(()=>{});
   }
 
-  return {mount,setOpen,open,select,regions,hopPencil,archive,setSlip,dropSlip};
+  return {mount,bindGrip,setOpen,open,select,regions,hopPencil,archive,setSlip,dropSlip};
 })();

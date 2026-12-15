@@ -137,5 +137,9 @@ window.StageHost = (() => {
       ready(['#rigBar', '#rigShell']);
   }, { once: true });
   const propSound = () => { void call('prop.sound').catch(() => {}); };
-  return { call, on, ready, refreshRegions, motion, propSound };
+  let surfaceVisible = true;
+  on('prop.visibility', event => {
+    surfaceVisible = event?.visible !== false;
+  });
+  return { call, on, ready, refreshRegions, motion, propSound, get visible() { return surfaceVisible; } };
 })();

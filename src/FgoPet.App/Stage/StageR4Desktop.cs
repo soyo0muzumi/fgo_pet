@@ -743,8 +743,15 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         }
         if (kind == DeskPropKind.Journal && pendingJournalChapter is { } chapter)
             Host(kind)?.PostEvent(new { type = "journal.open", chapter });
-        if (kind == DeskPropKind.Todo && pendingTodoId is { } id)
-            Host(kind)?.PostEvent(new { type = "todo.open", id });
+        if (kind == DeskPropKind.Todo && Host(kind) is { State: WebSurfaceState.Ready } todoHost)
+        {
+            todoHost.PostEvent(new { type = "prop.visibility", visible = open.GetValueOrDefault(kind)?.IsVisible == true });
+            if (pendingTodoId is { } id)
+            {
+                todoHost.PostEvent(new { type = "todo.open", id });
+                pendingTodoId = null;
+            }
+        }
         if (kind == DeskPropKind.Letter)
         {
             Host(kind)?.PostEvent(new { type = "letter.open", topicRefId = topicId });

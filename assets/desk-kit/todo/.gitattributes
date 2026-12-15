@@ -1,0 +1,2 @@
+# Preserve the exact bytes recorded by the runtime SHA-256 manifest.
+runtime-export/** -text

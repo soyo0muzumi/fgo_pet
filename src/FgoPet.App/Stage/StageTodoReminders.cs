@@ -24,6 +24,15 @@ internal sealed class StageTodoReminders
 
     internal DateTimeOffset? Read(string id) => due.TryGetValue(id, out var value) ? value : null;
 
+    // The dispatcher owns this state. A repeated request may have lost its acknowledgement.
+    internal bool SetIfUnchanged(string id, DateTimeOffset? expected, DateTimeOffset? value,
+        DateTimeOffset now, out bool conflict)
+    {
+        var current = Read(id);
+        conflict = current != expected && current != value;
+        return !conflict && (current == value || Set(id, value, now));
+    }
+
     internal bool Set(string id, DateTimeOffset? value, DateTimeOffset now)
     {
         if (value <= now || value > now.AddYears(2) ||

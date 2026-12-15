@@ -1,0 +1,1484 @@
+{
+  "schemaVersion": "1.0.0",
+  "version": "4.3.0",
+  "assetId": "mash-desk-kit-todo-v43",
+  "frozenDate": "2026-12-15",
+  "status": "accepted-baseline",
+  "coordinateSystem": {
+    "logicalCanvas": {
+      "width": 904,
+      "height": 945
+    },
+    "clipboardShellBounds": {
+      "x": 24,
+      "y": 20,
+      "width": 612,
+      "height": 878
+    },
+    "clipboardRightRimX": 572,
+    "rightExpansionZoneX": {
+      "minX": 572,
+      "maxX": 904,
+      "note": "Requires HWND transparent hit-region refresh when slips or mini-calendar open"
+    },
+    "paperContentWidth": 448,
+    "overviewSheetContentHeight": 194,
+    "detailSheetContentHeight": 352,
+    "ruledLinePitchPx": 30,
+    "scalePresets": [
+      0.55,
+      0.6,
+      0.75,
+      1.0
+    ],
+    "recommendedDesktopScale": 0.6,
+    "minRecommendedScale": 0.55,
+    "renderedSizesByScale": {
+      "0.55": {
+        "stageDip": [
+          497.2,
+          519.75
+        ],
+        "overviewTitlePx": 12.9,
+        "detailBodyPx": 11.0
+      },
+      "0.60": {
+        "stageDip": [
+          542.4,
+          567.0
+        ],
+        "overviewTitlePx": 14.1,
+        "detailBodyPx": 12.0
+      },
+      "0.75": {
+        "stageDip": [
+          678.0,
+          708.75
+        ],
+        "overviewTitlePx": 17.6,
+        "detailBodyPx": 15.0
+      },
+      "1.00": {
+        "stageDip": [
+          904.0,
+          945.0
+        ],
+        "overviewTitlePx": 23.5,
+        "detailBodyPx": 20.0
+      }
+    }
+  },
+  "compositionRules": {
+    "noBakedUserContent": true,
+    "assetSourceSplit": {
+      "staticRaster": "Paper, shell, botanical prints, stickers, slips (2x PNG RGBA)",
+      "dynamicVector": "Pocket structural overlay, check/tick strokes, calendar circle, bell icon (SVG)",
+      "dynamicText": "Task titles, notes, sub-steps, formatted dates, reminder timestamps, calendar numbers (DOM + local fonts)",
+      "interactiveHitTargets": "Checkboxes (::before >=36x36px), pen, slip ears, peel corners, dogear, archive slips"
+    }
+  },
+  "designTokens": {
+    "palette": {
+      "inkTitle": "#423026",
+      "inkBody": "#675444",
+      "inkPlaceholder": "rgba(164, 144, 118, 0.65)",
+      "inkDone": "#4E7258",
+      "inkDue": "#A65542",
+      "inkImportant": "#B38534",
+      "inkRule": "rgba(166, 146, 118, 0.28)",
+      "focusRing": "#5C3D2E",
+      "pocketLeatherPiping": "#583648",
+      "pocketStitch": "#efe2c2",
+      "pocketRivetBrass": "#d3a668"
+    },
+    "typography": {
+      "handFontFamily": "'Excalifont', 'Xiaolai SC', 'Xiaolai', 'LXGW WenKai', 'STKaiti', 'KaiTi', serif",
+      "fontWeight": 400,
+      "fontSynthesis": "none",
+      "overviewTitlePx": 23.5,
+      "overviewHintPx": 15.5,
+      "overviewDatePx": 15.5,
+      "detailTitlePx": 23.0,
+      "detailBodyPx": 20.0,
+      "detailReminderPx": 16.5,
+      "detailDatePx": 18.0
+    }
+  },
+  "fonts": {
+    "stylesheet": "runtime-export/fonts/fonts.css",
+    "stylesheetSha256": "9b6b6bb61f31aa5d562b24a34999e599bdbcec16ace464c08ade64e13a6588c7",
+    "offline": true,
+    "productionSharedTarget": "src/FgoPet.App/Stage/Web/shared-r4/fonts/",
+    "excalifont": {
+      "file": "runtime-export/fonts/Excalifont-Regular.woff2",
+      "bytes": 52296,
+      "sha256": "ee41ec4c06bfa0728665499de6f4b4019e7953119ab20b5aeb5917f1609c3b2a",
+      "license": "runtime-export/fonts/LICENSE-Excalifont-OFL.txt",
+      "licenseSha256": "29e737f5542aff88dbd3dfe80cae8d108fc82afd1c0953046435b6fdeb19f973"
+    },
+    "xiaolaiSC": {
+      "mode": "local-woff2-slices",
+      "sliceDir": "runtime-export/fonts/xiaolai-slices/",
+      "sliceCount": 366,
+      "sliceSetSha256": "3f7527317d713505e6c97bb6d0edf80dd72f3b95045aa4e454f01ec1a2c70657",
+      "totalBytes": 14958240,
+      "license": "runtime-export/fonts/LICENSE-Xiaolai-OFL.txt",
+      "licenseSha256": "2452f3dfaf6b173d800402135d50bc986519e9bf1364d1cca9fb067b1e43194e",
+      "productionNote": "Offline subset slices cover common CJK; bundle full XiaolaiSC-Regular.ttf if rare glyphs are required."
+    }
+  },
+  "sharedHostAudio": {
+    "reuseFromSharedR4": true,
+    "paths": {
+      "writeOrComplete": "src/FgoPet.App/Stage/Web/shared-r4/sfx/pencil-stroke.wav",
+      "pageTurnOrSlip": "src/FgoPet.App/Stage/Web/shared-r4/sfx/paper-turn.wav",
+      "clipOrMetalTap": "src/FgoPet.App/Stage/Web/shared-r4/sfx/brass-click.wav"
+    },
+    "note": "No separate Todo SFX files bundled in prototype; production reuses StageHost.propSound() -> StageR4Desktop."
+  },
+  "overviewStackLayout": {
+    "stackContainerRect": {
+      "x": 56,
+      "y": 234,
+      "width": 475,
+      "height": 420
+    },
+    "maxVisibleCards": 5,
+    "slotX": [
+      11,
+      14,
+      10,
+      15,
+      12
+    ],
+    "slotY": [
+      4,
+      52,
+      100,
+      148,
+      196
+    ],
+    "slotYDraftCondensed": [
+      0,
+      38,
+      76,
+      114,
+      152
+    ],
+    "slotRotDeg": [
+      -0.35,
+      0.25,
+      -0.2,
+      0.3,
+      -0.15
+    ],
+    "completedPocketSlipsMaxShown": 4,
+    "archiveRegionRect": {
+      "x": 22,
+      "y": 618,
+      "width": 546,
+      "height": 266
+    }
+  },
+  "pullOutSlips": {
+    "layerZIndexClosed": -1,
+    "layerZIndexOpen": 26,
+    "clipboardEdgeShadowX": 571,
+    "mutualExclusion": true,
+    "clipboardStationary": true,
+    "dragPhysics": {
+      "usesPointerCapture": true,
+      "hoverNudgeX": 4,
+      "snapThresholdRatio": 0.42,
+      "transitionMs": 240,
+      "easing": "cubic-bezier(0.22, 0.85, 0.36, 1)"
+    },
+    "items": {
+      "ddl": {
+        "closedLeft": 324,
+        "top": 248,
+        "size": [
+          308,
+          102
+        ],
+        "bodySize": [
+          230,
+          90
+        ],
+        "travelPx": 230,
+        "earHit": {
+          "leftInset": 254,
+          "top": 12,
+          "width": 54,
+          "height": 78
+        },
+        "colorRole": "coral-ddl"
+      },
+      "mark": {
+        "closedLeft": 382,
+        "top": 344,
+        "size": [
+          250,
+          88
+        ],
+        "bodySize": [
+          172,
+          76
+        ],
+        "travelPx": 172,
+        "earHit": {
+          "leftInset": 196,
+          "top": 8,
+          "width": 54,
+          "height": 72
+        },
+        "colorRole": "amber-mark"
+      },
+      "reminder": {
+        "closedLeft": 314,
+        "top": 428,
+        "size": [
+          314,
+          136
+        ],
+        "bodySize": [
+          236,
+          124
+        ],
+        "travelPx": 240,
+        "earHit": {
+          "leftInset": 260,
+          "top": 6,
+          "width": 54,
+          "height": 76
+        },
+        "colorRole": "sage-reminder"
+      }
+    }
+  },
+  "miniCalendar": {
+    "cardSize": [
+      260,
+      268
+    ],
+    "contentSize": [
+      248,
+      256
+    ],
+    "supportsSixWeeks": true,
+    "gridCellHeightPx": 23,
+    "anchors": {
+      "belowDdlSlip": {
+        "x": 636,
+        "y": 354
+      },
+      "belowReminderSlip": {
+        "x": 636,
+        "y": 562
+      },
+      "viewportFallbackInsideClipboard": {
+        "x": 266,
+        "y": 382
+      }
+    },
+    "clearOfBrassPenXMin": 636
+  },
+  "hitTargets": {
+    "brassPen": {
+      "x": 574,
+      "y": 584,
+      "width": 56,
+      "height": 260,
+      "action": "create_blank_draft"
+    },
+    "overviewCheckbox": {
+      "visual": [
+        22,
+        22
+      ],
+      "hitViaPseudoBefore": [
+        36,
+        36
+      ],
+      "insetPx": -7
+    },
+    "detailReturnPeek": {
+      "x": 72,
+      "y": 228,
+      "width": 442,
+      "height": 28,
+      "action": "return_to_overview"
+    },
+    "detailPageDogear": {
+      "rightInset": 0,
+      "bottomInset": 0,
+      "width": 38,
+      "height": 38,
+      "action": "next_or_new_page"
+    },
+    "stickerPeelCorner": {
+      "width": 22,
+      "height": 22,
+      "action": "peel_sticker"
+    }
+  },
+  "animations": {
+    "checkboxTickMs": 170,
+    "completeArcFlightMs": 600,
+    "completeEasing": "cubic-bezier(0.32, 0.08, 0.24, 1)",
+    "pocketReceivePulseMs": 320,
+    "restoreFlightMs": 540,
+    "draftSlideOutMs": 260,
+    "detailSheetInMs": 210,
+    "slipSnapMs": 240,
+    "calendarPopInMs": 160,
+    "stickerPeelMs": 130,
+    "invalidShakeMs": 180,
+    "reducedMotionPolicy": "Respects prefers-reduced-motion: reduce (collapses durations to <=120ms/0.01ms without skipping state change)"
+  },
+  "layers": [
+    {
+      "id": "shell-overview",
+      "file": "runtime-export/layers/shell/shell-overview.png",
+      "role": "static-raster",
+      "views": [
+        "overview"
+      ],
+      "zIndex": 0,
+      "logicalGeometry": {
+        "x": 0,
+        "y": 0,
+        "width": 680,
+        "height": 945
+      },
+      "anchor": [
+        0.0,
+        0.0
+      ],
+      "occlusion": null,
+      "description": "Clipboard + open overview pocket cavity + right pen slot (blue smudge cleaned)",
+      "pixelSize": [
+        680,
+        945
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 450608,
+      "sha256": "3953d95c321bd11380d07ae1ee2bafa3bc80f400c3035cad33a9168fc61cb55f"
+    },
+    {
+      "id": "shell-detail",
+      "file": "runtime-export/layers/shell/shell-detail.png",
+      "role": "static-raster",
+      "views": [
+        "detail"
+      ],
+      "zIndex": 0,
+      "logicalGeometry": {
+        "x": 0,
+        "y": 0,
+        "width": 680,
+        "height": 945
+      },
+      "anchor": [
+        0.0,
+        0.0
+      ],
+      "occlusion": null,
+      "description": "Clipboard shell backing when inspecting detail sheet; hides stack via detail-mode swap",
+      "pixelSize": [
+        680,
+        945
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 442437,
+      "sha256": "e4f5da5dd28c0816c59a05286624b95be4b4f95b6dbc768346eb8a4440cdd12b"
+    },
+    {
+      "id": "pad-backing",
+      "file": "runtime-export/layers/paper/pad-backing.png",
+      "role": "static-raster",
+      "views": [
+        "overview",
+        "detail"
+      ],
+      "zIndex": 2,
+      "logicalGeometry": {
+        "x": 56,
+        "y": 211,
+        "width": 475,
+        "height": 420
+      },
+      "anchor": [
+        0.0,
+        0.0
+      ],
+      "occlusion": null,
+      "description": "Permanent cream-ruled bottom sheet pinned under brass clip; doubles as quick-write empty pad",
+      "pixelSize": [
+        950,
+        840
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 982891,
+      "sha256": "32da0b501f80c7f484015377f13e3123f54359672cf09b1c631d742d9cb221c0"
+    },
+    {
+      "id": "pocket-front",
+      "file": "runtime-export/layers/shell/pocket-front.png",
+      "role": "static-raster",
+      "views": [
+        "overview",
+        "detail"
+      ],
+      "zIndex": 70,
+      "logicalGeometry": {
+        "x": 0,
+        "y": 618,
+        "width": 680,
+        "height": 327
+      },
+      "anchor": [
+        0.5,
+        0.8
+      ],
+      "occlusion": {
+        "occludesLayersAbove": [
+          40,
+          50,
+          62,
+          68
+        ],
+        "curvedLipY": {
+          "edgeLeft": 656,
+          "centerValley": 696,
+          "edgeRight": 656
+        }
+      },
+      "description": "Restored V3.1 sage-linen pocket front base layer (paired with pocket-front-overlay.svg piping/stitching/rivets)",
+      "pixelSize": [
+        680,
+        327
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 168389,
+      "sha256": "b005b9a874afcd656df1dd50d9a40d26fbd36d013da1725f27a38b26ac6ef9ca"
+    },
+    {
+      "id": "clip-front",
+      "file": "runtime-export/layers/shell/clip-front.png",
+      "role": "static-raster",
+      "views": [
+        "overview",
+        "detail"
+      ],
+      "zIndex": 90,
+      "logicalGeometry": {
+        "x": 0,
+        "y": 0,
+        "width": 680,
+        "height": 250
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": {
+        "occludesLayersBelow": [
+          2,
+          10,
+          32
+        ]
+      },
+      "description": "Top brushed-brass spring clip overlapping top edge of paper stack and backing sheet",
+      "pixelSize": [
+        680,
+        250
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 120216,
+      "sha256": "1a4ac18142e38e463329ced3db0d27f904ae89cdf1ce8c6319a188aead0f86e0"
+    },
+    {
+      "id": "note-overview-a",
+      "file": "runtime-export/layers/paper/note-overview-a.png",
+      "role": "static-raster",
+      "views": [
+        "overview"
+      ],
+      "zIndex": 10,
+      "logicalGeometry": {
+        "x": -6,
+        "y": -6,
+        "width": 460,
+        "height": 206
+      },
+      "anchor": [
+        0.5,
+        0.1
+      ],
+      "occlusion": {
+        "contentInset": 6,
+        "contentSize": [
+          448,
+          194
+        ]
+      },
+      "description": "Horizontally torn cream overview slip variant A (rotated cyclic across visible tasks)",
+      "pixelSize": [
+        920,
+        412
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 455558,
+      "sha256": "c278d897fc8586919953c7212ed9d27e64c4c9dbb191c2996cf95966a6193115"
+    },
+    {
+      "id": "note-overview-b",
+      "file": "runtime-export/layers/paper/note-overview-b.png",
+      "role": "static-raster",
+      "views": [
+        "overview"
+      ],
+      "zIndex": 10,
+      "logicalGeometry": {
+        "x": -6,
+        "y": -6,
+        "width": 460,
+        "height": 206
+      },
+      "anchor": [
+        0.5,
+        0.1
+      ],
+      "occlusion": {
+        "contentInset": 6,
+        "contentSize": [
+          448,
+          194
+        ]
+      },
+      "description": "Horizontally torn cream overview slip variant B",
+      "pixelSize": [
+        920,
+        412
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 457414,
+      "sha256": "e798c4520e07e51c494f0ed9347fa85ca17e5eec4b2d691ab4cebeeb0a357eca"
+    },
+    {
+      "id": "note-overview-c",
+      "file": "runtime-export/layers/paper/note-overview-c.png",
+      "role": "static-raster",
+      "views": [
+        "overview"
+      ],
+      "zIndex": 10,
+      "logicalGeometry": {
+        "x": -6,
+        "y": -6,
+        "width": 460,
+        "height": 206
+      },
+      "anchor": [
+        0.5,
+        0.1
+      ],
+      "occlusion": {
+        "contentInset": 6,
+        "contentSize": [
+          448,
+          194
+        ]
+      },
+      "description": "Horizontally torn cream overview slip variant C",
+      "pixelSize": [
+        920,
+        412
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 477467,
+      "sha256": "a70254481036d2d071c695dc8d30573c264c8b4b4659bb694f9b51274b6a892d"
+    },
+    {
+      "id": "note-detail-p1",
+      "file": "runtime-export/layers/paper/note-detail-p1.png",
+      "role": "static-raster",
+      "views": [
+        "detail"
+      ],
+      "zIndex": 32,
+      "logicalGeometry": {
+        "x": -6,
+        "y": -6,
+        "width": 460,
+        "height": 364
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": {
+        "contentInset": 6,
+        "contentSize": [
+          448,
+          352
+        ],
+        "dogearPolygon": "polygon(0 0, 100% 0, 100% calc(100% - 31px), calc(100% - 31px) 100%, 0 100%)"
+      },
+      "description": "Detail reading/writing page 1 (zero hardcoded Y rules; paired with CSS 30px ruled writing area)",
+      "pixelSize": [
+        920,
+        728
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 807434,
+      "sha256": "574620b7c574fd5b025108f23ad6e944f675012fe13394361d30a3783181aa63"
+    },
+    {
+      "id": "note-detail-p2",
+      "file": "runtime-export/layers/paper/note-detail-p2.png",
+      "role": "static-raster",
+      "views": [
+        "detail"
+      ],
+      "zIndex": 32,
+      "logicalGeometry": {
+        "x": -6,
+        "y": -6,
+        "width": 460,
+        "height": 364
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": {
+        "contentInset": 6,
+        "contentSize": [
+          448,
+          352
+        ],
+        "dogearPolygon": "polygon(0 0, 100% 0, 100% calc(100% - 31px), calc(100% - 31px) 100%, 0 100%)"
+      },
+      "description": "Detail continuation page 2+ (alt botanical motif, zero hardcoded Y rules)",
+      "pixelSize": [
+        920,
+        728
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 806347,
+      "sha256": "9beee8c5824e24a580edcecea349303d1bffa3be93cea0547971b3d5d3e32823"
+    },
+    {
+      "id": "botanical-1",
+      "file": "runtime-export/layers/botanical/botanical-1.png",
+      "role": "static-raster-prop",
+      "views": [
+        "source-component"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "logicalSize": [
+          210,
+          210
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Chamomile sprig component pre-composited at 0.33-0.38 opacity into note surfaces",
+      "pixelSize": [
+        245,
+        260
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 61623,
+      "sha256": "027d4d126a7a6d2e28fafe54e00051a2bcdd87ccb969a9bd05bb9171effcbaa3"
+    },
+    {
+      "id": "botanical-2",
+      "file": "runtime-export/layers/botanical/botanical-2.png",
+      "role": "static-raster-prop",
+      "views": [
+        "source-component"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "logicalSize": [
+          210,
+          210
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Olive-leaf sprig component (detail page 1 motif)",
+      "pixelSize": [
+        250,
+        260
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 61833,
+      "sha256": "67907960f5a281496ff60c2dc1d8a6327dcb2d21ddc3b0d33ab88d914fea4610"
+    },
+    {
+      "id": "botanical-3",
+      "file": "runtime-export/layers/botanical/botanical-3.png",
+      "role": "static-raster-prop",
+      "views": [
+        "source-component"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "logicalSize": [
+          210,
+          210
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Eucalyptus sprig component (mini-calendar motif)",
+      "pixelSize": [
+        193,
+        260
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 64240,
+      "sha256": "31c378a419044162a7fbe8828108da17425feb7b93aa6295e51dd64694710012"
+    },
+    {
+      "id": "botanical-4",
+      "file": "runtime-export/layers/botanical/botanical-4.png",
+      "role": "static-raster-prop",
+      "views": [
+        "source-component"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "logicalSize": [
+          210,
+          210
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Rosemary/lavender sprig component (detail page 2 motif)",
+      "pixelSize": [
+        222,
+        260
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 50187,
+      "sha256": "82a9a48045f07c57dcf1eb5bd6b83b30717d9a2baf3fdf103cb95a83d284e3c6"
+    },
+    {
+      "id": "slip-ddl",
+      "file": "runtime-export/layers/slips/slip-ddl.png",
+      "role": "interactive-slip",
+      "views": [
+        "detail"
+      ],
+      "zIndex": -1,
+      "logicalGeometry": {
+        "closedLeft": 324,
+        "openLeft": 554,
+        "top": 248,
+        "width": 308,
+        "height": 102,
+        "earRightEnd": true
+      },
+      "anchor": [
+        0.0,
+        0.5
+      ],
+      "occlusion": {
+        "clippedBehindClipboardLeftOfX": 572,
+        "openZIndex": 26
+      },
+      "description": "Coral deadline pull-out slip with integrated rightmost index ear",
+      "pixelSize": [
+        616,
+        204
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 106061,
+      "sha256": "7fd349f8d07b3ba9aadff71d1e664023a42ce60ec0608a51a05cc179013b7244"
+    },
+    {
+      "id": "slip-mark",
+      "file": "runtime-export/layers/slips/slip-mark.png",
+      "role": "interactive-slip",
+      "views": [
+        "detail"
+      ],
+      "zIndex": -1,
+      "logicalGeometry": {
+        "closedLeft": 382,
+        "openLeft": 554,
+        "top": 344,
+        "width": 250,
+        "height": 88,
+        "earRightEnd": true
+      },
+      "anchor": [
+        0.0,
+        0.5
+      ],
+      "occlusion": {
+        "clippedBehindClipboardLeftOfX": 572,
+        "openZIndex": 26
+      },
+      "description": "Amber importance mark pull-out slip (icon-only, zero heading text)",
+      "pixelSize": [
+        500,
+        176
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 75616,
+      "sha256": "5109e5f444fc3c152a4d42f6f0fcf75266246bdd08e25bf964ff409ffef35167"
+    },
+    {
+      "id": "slip-reminder",
+      "file": "runtime-export/layers/slips/slip-reminder.png",
+      "role": "interactive-slip",
+      "views": [
+        "detail"
+      ],
+      "zIndex": -1,
+      "logicalGeometry": {
+        "closedLeft": 314,
+        "openLeft": 554,
+        "top": 428,
+        "width": 314,
+        "height": 136,
+        "earRightEnd": true
+      },
+      "anchor": [
+        0.0,
+        0.5
+      ],
+      "occlusion": {
+        "clippedBehindClipboardLeftOfX": 572,
+        "openZIndex": 26
+      },
+      "description": "Sage reminder pull-out slip with subtle printed baseline & separator (no dashed box)",
+      "pixelSize": [
+        628,
+        272
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 154265,
+      "sha256": "4d33e5cf83d7d9084bdba14fe54a3e1036e00a2b7e6e5b069a6b2477a4a595ef"
+    },
+    {
+      "id": "sticker-date-a",
+      "file": "runtime-export/layers/stickers/sticker-date-a.png",
+      "role": "static-raster",
+      "views": [
+        "overview",
+        "detail",
+        "archive",
+        "slip"
+      ],
+      "zIndex": 6,
+      "logicalGeometry": {
+        "overviewSize": [
+          82,
+          34
+        ],
+        "detailSize": [
+          102,
+          42
+        ],
+        "ddlChipSize": [
+          64,
+          30
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Cream serrated date sticker background (variant A)",
+      "pixelSize": [
+        232,
+        100
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 19670,
+      "sha256": "6dc7c720a12b18440d5fce0aadc7eb9c5d78bc5db7492a612020e3f66a20c0c1"
+    },
+    {
+      "id": "sticker-date-b",
+      "file": "runtime-export/layers/stickers/sticker-date-b.png",
+      "role": "static-raster-alt",
+      "views": [
+        "overview",
+        "detail"
+      ],
+      "zIndex": 6,
+      "logicalGeometry": {
+        "detailSize": [
+          102,
+          42
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Cream serrated date sticker variant B",
+      "pixelSize": [
+        248,
+        100
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 20172,
+      "sha256": "416bcb65f5e7d297d12d57c13755a2edcde4e53e347d0237675640b29299abc1"
+    },
+    {
+      "id": "sticker-reminder",
+      "file": "runtime-export/layers/stickers/sticker-reminder.png",
+      "role": "static-raster",
+      "views": [
+        "detail"
+      ],
+      "zIndex": 4,
+      "logicalGeometry": {
+        "width": 196,
+        "height": 34
+      },
+      "anchor": [
+        0.0,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Clean crinkled sage washi reminder strip (off-center raster bell removed; paired with ink-bell.svg)",
+      "pixelSize": [
+        392,
+        68
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 32899,
+      "sha256": "5b5a040ddf949869c5cd8b5f1b874a04d8c975c0f2814d4640c2ff3ecef608b6"
+    },
+    {
+      "id": "sticker-rem-chip",
+      "file": "runtime-export/layers/stickers/sticker-rem-chip.png",
+      "role": "static-raster",
+      "views": [
+        "slip"
+      ],
+      "zIndex": 4,
+      "logicalGeometry": {
+        "width": 68,
+        "height": 30
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Torn sage-cream mini chip for reminder quick presets matching DDL sticker series",
+      "pixelSize": [
+        140,
+        60
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 6930,
+      "sha256": "2fbb5b48af2341d0b7270196c03ad39f2c6ccfe956fd3ea5e5a211c0f62aa5ee"
+    },
+    {
+      "id": "stamp-star",
+      "file": "runtime-export/layers/stickers/stamp-star.png",
+      "role": "static-raster",
+      "views": [
+        "overview",
+        "detail",
+        "slip"
+      ],
+      "zIndex": 5,
+      "logicalGeometry": {
+        "overviewSize": [
+          19,
+          19
+        ],
+        "detailSize": [
+          23,
+          23
+        ],
+        "slipGlyphSize": [
+          34,
+          34
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Important task star stamp",
+      "pixelSize": [
+        96,
+        96
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 10094,
+      "sha256": "94e1b4481050c3cb82db279189699d06d4ded6a34faeb79191630f53cf6a1f3b"
+    },
+    {
+      "id": "stamp-urgent",
+      "file": "runtime-export/layers/stickers/stamp-urgent.png",
+      "role": "static-raster",
+      "views": [
+        "overview",
+        "detail",
+        "slip"
+      ],
+      "zIndex": 5,
+      "logicalGeometry": {
+        "overviewSize": [
+          19,
+          19
+        ],
+        "detailSize": [
+          23,
+          23
+        ],
+        "slipGlyphSize": [
+          34,
+          34
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Urgent task exclamation stamp",
+      "pixelSize": [
+        96,
+        96
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 4748,
+      "sha256": "2621ceaf742c1d2b9e9fcd577ccd919c2cd939d9a5a980164bf967f758d701f4"
+    },
+    {
+      "id": "eraser-block",
+      "file": "runtime-export/layers/stickers/eraser-block.png",
+      "role": "static-raster",
+      "views": [
+        "slip"
+      ],
+      "zIndex": 5,
+      "logicalGeometry": {
+        "slipGlyphSize": [
+          40,
+          32
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Stationery eraser block for clearing importance stamp",
+      "pixelSize": [
+        128,
+        96
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 13804,
+      "sha256": "38f291ba4ac52db2149461584a22136aaf5686f176b6feaca2ce6d0254ad4f75"
+    },
+    {
+      "id": "icon-cal-stamp",
+      "file": "runtime-export/layers/stickers/icon-cal-stamp.png",
+      "role": "static-raster",
+      "views": [
+        "slip"
+      ],
+      "zIndex": 5,
+      "logicalGeometry": {
+        "ddlSize": [
+          26,
+          26
+        ],
+        "remSize": [
+          22,
+          22
+        ]
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "occlusion": null,
+      "description": "Calendar trigger stamp icon on DDL and Reminder slips",
+      "pixelSize": [
+        64,
+        64
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 1929,
+      "sha256": "5633009527cfa3b5ab3d7b2c415ea17335a86491b34275d1a1661af3d7d8f31b"
+    },
+    {
+      "id": "mini-calendar-card",
+      "file": "runtime-export/layers/stickers/mini-calendar-card.png",
+      "role": "static-raster",
+      "views": [
+        "detail"
+      ],
+      "zIndex": 48,
+      "logicalGeometry": {
+        "width": 260,
+        "height": 268,
+        "contentSize": [
+          248,
+          256
+        ],
+        "supportsSixWeeks": true
+      },
+      "anchor": [
+        0.2,
+        0.1
+      ],
+      "occlusion": null,
+      "description": "Independent 6-week paper calendar card backing sheet",
+      "pixelSize": [
+        520,
+        536
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 321345,
+      "sha256": "93e9eba342bfe8d5eda9c847ae1bee7913ae4433ade4b221990e29ea0c9372bc"
+    },
+    {
+      "id": "sticker-peel-corner",
+      "file": "runtime-export/layers/stickers/sticker-peel-corner.png",
+      "role": "static-raster",
+      "views": [
+        "detail"
+      ],
+      "zIndex": 8,
+      "logicalGeometry": {
+        "width": 17,
+        "height": 17,
+        "hitBox": [
+          22,
+          22
+        ]
+      },
+      "anchor": [
+        1.0,
+        0.0
+      ],
+      "occlusion": null,
+      "description": "Hover/focus peel-up badge at top-right corner of date & reminder stickers",
+      "pixelSize": [
+        48,
+        48
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 1374,
+      "sha256": "ecdbfe801fb23e7f521e9dd5c1868e5d1918ed436cbf4cff01be9557e033d580"
+    },
+    {
+      "id": "page-dogear",
+      "file": "runtime-export/layers/stickers/page-dogear.png",
+      "role": "static-raster",
+      "views": [
+        "detail"
+      ],
+      "zIndex": 10,
+      "logicalGeometry": {
+        "width": 38,
+        "height": 38
+      },
+      "anchor": [
+        1.0,
+        1.0
+      ],
+      "occlusion": null,
+      "description": "Bottom-right curled continuation page-turn corner on detail sheet",
+      "pixelSize": [
+        88,
+        88
+      ],
+      "mode": "RGBA",
+      "hasAlpha": true,
+      "hasTransparentPixels": true,
+      "bytes": 2023,
+      "sha256": "43422add9aaf658fb68c0b8416ab5ec1b9a14500590f87e1dab82f9aeca006fb"
+    }
+  ],
+  "vectors": [
+    {
+      "id": "pocket-cavity-back",
+      "file": "runtime-export/vectors/pocket-cavity-back.svg",
+      "role": "vector-overlay",
+      "views": [
+        "overview",
+        "detail"
+      ],
+      "zIndex": 40,
+      "logicalGeometry": {
+        "x": 0,
+        "y": 618,
+        "width": 680,
+        "height": 327
+      },
+      "bytes": 1095,
+      "sha256": "0fe26e2c35121782e48dc3a333cbd6df42ce771a710050663c76f87e556b67f0",
+      "description": "Deep sage-green pocket lining behind archived slips"
+    },
+    {
+      "id": "pocket-lip-shadow",
+      "file": "runtime-export/vectors/pocket-lip-shadow.svg",
+      "role": "vector-overlay",
+      "views": [
+        "overview",
+        "detail"
+      ],
+      "zIndex": 68,
+      "logicalGeometry": {
+        "x": 0,
+        "y": 618,
+        "width": 680,
+        "height": 327
+      },
+      "bytes": 423,
+      "sha256": "d13a01ebf2d52c6c2c225a8023bee9a3ae2bb2a609f18fd01572f56e1a9459fa",
+      "description": "Curved drop shadow cast over pocket interior by front leather rim"
+    },
+    {
+      "id": "pocket-front-overlay",
+      "file": "runtime-export/vectors/pocket-front-overlay.svg",
+      "role": "vector-overlay",
+      "views": [
+        "overview",
+        "detail"
+      ],
+      "zIndex": 70,
+      "logicalGeometry": {
+        "x": 0,
+        "y": 618,
+        "width": 680,
+        "height": 327
+      },
+      "bytes": 5900,
+      "sha256": "5eb36243950fdaca91c344ab871951daa264204d0aa310c51724bdf07148deac",
+      "description": "V3.1 gusset shading, plum leather piping, double saddle stitches, side leather tabs & brass rivets"
+    },
+    {
+      "id": "ink-checkbox-box",
+      "file": "runtime-export/vectors/ink-checkbox-box.svg",
+      "role": "dynamic-ink",
+      "views": [
+        "overview",
+        "detail"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "viewBox": [
+          24,
+          24
+        ],
+        "overviewVisual": [
+          22,
+          22
+        ],
+        "detailVisual": [
+          20,
+          20
+        ]
+      },
+      "bytes": 338,
+      "sha256": "3c45eb4ea40f731f78457fb29b88a60e3ee946f1434d8e76b2d5295a48724156",
+      "description": "Organic hand-drawn square checkbox contour"
+    },
+    {
+      "id": "ink-checkbox-tick",
+      "file": "runtime-export/vectors/ink-checkbox-tick.svg",
+      "role": "dynamic-ink",
+      "views": [
+        "overview",
+        "detail",
+        "archive"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "viewBox": [
+          34,
+          34
+        ],
+        "overviewOverlay": [
+          34,
+          34
+        ],
+        "strokeDasharray": 36
+      },
+      "bytes": 263,
+      "sha256": "b01b64333c39015bca0b6e4f9cfc607d1ebf8b276ca21d4872fa6271e63f47f7",
+      "description": "Hand-drawn forest-green checkmark animated via stroke-dashoffset 36->0"
+    },
+    {
+      "id": "ink-red-circle",
+      "file": "runtime-export/vectors/ink-red-circle.svg",
+      "role": "dynamic-ink",
+      "views": [
+        "detail"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "viewBox": [
+          30,
+          28
+        ],
+        "cellOverlay": [
+          26,
+          24
+        ]
+      },
+      "bytes": 294,
+      "sha256": "40f1dbfce377c9daaf5af1c988140a9409df98592c10510e4b976fa19b79d91d",
+      "description": "Hand-drawn coral-red date loop inside mini-calendar grid"
+    },
+    {
+      "id": "ink-bell",
+      "file": "runtime-export/vectors/ink-bell.svg",
+      "role": "dynamic-ink",
+      "views": [
+        "detail"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "viewBox": [
+          24,
+          24
+        ],
+        "stripIcon": [
+          16,
+          16
+        ]
+      },
+      "bytes": 436,
+      "sha256": "b46237ae08223b07f3f329ef2a4e70a375e98a2fb9d5b0831cd52ae658c79b99",
+      "description": "Vertically centered sage hand-drawn bell icon paired with timestamp text"
+    },
+    {
+      "id": "ink-commit-check",
+      "file": "runtime-export/vectors/ink-commit-check.svg",
+      "role": "dynamic-ink",
+      "views": [
+        "slip"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "viewBox": [
+          28,
+          28
+        ],
+        "buttonIcon": [
+          21,
+          21
+        ]
+      },
+      "bytes": 255,
+      "sha256": "3ad8b975d6863f8f9754faf07ff989b4157c3ad10179c6d9b409a858dd63bf2e",
+      "description": "Green ink commit checkmark inside reminder slip"
+    },
+    {
+      "id": "ink-mark-active-ring",
+      "file": "runtime-export/vectors/ink-mark-active-ring.svg",
+      "role": "dynamic-ink",
+      "views": [
+        "slip"
+      ],
+      "zIndex": null,
+      "logicalGeometry": {
+        "viewBox": [
+          46,
+          46
+        ]
+      },
+      "bytes": 246,
+      "sha256": "9bf31b0594916932893b177ceb9153259a26bbab1068d03221816bc78c64a109",
+      "description": "Selected halo ring around Star/Urgent/Eraser inside mark slip (colored per active mark)"
+    }
+  ],
+  "reference": {
+    "html": "reference/todo-v4.3/todo-v4.3.html",
+    "screenshotsDir": "reference/screenshots/",
+    "screenshotCount": 12
+  }
+}

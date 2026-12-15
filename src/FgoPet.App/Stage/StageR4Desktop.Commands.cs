@@ -270,6 +270,18 @@ internal sealed partial class StageR4Desktop
                     if (remindAt.ValueKind != JsonValueKind.String || !remindAt.TryGetDateTimeOffset(out var parsed)) return Fail();
                     due = parsed.ToUniversalTime();
                 }
+                if (data.TryGetProperty("expectedRemindAtUtc", out var prior))
+                {
+                    DateTimeOffset? expectedReminder = null;
+                    if (prior.ValueKind != JsonValueKind.Null)
+                    {
+                        if (prior.ValueKind != JsonValueKind.String || !prior.TryGetDateTimeOffset(out var priorTime)) return Fail();
+                        expectedReminder = priorTime;
+                    }
+                    if (!reminders.SetIfUnchanged(id, expectedReminder, due, DateTimeOffset.UtcNow, out var reminderConflict))
+                        return Fail(reminderConflict ? "TODO_CONFLICT" : "TODO_REMINDER_FAILED");
+                    return Ok(new { remindAtUtc = due });
+                }
                 return reminders.Set(id, due, DateTimeOffset.UtcNow) ? Ok(new { remindAtUtc = due }) : Fail("TODO_REMINDER_FAILED");
             case "todo.delete" when id is not null && Field(data, "expectedEtag") is { Length: 64 } etag:
                 try

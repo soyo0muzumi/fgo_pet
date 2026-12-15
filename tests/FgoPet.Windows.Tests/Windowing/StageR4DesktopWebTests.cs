@@ -286,7 +286,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(DeskPropKind.Settings, "settings-folio-r4", ".tabrail")]
-    [InlineData(DeskPropKind.Todo, "todo-clipboard-r4", ".tabrail", ".pencil", ".clip")]
+    [InlineData(DeskPropKind.Todo, "todo-clipboard-r4", ".empty-title-input", "#pen", ".grip")]
     [InlineData(DeskPropKind.Journal, "journal-book-r4", "#tabs", "#ribbon")]
     [InlineData(DeskPropKind.Letter, "chat-envelope-r4", "#flap")]
     public Task Stage_native_hit_test_accepts_visible_prop_controls(
@@ -308,7 +308,8 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
             {
                 var result = await Js(web, $$"""
                     (() => {
-                        const rect = document.querySelector({{JsonSerializer.Serialize(selector)}})?.getBoundingClientRect();
+                        const root = document.querySelector('#todo-overview:not([hidden])')?.shadowRoot ?? document;
+                        const rect = root.querySelector({{JsonSerializer.Serialize(selector)}})?.getBoundingClientRect();
                         return rect?.width > 0 && rect.height > 0 ? [rect.x + rect.width / 2, rect.y + rect.height / 2] : null;
                     })()
                     """);
@@ -588,14 +589,15 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
 
         await Open(desk, "todo");
         var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
-        await Js(todo, "document.querySelector('button[data-act=new]').click()");
+        await Until(() => Bool(todo, "!!document.querySelector('#todo-overview:not([hidden])')"), "Todo overview");
+        await Js(todo, "document.querySelector('#todo-overview').shadowRoot.querySelector('.grip').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('button[data-act=new]').click()");
         await Until(() => Bool(todo, "!!document.querySelector('.title-input')"), "Todo editor");
         await Js(todo, """
             (() => {
                 const title = document.querySelector('.title-input');
                 title.value = 'R4 Todo';
                 title.dispatchEvent(new Event('input', { bubbles: true }));
-                document.querySelector('[data-act=priority][data-value=高]').click();
+                document.querySelector('[data-act=priority][data-value=紧急]').click();
                 document.querySelector('[data-act=due][data-i="0"]').click();
                 document.querySelector('[data-act=write]').click();
             })()
@@ -614,6 +616,133 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
     }, TimeSpan.FromSeconds(75));
 
     [Fact]
+    public Task Todo_open_by_id_returns_to_the_target_paper_beyond_the_first_stack() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "todo");
+        var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
+        for (int i = 0; i < 6; i++)
+            await Command(todo, "todo.create", new { title = $"Paper {i}", priority = "low", steps = Array.Empty<string>() });
+        var target = (await Command(todo, "todo.list"))[5];
+        var id = target.GetProperty("id").GetString();
+        const string root = "document.querySelector('#todo-overview').shadowRoot";
+        await Command(desk, "drawer.open", new { kind = "todo", id });
+        await Until(() => Bool(todo, root + ".querySelector('.detail-title')"), "linked paper");
+        Assert.Equal(target.GetProperty("title").GetRawText(), await Js(todo, root + ".querySelector('.detail-title').value"));
+        await Js(todo, root + ".querySelector('.detail-return-ink').click()");
+        await Until(() => Bool(todo, root + ".activeElement?.dataset.id === " + JsonSerializer.Serialize(id)), "linked paper focus");
+    }, TimeSpan.FromSeconds(45));
+
+    [Fact]
+    public Task Todo_detail_saves_the_existing_step_and_preserves_deadline_across_pages() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "todo");
+        var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
+        var due = DateTimeOffset.UtcNow.AddDays(2);
+        var item = await Command(todo, "todo.create", new
+        {
+            title = "Paper", priority = "high", dueAtUtc = due, steps = new[] { "Read" },
+        });
+        const string root = "document.querySelector('#todo-overview').shadowRoot";
+        await Until(() => Bool(todo, root + ".querySelector('#stack .paper')"), "Todo paper");
+        await Js(todo, root + ".querySelector('#stack .paper').click()");
+        await Until(() => Bool(todo, root + ".querySelector('.detail-title')"), "Todo detail");
+        await Js(todo, """
+            (() => {
+                const r = document.querySelector('#todo-overview').shadowRoot;
+                r.querySelector('.detail-step .check').click();
+                const notes = r.querySelector('.detail-notes');
+                notes.value = '复习'.repeat(350);
+                notes.dispatchEvent(new Event('input', {bubbles:true}));
+                r.querySelector('.dogear-btn').click();
+            })()
+            """);
+        Assert.True(await Bool(todo, root + ".querySelector('.cont-head')"));
+        await Until(async () =>
+        {
+            var saved = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
+            return saved.GetProperty("steps")[0].GetProperty("isCompleted").GetBoolean();
+        }, "autosaved step");
+        await Js(todo, root + ".querySelector('.detail-return-ink').click()");
+        await Until(() => Bool(todo, root + ".querySelector('#detail').hidden"), "return after save");
+        var result = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
+        Assert.Equal(item.GetProperty("steps")[0].GetProperty("id").GetString(), result.GetProperty("steps")[0].GetProperty("id").GetString());
+        Assert.Equal(string.Concat(Enumerable.Repeat("复习", 350)), result.GetProperty("description").GetString());
+        Assert.Equal("high", result.GetProperty("priority").GetString());
+        Assert.Equal(due, result.GetProperty("dueAtUtc").GetDateTimeOffset());
+        await Js(todo, root + ".querySelector('.grip').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}))");
+        await Until(() => Bool(todo, "document.querySelector('#frame button.title')"), "group row");
+        await Js(todo, "document.querySelector('#frame button.title').click()");
+        await Until(() => Bool(todo, root + ".querySelector('.detail-title')"), "paper from group");
+        await Js(todo, root + ".querySelector('.detail-return-ink').click()");
+        await Until(() => Bool(todo, "document.activeElement.matches('#frame button.title')"), "group focus");
+    }, TimeSpan.FromSeconds(45));
+
+    [Fact]
+    public Task Todo_slips_keep_the_reminder_when_the_deadline_is_peeled() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "todo");
+        var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
+        var window = Assert.IsType<TransparentPropWindow>(desktop.PropWindow(DeskPropKind.Todo));
+        await Command(todo, "todo.create", new { title = "Slips", dueAtUtc = DateTimeOffset.UtcNow.AddDays(3) });
+        const string root = "document.querySelector('#todo-overview').shadowRoot";
+        await Until(() => Bool(todo, root + ".querySelector('#stack .paper')"), "Todo paper");
+        await Js(todo, root + ".querySelector('#stack .paper').click()");
+        await Js(todo, """
+            (() => {
+                const r = document.querySelector('#todo-overview').shadowRoot;
+                r.querySelector('[data-ear=mark]').click();
+                r.querySelector('[data-mark=urgent]').click();
+                r.querySelector('[data-ear=reminder]').click();
+                r.querySelector('#btnRemCal').click();
+            })()
+            """);
+        var center = JsonSerializer.Deserialize<double[]>(await Js(todo, """
+            (() => {
+                const r = document.querySelector('#todo-overview').shadowRoot.querySelector('#miniCal').getBoundingClientRect();
+                return [r.x+r.width/2, r.y+r.height/2];
+            })()
+            """))!;
+        var point = new Point(center[0], center[1]);
+        await Until(() => Task.FromResult(window.HitTestLocal(point)), "calendar hit");
+        await Js(todo, root + ".querySelector('.cal-foot button:last-child').click()");
+        await Until(() => Task.FromResult(!window.HitTestLocal(point)), "calendar click-through");
+        await Js(todo, root + ".querySelector('.rem-chip-btn').click()");
+        await Until(async () =>
+        {
+            var item = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
+            return item.GetProperty("remindAtUtc").ValueKind == JsonValueKind.String;
+        }, "saved reminder");
+        var before = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
+        await Js(todo, root + ".querySelector('.detail-date-sticker .peel-corner-hit').click()");
+        await Until(async () =>
+        {
+            var item = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
+            return item.GetProperty("dueAtUtc").ValueKind == JsonValueKind.Null;
+        }, "peeled deadline");
+        var after = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
+        Assert.Equal("high", after.GetProperty("priority").GetString());
+        Assert.Equal(before.GetProperty("remindAtUtc").GetDateTimeOffset(), after.GetProperty("remindAtUtc").GetDateTimeOffset());
+    }, TimeSpan.FromSeconds(45));
+
+    [Fact]
     public Task Stage_quick_todo_creates_one_local_item_without_opening_editor() => StaRunner.RunAsync(async () =>
     {
         using var state = new TestState();
@@ -624,9 +753,9 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
         await Open(desk, "todo");
         var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
-        Assert.True(await Bool(todo, "!!document.querySelector('#quick-todo input')"));
-        await Js(todo, "document.querySelector('#quick-todo input').value = '  下载发票  '; document.querySelector('#quick-todo').requestSubmit()");
-        await Until(() => Bool(todo, "document.querySelector('#content').textContent.includes('下载发票')"), "quick Todo on paper");
+        await Until(() => Bool(todo, "!!document.querySelector('#todo-overview:not([hidden])')?.shadowRoot.querySelector('.empty-title-input')"), "visible quick entry");
+        await Js(todo, "const input=document.querySelector('#todo-overview').shadowRoot.querySelector('.empty-title-input');input.value='  下载发票  ';input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+        await Until(() => Bool(todo, "document.querySelector('#todo-overview').shadowRoot.querySelector('#stack').textContent.includes('下载发票')"), "quick Todo on paper");
         Assert.False(await Bool(todo, "!!document.querySelector('.title-input')"));
         var item = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
         Assert.Equal("下载发票", item.GetProperty("title").GetString());
@@ -1061,11 +1190,11 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         desktop.ShowLibrary();
         var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
 
-        // 1. Opening todo shows todo.quick with hit region and without stealing focus from #quick-todo input.
+        // 1. Opening todo shows todo.quick with hit region and without stealing focus from the backing paper.
         await Open(desk, "todo");
         var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
         var todoWindow = Assert.IsType<TransparentPropWindow>(desktop.PropWindow(DeskPropKind.Todo));
-        await Js(todo, "document.querySelector('#quick-todo input').focus()");
+        await Js(todo, "document.querySelector('#todo-overview').shadowRoot.querySelector('.empty-title-input').focus()");
         await Until(() => Bool(todo, """
             (() => {
                 const card = document.querySelector('.stage-tip-card');
@@ -1073,7 +1202,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
                     card.textContent.includes('亚麻待办夹');
             })()
             """), "todo.quick tip opens");
-        Assert.True(await Bool(todo, "document.activeElement === document.querySelector('#quick-todo input')"));
+        Assert.True(await Bool(todo, "document.querySelector('#todo-overview').shadowRoot.activeElement === document.querySelector('#todo-overview').shadowRoot.querySelector('.empty-title-input')"));
         await Until(async () =>
         {
             var center = JsonSerializer.Deserialize<double[]>(await Js(todo, """
@@ -1185,7 +1314,8 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var window = readWindow();
         Assert.NotNull(window);
         var host = Assert.IsType<WebView2SurfaceHost>(window.Content);
-        await Until(() => Task.FromResult(host.State == WebSurfaceState.Ready), folder);
+        await Until(() => Task.FromResult(host.State is WebSurfaceState.Ready or WebSurfaceState.Failed), folder);
+        Assert.True(host.State == WebSurfaceState.Ready, $"{folder} initialization failed ({host.ErrorCode})");
         var web = Assert.Single(host.Children.OfType<WebView2CompositionControl>());
         var origin = folder == "pet-stage-r4" ? "pet-stage-r4.fgopet.invalid" : "stage-r4.fgopet.invalid";
         Assert.Equal($"https://{origin}/{folder}/index.html", web.CoreWebView2.Source);

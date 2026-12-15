@@ -1,0 +1,291 @@
+  /* =========================================================
+     DETAIL VIEW: Flow Layout + 30px Dynamic Ruled Grid
+     ========================================================= */
+  .detail-area {
+    position: absolute; left: 56px; top: 224px; width: 475px; height: 410px;
+    z-index: 32; font-family: var(--font-hand);
+  }
+  .detail-area[hidden] { display: none; }
+
+  .stack-peek-btn {
+    position: absolute; left: 16px; top: 4px; width: 442px; height: 28px;
+    padding: 0; border: 0; background: transparent; cursor: pointer; z-index: 1;
+    transition: transform 150ms ease-out;
+  }
+  .stack-peek-slice {
+    position: absolute; left: 0; right: 0; height: 16px; border-radius: 2px;
+    border: 1px solid rgba(154, 127, 94, 0.72);
+    background: linear-gradient(180deg, #f3e4c3 0%, #ead6b0 100%);
+    box-shadow: 0 2px 4px rgba(68, 46, 30, 0.16);
+  }
+  .stack-peek-slice.back { top: 0; left: 6px; right: 6px; transform: rotate(-0.45deg); background: #efe0bd; }
+  .stack-peek-slice.mid { top: 6px; left: 2px; right: 3px; transform: rotate(0.35deg); }
+  .stack-peek-hint {
+    position: absolute; right: 12px; top: 2px; font-family: var(--font-hand); font-size: 14px;
+    color: rgba(114, 92, 68, 0.0); transition: color 140ms ease; pointer-events: none;
+  }
+  .stack-peek-btn:hover { transform: translateY(3px); }
+  .stack-peek-btn:hover .stack-peek-hint { color: rgba(114, 92, 68, 0.85); }
+  .stack-peek-btn:focus-visible { outline: 2px dashed var(--focus-ring); outline-offset: 2px; }
+
+  .detail-sheet {
+    position: absolute; left: 13px; top: 26px; width: 448px; height: 352px; z-index: 5;
+    transform: rotate(-0.25deg); animation: detail-sheet-in 210ms cubic-bezier(0.22, 0.85, 0.36, 1);
+  }
+  @keyframes detail-sheet-in {
+    from { transform: translateY(-10px) rotate(-0.8deg); opacity: 0.65; }
+    to   { transform: rotate(-0.25deg); opacity: 1; }
+  }
+  .detail-sheet-bg {
+    position: absolute; left: -6px; top: -6px; width: 460px; height: 364px;
+    pointer-events: none; user-select: none; z-index: 0;
+  }
+  .detail-sheet.has-dogear .detail-sheet-bg {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 31px), calc(100% - 31px) 100%, 0 100%);
+  }
+
+  .detail-flow {
+    position: relative;
+    z-index: 3;
+    height: 100%;
+    padding: 15px 22px 30px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Title row: flush left when unmarked, only shows mark button if mark is set */
+  .detail-head {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    flex: none;
+  }
+  .detail-head.has-date { padding-right: 108px; }
+
+  .mark-slot-btn {
+    position: relative; width: 28px; height: 28px; margin-top: 3px; flex: none;
+    border: 0; padding: 0; background: transparent; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .mark-slot-btn img { width: 28px; height: 28px; object-fit: contain; pointer-events: none; animation: stamp-press 120ms ease-out; }
+  @keyframes stamp-press {
+    from { transform: scale(1.18) rotate(-6deg); opacity: 0.7; }
+    to   { transform: scale(1) rotate(0deg); opacity: 1; }
+  }
+  .mark-slot-btn:focus-visible { outline: 2px dashed var(--focus-ring); outline-offset: 2px; }
+
+  .detail-title {
+    flex: 1; min-width: 0; font-family: var(--font-hand); font-size: 26px; line-height: 32px;
+    letter-spacing: 0.015em; color: var(--ink-title); background: transparent;
+    border: 0; border-bottom: 1.3px solid rgba(166, 146, 118, 0.30); padding: 0 2px 3px;
+    resize: none; overflow: hidden; outline: none; caret-color: var(--focus-ring);
+    transition: border-color 120ms ease;
+  }
+  .detail-title::placeholder { color: var(--ink-placeholder); }
+  .detail-title:focus { border-bottom-color: rgba(154, 127, 94, 0.70); }
+
+  /* Continuation page subtle context header */
+  .cont-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 4px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid rgba(166, 146, 118, 0.25);
+    font-size: 15px;
+    color: rgba(132, 108, 82, 0.85);
+  }
+  .cont-head .cont-title {
+    flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* Top-right Date Sticker */
+  .detail-date-sticker {
+    position: absolute; right: 14px; top: 9px; z-index: 6; width: 102px; height: 42px;
+    border: 0; padding: 0; background: transparent; cursor: pointer; transform: rotate(-1.5deg);
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 130ms ease-out, opacity 130ms ease-out;
+  }
+  .detail-date-sticker.peeling { transform: translateY(-4px) rotate(1deg) scale(1.03); opacity: 0; }
+  .detail-date-sticker img.sticker-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+  .detail-date-sticker span { position: relative; z-index: 1; font-family: var(--font-hand); font-size: 18px; line-height: 1; letter-spacing: 0.015em; color: var(--ink-due); }
+
+  .peel-corner-hit {
+    position: absolute; right: -3px; top: -3px; width: 22px; height: 22px;
+    z-index: 4; border: 0; padding: 0; background: transparent; cursor: pointer;
+  }
+  .peel-corner-badge {
+    position: absolute; right: 1px; top: 1px; width: 17px; height: 17px;
+    opacity: 0; pointer-events: none; transition: opacity 120ms ease, transform 120ms ease;
+  }
+  .detail-date-sticker:hover .peel-corner-badge,
+  .detail-reminder-strip:hover .peel-corner-badge,
+  .peel-corner-hit:focus-visible .peel-corner-badge { opacity: 0.96; transform: translate(1px, -1px); }
+  .detail-date-sticker:hover { transform: translateY(-1px) rotate(-1deg); }
+  .detail-date-sticker:focus-visible { outline: 2px dashed var(--focus-ring); outline-offset: 2px; }
+
+  /* 3.2 Compact Reminder Washi Strip in Flow (zero extra gap) */
+  .detail-reminder-strip {
+    position: relative;
+    flex: none;
+    align-self: flex-start;
+    margin: 5px 0 3px 0;
+    width: 196px;
+    height: 34px;
+    border: 0;
+    padding: 0 14px 0 18px;
+    gap: 7px;
+    background: transparent;
+    cursor: pointer;
+    transform: rotate(0.4deg);
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    transition: transform 130ms ease-out, opacity 130ms ease-out;
+  }
+  .detail-reminder-strip.peeling { transform: translateY(-4px) rotate(-1deg) scale(1.03); opacity: 0; }
+  .detail-reminder-strip img.sticker-bg {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: 0.95; pointer-events: none;
+  }
+  .detail-reminder-strip .rem-bell-svg {
+    position: relative; z-index: 1; width: 16px; height: 16px; flex: none; pointer-events: none;
+  }
+  .detail-reminder-strip span {
+    position: relative; z-index: 1; font-family: var(--font-hand); font-size: 16.5px; line-height: 1;
+    letter-spacing: 0.015em; color: #46684f; white-space: nowrap;
+  }
+  .detail-reminder-strip:hover { transform: translateY(-1px) rotate(0.1deg); }
+  .detail-reminder-strip:focus-visible { outline: 2px dashed var(--focus-ring); outline-offset: 2px; }
+
+  /* 3.2 & 3.3 Dynamic 30px Flow Writing Area */
+  .detail-writing-area {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    margin-top: 4px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    display: flex;
+    flex-direction: column;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0 29px,
+      var(--ink-rule) 29px 30px
+    );
+    background-attachment: local;
+  }
+  .detail-writing-area::-webkit-scrollbar { display: none; }
+
+  .detail-notes {
+    display: block;
+    width: 100%;
+    flex: none;
+    font-family: var(--font-hand);
+    font-size: 20px;
+    line-height: 30px;
+    letter-spacing: 0.015em;
+    color: var(--ink-body);
+    background: transparent;
+    border: 0;
+    outline: none;
+    resize: none;
+    padding: 2px 3px 0;
+    margin: 0;
+    caret-color: var(--focus-ring);
+    overflow: hidden;
+  }
+  .detail-notes::placeholder { color: var(--ink-placeholder); }
+  .detail-notes:focus { background: rgba(168, 136, 92, 0.05); border-radius: 3px; }
+
+  .detail-steps-list {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+  }
+
+  .detail-step {
+    min-height: 30px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 0 8px 0 2px;
+    position: relative;
+    border-radius: 3px;
+  }
+  .detail-step:focus-within { background: rgba(168, 136, 92, 0.05); }
+  .detail-step .check { width: 20px; height: 20px; margin-top: 5px; }
+  .detail-step textarea {
+    flex: 1; min-width: 0; font-family: var(--font-hand); font-size: 20px; line-height: 30px;
+    letter-spacing: 0.015em; color: var(--ink-body); background: transparent;
+    border: 0; outline: none; resize: none; overflow: hidden;
+    padding: 2px 2px 0; margin: 0; caret-color: var(--focus-ring);
+  }
+  .detail-step textarea::placeholder { color: var(--ink-placeholder); }
+  .detail-step.checked textarea {
+    text-decoration: line-through; text-decoration-color: rgba(78, 114, 88, 0.82);
+    text-decoration-thickness: 2px; color: #6b8170;
+  }
+  .detail-step .step-delete {
+    opacity: 0; border: 0; background: transparent; font-family: var(--font-hand);
+    font-size: 18px; line-height: 30px; color: #9b8266; cursor: pointer; padding: 0 6px;
+    transition: opacity 120ms ease, color 120ms ease;
+  }
+  .detail-step:hover .step-delete, .detail-step:focus-within .step-delete { opacity: 0.85; }
+  .detail-step .step-delete:hover { color: var(--ink-due); opacity: 1; }
+
+  .add-step-btn {
+    height: 30px; flex: none; align-self: flex-start; border: 0; background: transparent;
+    font-family: var(--font-hand); font-size: 18.5px; line-height: 30px; letter-spacing: 0.015em;
+    color: rgba(146, 122, 92, 0.72); cursor: pointer; padding: 1px 4px 0 30px; transition: color 120ms ease;
+  }
+  .add-step-btn:hover { color: var(--ink-title); }
+  .add-step-btn:focus-visible { outline: 2px dashed var(--focus-ring); }
+
+  .page-overflow-cue {
+    position: absolute;
+    left: 22px;
+    bottom: 8px;
+    z-index: 6;
+    border: 0;
+    background: transparent;
+    padding: 2px 4px;
+    font-family: var(--font-hand);
+    font-size: 13.5px;
+    color: rgba(166, 85, 66, 0.82);
+    cursor: pointer;
+  }
+  .page-overflow-cue[hidden] { display: none; }
+
+  .page-foot-overlay {
+    position: absolute; right: 48px; bottom: 7px; z-index: 6; display: flex; align-items: center; gap: 5px;
+    font-family: var(--font-hand); font-size: 15px; color: rgba(138, 114, 86, 0.72);
+  }
+  .page-prev-ink { border: 0; background: transparent; font: inherit; font-size: 17px; color: rgba(138, 114, 86, 0.78); cursor: pointer; padding: 3px 7px; }
+  .page-prev-ink:hover { color: var(--ink-title); }
+  .page-prev-ink[hidden] { display: none; }
+
+  .dogear-btn {
+    position: absolute; right: -1px; bottom: -1px; width: 44px; height: 44px; z-index: 7;
+    border: 0; padding: 0; background: transparent; cursor: pointer; transition: transform 140ms ease-out;
+  }
+  .dogear-btn img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  .dogear-plus { position: absolute; right: 6px; bottom: 5px; font-family: var(--font-hand); font-size: 16px; color: rgba(118, 92, 66, 0.85); pointer-events: none; }
+  .dogear-btn:hover { transform: translate(-1.5px, -1.5px) scale(1.04); }
+  .dogear-btn:focus-visible { outline: 2px dashed var(--focus-ring); }
+
+  .detail-return-ink {
+    position: absolute; left: 20px; top: 382px; border: 0; background: transparent;
+    font-family: var(--font-hand); font-size: 17.5px; color: rgba(128, 104, 76, 0.75);
+    cursor: pointer; padding: 4px 8px; transition: color 120ms ease, transform 120ms ease;
+  }
+  .detail-return-ink:hover { color: var(--ink-title); transform: translateX(-2px); }
+  .detail-return-ink:focus-visible { outline: 2px dashed var(--focus-ring); }
+
+
+.detail-title { max-height:96px; overflow-y:auto; scrollbar-width:none; }
+.detail-area [hidden] { display:none!important; }
+.detail-step textarea { min-width:0; }
+.detail-area .page-probe { position:absolute; visibility:hidden; pointer-events:none; }

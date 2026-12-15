@@ -26,6 +26,10 @@
   pointer-events:none;
   transition:--extension 260ms cubic-bezier(.22,1,.36,1);
 }
+:root[data-night-paper] #frame {--paper:#f6e6c5;--leaf:#f1dbb2}
+:root[data-theme=dark] dialog,:root[data-theme=dark] #notice {
+  --paper:#2f292b;--leaf:#3a3234;--ink:#f4e6d2;--sub:#d3c2ad;--line:#b4a18b;--rule:#625657;--accent:#f1cbdb;
+}
 #frame[data-state=open] {--extension:var(--travel)}
 .layer,.hit {position:absolute}
 .layer {pointer-events:none;user-select:none}
@@ -75,9 +79,9 @@
 .paper {
   inset:auto;left:160px;top:274px;width:404px;height:calc(102px + var(--extension));z-index:10;
   overflow:hidden;border:none;border-radius:0;background:transparent;box-shadow:none;
-  opacity:0;transition:opacity 120ms ease-out;
+  opacity:0;transform:translateY(-8px);transition:opacity 140ms ease-out,transform 240ms cubic-bezier(.22,1,.36,1);
 }
-[data-state=open] .paper {opacity:1;transition-delay:65ms}
+[data-state=open] .paper {opacity:1;transform:none;transition-delay:55ms}
 .paper[inert] {pointer-events:none}
 #heading {
   display:flex;justify-content:space-between;align-items:baseline;gap:8px;
@@ -92,6 +96,7 @@
 .todo-reminder {display:flex;align-items:end;gap:6px;flex-wrap:wrap;margin-block:8px}
 .paper-foot {min-height:0;padding:4px var(--pad);background:var(--paper)}
 .paper-foot button {padding:3px 9px}
+body > #notice {position:fixed;left:50%;bottom:15%;z-index:101}
 #notice {z-index:30;bottom:105px;left:362px;pointer-events:none}
 #torn-slip-1,#torn-slip-2,#torn-slip-3 {
   opacity:0;

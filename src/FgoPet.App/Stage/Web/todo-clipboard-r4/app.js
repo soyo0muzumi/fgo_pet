@@ -1,10 +1,25 @@
 "use strict";
+let overview, browsingGroups=false;
 let group="deadline",edit=null,original=null,undo=null,undoTimer,pulseTimer;
 let writing=false,completion=null,refreshNumber=0,lastAppliedRefresh=0;
-let reminderDraft="", reminderChange=0;
+let reminderDraft="", initialReminderDraft="", reminderChange=0;
 const conflict=()=>!!edit?.id&&byId(edit.id)?.version!==edit.version;
-const dirty=()=>edit&&JSON.stringify(edit)!==JSON.stringify(original);
+const dirty=()=>edit&&(JSON.stringify(edit)!==JSON.stringify(original)||reminderDraft!==initialReminderDraft);
+function formatReminderInput(utc){
+  if(!utc)return "";
+  const due=new Date(utc);
+  if(!Number.isFinite(+due))return "";
+  const local=new Date(due.getTime()-due.getTimezoneOffset()*60000);
+  return local.toISOString().slice(0,16);
+}
 function render(turn=false){
+  const alreadyVisible=overview?.visible();
+  overview?.show(TodoRig.open()&&!edit&&!browsingGroups);
+  if(alreadyVisible)overview.refresh();
+  if(overview?.visible()){
+    $("#content").replaceChildren();
+    return;
+  }
   const scroll=$(".roll").scrollTop;
   const count=sections(group).reduce((sum,s)=>sum+s[1].length,0);
   const title=edit?(edit.id?"待办详情":"新建待办"):"待办夹本";
@@ -31,20 +46,18 @@ function openEditor(item){
   TodoRig.setOpen(true);
   StageTips.setHelpVisible(true);
   edit=item?copy(item):{...blank(),status:"Planned"};original=copy(edit);
-  reminderDraft="";
+  reminderDraft=initialReminderDraft=formatReminderInput(item?.remindAtUtc);
   const generation=++reminderChange;
   render(true);
   if(item?.id) StageHost.call("todo.reminder.read",{id:item.id}).then(result=>{
-    if(generation!==reminderChange||edit?.id!==item.id||!result.remindAtUtc)return;
-    const due=new Date(result.remindAtUtc);
-    const local=new Date(due.getTime()-due.getTimezoneOffset()*60000);
-    reminderDraft=local.toISOString().slice(0,16);
+    if(generation!==reminderChange||edit?.id!==item.id)return;
+    reminderDraft=initialReminderDraft=formatReminderInput(result.remindAtUtc);
     const control=$("#todo-reminder-at");
     if(control)control.value=reminderDraft;
   }).catch(()=>{});
   const title=$(".title-input");if(!title.disabled)title.focus({preventScroll:true});
 }
-function exitEditor(){edit=null;original=null;render(true)}
+function exitEditor(){edit=null;original=null;reminderDraft="";initialReminderDraft="";render(true)}
 function leave(next){
   if(!dirty()){next();return}
   Desk.dialog("保留这张草稿？","<p>这张待办纸页尚有修改。写好后再离开，或将修改放弃。</p>",
@@ -59,6 +72,13 @@ async function saveEdit(reviewedVersion){
   }
   if(!edit.title.trim()||edit.steps.some(s=>!s.title.trim())){Desk.notice("请填写任务标题和每条子步骤名称");return false}
   if(edit.steps.length>20||!priorities.includes(edit.priority)||!validDate(edit.due)){Desk.notice("请检查日期、优先级与子步骤");return false}
+  const reminderChanged=reminderDraft!==initialReminderDraft;
+  let reminderIso=null;
+  if(reminderChanged&&reminderDraft){
+    const due=new Date(reminderDraft);
+    if(!Number.isFinite(+due)||due<=new Date()){Desk.notice("请选择未来的提醒时间");return false}
+    reminderIso=due.toISOString();
+  }
   const v=copy(edit);v.title=v.title.trim();v.steps.forEach(s=>s.title=s.title.trim());
   const payload={title:v.title,description:v.description,priority:["low","normal","high"][priorities.indexOf(v.priority)],
     dueAtUtc:v.due?new Date(v.due+"T23:59:00").toISOString():null,
@@ -67,8 +87,15 @@ async function saveEdit(reviewedVersion){
   writing=true;
   boundary("todo.write","pending");
   try {
-    upsertItem(await StageHost.call(remote?"todo.update":"todo.create",payload));
+    const saved=await StageHost.call(remote?"todo.update":"todo.create",payload);
+    if(reminderChanged){
+      await StageHost.call("todo.reminder.set",{id:saved.id,remindAtUtc:reminderIso});
+      saved.remindAtUtc=reminderIso;
+      initialReminderDraft=reminderDraft;
+    }
+    upsertItem(saved);
     boundary("todo.write");
+    StageHost.propSound();
     void StageTips.complete("todo.quick");
     exitEditor();$("#pencil-hit").focus({preventScroll:true});return true;
   } catch {
@@ -110,6 +137,12 @@ async function changeStatus(id,version,confirmed=false){
     const result=await StageHost.call("todo.completion",{id,expectedEtag:version,completed,confirmIncompleteSteps:confirmed});
     boundary("todo.completion");
     upsertItem(result);
+    if(overview.visible()){
+      StageHost.propSound();
+      clearUndo();
+      await overview.receive(id,completed,motion.signal).catch(()=>boundary("todo.motion","rejected","TODO_MOTION_FAILED"));
+      return;
+    }
     if(completed){
       StageHost.propSound();
       clearUndo();
@@ -148,10 +181,19 @@ function undoCompletion(){
   changeStatus(x.id,x.version);
 }
 function locate(id){
-  const x=byId(id);if(!x){Desk.notice("信笺中的待办已不存在");return}
+  if(overview.paper.active()){void overview.paper.leave(()=>locate(id));return}
+  if(overview.hasDraft()||writing||completion)return;
   leave(()=>{
+    const x=byId(id);if(!x){Desk.notice("待办已不存在");return}
+    edit=original=null;
+    browsingGroups=x.status!=="Planned";
     TodoRig.setOpen(true);
-    edit=null;original=null;group=x.status==="Completed"?"completed":isToday(x)?"today":"deadline";render(true);
+    if(!browsingGroups){
+      render();
+      overview.openDetail(x);
+      return;
+    }
+    group=x.status==="Completed"?"completed":isToday(x)?"today":"deadline";render(true);
     requestAnimationFrame(()=>{const r=$(`[data-item="${CSS.escape(id)}"]`);if(!r)return;
       r.scrollIntoView({block:"center",behavior:StageHost.motion.matches?"instant":"smooth"});
       r.classList.add("pulse");$("button.title",r).focus({preventScroll:true});clearTimeout(pulseTimer);pulseTimer=setTimeout(()=>r.classList.remove("pulse"),2100);
@@ -167,9 +209,10 @@ function localDate(value){
 function toItem(t){
   return {
     id:t.id,title:t.title,description:t.description||"",due:localDate(t.dueAtUtc),version:t.etag,
-    priority:({low:"低",normal:"普通",high:"高"})[t.priority]||"普通",
+    priority:({low:"普通",normal:"重要",high:"紧急"})[t.priority]||"普通",
     status:({planned:"Planned",active:"Active",completed:"Completed"})[t.status]||"Planned",
     created:localDate(t.createdAt),completedAt:t.completedAt?Date.parse(t.completedAt):null,
+    remindAtUtc:t.remindAtUtc||null,
     steps:t.steps.map(step=>({id:step.id,title:step.title,done:step.isCompleted}))
   };
 }
@@ -198,6 +241,18 @@ function actions(a,b){
       const item=a==="edit"?byId(b.dataset.id):null;
       if(a==="edit"&&!item){Desk.notice("待办已不存在");return}
       TodoRig.hopPencil();
+      if(item?.status==="Planned" && browsingGroups){
+        if(completion)return;
+        edit=original=null;
+        browsingGroups=false;
+        render();
+        overview.openDetail(item,()=>{
+          browsingGroups=true;
+          render();
+          $(`[data-item="${CSS.escape(item.id)}"] button.title`)?.focus();
+        });
+        return;
+      }
       openEditor(item);
     });return;
   }
@@ -213,11 +268,14 @@ function actions(a,b){
     const generation=++reminderChange;
     writing=true;
     StageHost.call("todo.reminder.set",{id,remindAtUtc:clear?null:due.toISOString()}).then(()=>{
-      if(clear&&edit?.id===id&&generation===reminderChange){
-        reminderDraft="";
-        const control=$("#todo-reminder-at");
-        if(control)control.value="";
+      if(edit?.id===id&&generation===reminderChange){
+        if(clear){
+          reminderDraft=initialReminderDraft="";
+          const control=$("#todo-reminder-at");
+          if(control)control.value="";
+        }else initialReminderDraft=reminderDraft;
       }
+      void refreshItems();
       Desk.notice(clear?"已取消提醒":"届时会在本机提醒你");
     }).catch(()=>Desk.notice("提醒未能保存")).finally(()=>{writing=false});
     return;
@@ -254,7 +312,8 @@ function actions(a,b){
   render();if(a==="add-step")$("[data-step='"+(edit.steps.length-1)+"']")?.focus();
 }
 function toggleClipboard(){
-  if(writing)return;
+  if(overview?.paper.active()){void overview.paper.leave(toggleClipboard);return}
+  if(writing||completion||overview?.hasDraft())return;
   if(!TodoRig.open()){
     TodoRig.setOpen(true);
     StageTips.setHelpVisible(true);
@@ -262,6 +321,7 @@ function toggleClipboard(){
     return;
   }
   leave(()=>{
+    clearUndo();
     exitEditor();
     TodoRig.setOpen(false);
     StageTips.setHelpVisible(false);
@@ -269,9 +329,10 @@ function toggleClipboard(){
   });
 }
 function stowClipboard(){
-  if(writing)return;
+  if(writing||overview?.hasDraft())return;
   leave(async()=>{
     try {
+      clearUndo();
       StageTips.setHelpVisible(false);
       StageTips.hideLocal();
       await StageHost.call("prop.stow");
@@ -281,13 +342,77 @@ function stowClipboard(){
     } catch {Desk.notice("夹本未能收回")}
   });
 }
-TodoRig.mount({action:actions,toggle:toggleClipboard,stow:stowClipboard});
+TodoRig.mount({action:actions,escape(){
+  if(edit){leave(exitEditor);return}
+  if(browsingGroups){browsingGroups=false;render();return}
+  toggleClipboard();
+},toggle:toggleClipboard,stow:stowClipboard,overview(open){
+  if(!open)browsingGroups=false;
+  overview?.show(open&&!edit&&!browsingGroups);
+}});
+overview=mountTodoOverview({
+  items:()=>items, lookup:byId,
+  async reload(){await refreshItems();render()},
+  async setReminder(id,remindAtUtc,expectedRemindAtUtc){
+    boundary("todo.reminder","pending");
+    try{
+      const result=await StageHost.call("todo.reminder.set",{id,remindAtUtc,expectedRemindAtUtc});
+      lastAppliedRefresh=refreshNumber;
+      const item=byId(id);
+      if(!item)throw new Error("TODO_NOT_FOUND");
+      item.remindAtUtc=result.remindAtUtc;
+      boundary("todo.reminder");
+      return result.remindAtUtc;
+    }catch(error){
+      boundary("todo.reminder","rejected",error.message==="TODO_CONFLICT"?"TODO_CONFLICT":"TODO_REMINDER_FAILED");
+      throw error;
+    }
+  },
+  async save(payload){
+    boundary("todo.write","pending");
+    try{
+      const saved=await StageHost.call("todo.update",payload);
+      upsertItem(saved);
+      boundary("todo.write");
+      return byId(saved.id);
+    }catch(error){
+      boundary("todo.write","rejected",error.message==="TODO_CONFLICT"?"TODO_CONFLICT":"TODO_WRITE_FAILED");
+      throw error;
+    }
+  },
+  busy:()=>writing||!!completion, bindGrip:TodoRig.bindGrip,
+  edit:id=>{const task=byId(id);if(task)openEditor(task)},
+  complete(id,version){
+    if(byId(id)?.version!==version){overview.refresh();Desk.notice("任务已变化，请重新核对");return}
+    if(!writing&&!completion)complete(id);
+  },
+  fold:toggleClipboard,
+  list(){browsingGroups=true;group="deadline";render(true)},
+  async create(title,date){
+    if(writing||completion||!title||!validDate(date))return null;
+    writing=true;
+    boundary("todo.write","pending");
+    try{
+      const saved=await StageHost.call("todo.create",{title,priority:"low",steps:[],
+        dueAtUtc:date?new Date(date+"T23:59:00").toISOString():null});
+      upsertItem(saved);
+      boundary("todo.write");
+      StageHost.propSound();
+      void StageTips.complete("todo.quick");
+      return saved;
+    }catch{
+      boundary("todo.write","rejected","TODO_WRITE_FAILED");
+      Desk.notice("保存失败，草稿已保留");
+      return null;
+    }finally{writing=false}
+  }
+});
 StageTips.init({
   helpTips:["todo.quick","todo.undo"],
-  helpAnchor:"#linen-pocket-front",
+  helpAnchor:overview.pocket,
   helpCorner:"top-right",
-  helpOffset:[22,18],
-  tipAnchor:".paper",
+  helpOffset:[86,74],
+  tipAnchor:overview.anchor,
   tipPlacement:"bottom-inside-right"
 });
 async function syncTodoTipState(){
@@ -310,8 +435,9 @@ quickTodo.addEventListener("submit", async event => {
   writing = submit.disabled = quickTitle.readOnly = true;
   boundary("todo.write", "pending");
   try {
-    upsertItem(await StageHost.call("todo.create", { title, priority:"normal", steps:[] }));
+    upsertItem(await StageHost.call("todo.create", { title, priority:"low", steps:[] }));
     boundary("todo.write");
+    StageHost.propSound();
     void StageTips.complete("todo.quick");
     quickTitle.value = "";
     if (group === "completed") group = "today";
@@ -333,19 +459,43 @@ document.addEventListener("input",e=>{
 render(true);
 StageHost.on("todo.open",async e=>{await refreshItems();locate(e.id);StageTips.setHelpVisible(TodoRig.open());});
 StageHost.on("prop.open",event=>{
-  const isOpen=event.initialState==="open";
+  const isOpen=event.initialState==="open"||overview.hasDraft();
+  if(isOpen&&!TodoRig.open())void $("#frame").offsetWidth;
   TodoRig.setOpen(isOpen,false);
   StageTips.setHelpVisible(isOpen);
   if(!isOpen)StageTips.hideLocal();
   void syncTodoTipState().then(()=>{if(isOpen)void StageTips.trigger("todo.quick")});
   refreshItems().then(changed=>{if(changed&&!edit&&!completion)render()});
 });
+StageHost.on("prop.fold",()=>{
+  if(overview.paper.active()){if(!$("dialog").open)void overview.paper.leave(toggleClipboard);return}
+  if(TodoRig.open()&&!overview.hasDraft()&&!$("dialog").open&&!dirty()&&!writing&&!completion){
+    clearUndo();
+    exitEditor();
+    TodoRig.setOpen(false,true);
+    StageTips.setHelpVisible(false);
+    StageTips.hideLocal();
+  }
+});
+StageHost.on("prop.visibility",async event=>{
+  if(event?.visible===false||completion||writing)return;
+  if(await refreshItems()){
+    if(!edit)render();
+    else if(conflict()||$(".compare"))render();
+  }
+});
 StageHost.on("stage.changed",()=>void syncTodoTipState());
-StageHost.ready(TodoRig.regions);
+StageHost.ready(()=>{
+  if(!overview.visible())return TodoRig.regions();
+  const regions=overview.regions();
+  const dialog=$("dialog[open]");
+  if(dialog){const {x,y,width,height}=dialog.getBoundingClientRect();regions.push([x,y,width,height])}
+  return regions;
+});
 void syncTodoTipState();
 refreshItems().then(changed=>{if(changed&&!edit&&!completion)render()});
 setInterval(async()=>{
-  if(document.hidden||completion||writing||!await refreshItems()||completion||writing)return;
+  if(!StageHost.visible||document.hidden||completion||writing||!await refreshItems()||completion||writing)return;
   if(!edit)render();
   else if(conflict()||$(".compare"))render();
 },2000);

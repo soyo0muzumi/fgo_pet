@@ -154,7 +154,8 @@ public static class ServiceRegistration
             var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
             return new StageDeskKitRoutes(provider.GetRequiredService<TodoWebAdapter>(),
                 provider.GetRequiredService<IFocusSessionService>(), provider.GetRequiredService<SqliteFocusRepository>(),
-                () => runtime.ActiveRole?.ServantId ?? "mash_kyrielight", dispatcher, clock);
+                () => runtime.ActiveRole?.ServantId ?? "mash_kyrielight", dispatcher, clock,
+                provider.GetRequiredService<StageTodoReminders>().Read);
         })
         .AddSingleton(provider => StageApplicationRuntime.CreateBridge(StageApplicationRuntime.ResolveStageRoot(paths), paths,
                 provider.GetRequiredService<AppRuntime>(), provider.GetRequiredService<StageDeskKitRoutes>(),

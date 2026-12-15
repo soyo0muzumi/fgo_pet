@@ -23,6 +23,54 @@ namespace FgoPet.App.Tests.Bootstrap;
 public sealed class StageTodoRpcTests
 {
     [Fact]
+    public async Task Paper_marks_round_trip_through_the_local_Stage_owner()
+    {
+        var sandbox = Directory.CreateTempSubdirectory("fgo-paper-marks-");
+        var database = new RuntimeDatabase(Path.Combine(sandbox.FullName, "runtime.db"));
+        try
+        {
+            new RuntimeDatabaseMigrator(database).Migrate();
+            var todos = new TodoApplicationService(new SqliteTodoRepository(database), TimeProvider.System);
+            using var changes = new TodoChangeFeed(todos);
+            var owner = new StageDeskKitRoutes(new TodoWebAdapter(todos, changes), new UnusedFocus(),
+                new SqliteFocusRepository(database), () => "official.mash", Dispatcher.CurrentDispatcher, TimeProvider.System);
+            var local = new StageAdapterConnection("stage", "Stage", "1", "local", StageAdapterTier.L1,
+                new(true, false, false, false, null, false, false, false, false, null), null, null);
+            foreach (var mark in new[] { "low", "normal", "high" })
+            {
+                var fields = new Dictionary<string, string> { ["title"] = "Synthetic paper" };
+                if (mark != "low") fields.Add("priority", mark);
+                var result = await owner.ExecuteAsync(new("todo.create", JsonSerializer.SerializeToElement(fields), local), default);
+                Assert.True(result.Ok);
+                var data = JsonSerializer.SerializeToElement(result.Data, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var id = data.GetProperty("id").GetString()!;
+                Assert.Equal(mark, data.GetProperty("priority").GetString());
+                var stepId = $"step-{Guid.NewGuid():N}";
+                var notes = string.Concat(Enumerable.Repeat("复习📚", 1000));
+                var patch = JsonSerializer.SerializeToElement(new
+                {
+                    title = "Edited", expectedEtag = data.GetProperty("etag"), description = notes,
+                    steps = new[] { new { id = stepId, title = "Read", order = 0, isCompleted = true } },
+                });
+                Assert.True((await owner.ExecuteAsync(new("todo.update", patch, local, id), default)).Ok);
+                var saved = todos.Get(id)!;
+                Assert.Equal(mark, saved.Priority.ToString().ToLowerInvariant());
+                Assert.Equal(notes, saved.Description);
+                var step = Assert.Single(saved.Steps);
+                Assert.Equal(stepId, step.Id);
+                Assert.True(step.IsCompleted);
+                var stale = await owner.ExecuteAsync(new("todo.update", patch, local, id), default);
+                Assert.Equal("TODO_CONFLICT", stale.Error?.Code);
+            }
+        }
+        finally
+        {
+            using (var db = database.Open()) SqliteConnection.ClearPool(db);
+            sandbox.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Rpc_todo_uses_the_same_sqlite_owner_and_returns_current_version_on_conflict()
     {
         var sandbox = Directory.CreateTempSubdirectory("fgo-stage-todo-");
