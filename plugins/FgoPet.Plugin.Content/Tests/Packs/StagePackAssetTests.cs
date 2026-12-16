@@ -167,4 +167,249 @@ public sealed class StagePackAssetTests
         }
         finally { directory.Delete(recursive: true); }
     }
+
+    [Fact]
+    public void OpenChibiIndex_loads_verified_sharded_clipFiles_and_rejects_tampering_or_traversal()
+    {
+        var directory = Directory.CreateTempSubdirectory("fgopet-stage-sharded-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "stage", "clips"));
+            var pngUri = "data:image/png;base64," + Png;
+            var clipDefs = new Dictionary<string, object>();
+            var clipPngUris = new Dictionary<string, object>();
+            foreach (var clip in new[] { "sit", "write", "sleep", "greeting", "run", "walk-drawer", "drag-land" })
+            {
+                clipDefs[clip] = new
+                {
+                    schema = "chibi-clip/2",
+                    clip,
+                    output = new { fps = 12, frame_count = 1 },
+                    face_overlay = new { enabled = false, mode = "baked", eligible_segments = Array.Empty<string>() },
+                    frames = new[] { new { index = 1 } },
+                    segments = new { loop = new { start_frame = 1, end_frame = 1, playback = "loop" } },
+                };
+                clipPngUris[clip] = new Dictionary<string, string> { ["1"] = pngUri };
+            }
+
+            clipDefs["drag_head"] = new
+            {
+                schema = "chibi-clip/2",
+                clip = "drag_head",
+                output = new { fps = 12, frame_count = 2 },
+                face_overlay = new { enabled = false, mode = "baked", eligible_segments = Array.Empty<string>() },
+                frames = new[] { new { index = 1 }, new { index = 2 } },
+                segments = new
+                {
+                    lift = new { start_frame = 1, end_frame = 1, playback = "once" },
+                    hold = new { start_frame = 2, end_frame = 2, playback = "loop" },
+                },
+            };
+
+            var shardBytes = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, string>
+            {
+                ["1"] = pngUri,
+                ["2"] = pngUri,
+            });
+            var shardRel = "stage/clips/drag_head.json";
+            var shardPath = Path.Combine(directory.FullName, "stage", "clips", "drag_head.json");
+            File.WriteAllBytes(shardPath, shardBytes);
+            var shardHash = Convert.ToHexString(SHA256.HashData(shardBytes)).ToLowerInvariant();
+
+            var chibiBytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                clips = clipDefs,
+                clipPngUris,
+                clipFiles = new Dictionary<string, object>
+                {
+                    ["drag_head"] = new { path = shardRel, sha256 = shardHash },
+                },
+                faceAtlas = new { schema = "chibi-face-atlas/1", crop_origin_px = new[] { 0, 0 }, ref_head_anchor = new { center_px = new[] { 10, 10 } } },
+                fgMaskUri = pngUri,
+                facePatchUris = new Dictionary<string, string> { ["ordinary_closed"] = pngUri },
+                propUris = new Dictionary<string, string> { ["letter"] = pngUri },
+            });
+            var chibiPath = Path.Combine(directory.FullName, "stage", "chibi.json");
+            File.WriteAllBytes(chibiPath, chibiBytes);
+            var descriptor = new StagePackFile("stage/chibi.json", Convert.ToHexString(SHA256.HashData(chibiBytes)));
+
+            var index = StagePackAssets.OpenChibiIndex(directory.FullName, descriptor);
+            Assert.Equal(8, index.Clips.Count);
+            Assert.Equal(shardRel, index.Clips["drag_head"].RelativePath);
+
+            var loadedShard = StagePackAssets.ReadVerifiedClipSlice(directory.FullName, descriptor, index.Clips["drag_head"]);
+            Assert.Equal(shardBytes, loadedShard);
+
+            // Tampered shard fails hash check
+            File.WriteAllBytes(shardPath, shardBytes.Select((b, idx) => idx == 2 ? (byte)(b ^ 0x10) : b).ToArray());
+            Assert.Throws<InvalidDataException>(() => StagePackAssets.ReadVerifiedClipSlice(directory.FullName, descriptor, index.Clips["drag_head"]));
+
+            // Traversal path in clipFiles fails
+            var badChibiBytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                clips = clipDefs,
+                clipPngUris,
+                clipFiles = new Dictionary<string, object>
+                {
+                    ["drag_head"] = new { path = "../drag_head.json", sha256 = shardHash },
+                },
+                faceAtlas = new { schema = "chibi-face-atlas/1", crop_origin_px = new[] { 0, 0 }, ref_head_anchor = new { center_px = new[] { 10, 10 } } },
+                fgMaskUri = pngUri,
+                facePatchUris = new Dictionary<string, string> { ["ordinary_closed"] = pngUri },
+                propUris = new Dictionary<string, string> { ["letter"] = pngUri },
+            });
+            File.WriteAllBytes(chibiPath, badChibiBytes);
+            var badDescriptor = new StagePackFile("stage/chibi.json", Convert.ToHexString(SHA256.HashData(badChibiBytes)));
+            Assert.Throws<InvalidDataException>(() => StagePackAssets.OpenChibiIndex(directory.FullName, badDescriptor));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void OpenChibiIndex_validates_and_emits_chibi_interaction_v1_and_rejects_invalid_zones()
+    {
+        var directory = Directory.CreateTempSubdirectory("fgopet-stage-interaction-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "stage"));
+            var pngUri = "data:image/png;base64," + Png;
+            var clipDefs = new Dictionary<string, object>();
+            var clipPngUris = new Dictionary<string, object>();
+            foreach (var clip in new[] { "sit", "write", "sleep", "greeting", "run", "walk-drawer", "drag-land", "drag_head", "head_pat", "peek_side" })
+            {
+                clipDefs[clip] = new
+                {
+                    schema = "chibi-clip/2",
+                    clip,
+                    output = new { fps = 12, frame_count = 1 },
+                    face_overlay = new { enabled = false, mode = "baked", eligible_segments = Array.Empty<string>() },
+                    frames = new[] { new { index = 1 } },
+                    segments = new { loop = new { start_frame = 1, end_frame = 1, playback = "loop" } },
+                };
+                clipPngUris[clip] = new Dictionary<string, string> { ["1"] = pngUri };
+            }
+
+            var validBytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                clips = clipDefs,
+                clipPngUris,
+                faceAtlas = new { schema = "chibi-face-atlas/1", crop_origin_px = new[] { 0, 0 }, ref_head_anchor = new { center_px = new[] { 10, 10 } } },
+                fgMaskUri = pngUri,
+                facePatchUris = new Dictionary<string, string> { ["ordinary_closed"] = pngUri },
+                propUris = new Dictionary<string, string> { ["letter"] = pngUri },
+                interaction = new
+                {
+                    schema = "chibi-interaction/1",
+                    default_drag_zone = "collar",
+                    zones = new object[]
+                    {
+                        new
+                        {
+                            id = "head",
+                            priority = 20,
+                            hit = new { anchor = "head_anchor", offset_px = new[] { 0, -6 }, radius_px = 74 },
+                            pivot_px = new[] { 256, 128 },
+                            tap = new { clip = "head_pat", emotion = "happy", rub_loop = true },
+                            drag = new
+                            {
+                                clip = "drag_head",
+                                fallback_clip = "drag-land",
+                                anchor_lock_ms = 140,
+                                physics = new { max_tilt_deg = 14, stiffness = 18, damping = 0.78 },
+                            },
+                        },
+                        new
+                        {
+                            id = "collar",
+                            priority = 15,
+                            hit = new { bbox_norm = new[] { 0.30, 0.42, 0.70, 0.56 } },
+                            drag = new { clip = "drag-land" },
+                        },
+                    },
+                    idle_fidgets = new[]
+                    {
+                        new { clip = "peek_side", weight = 3, min_gap_sec = 18 },
+                    },
+                },
+            });
+            var chibiPath = Path.Combine(directory.FullName, "stage", "chibi.json");
+            File.WriteAllBytes(chibiPath, validBytes);
+            var descriptor = new StagePackFile("stage/chibi.json", Convert.ToHexString(SHA256.HashData(validBytes)));
+
+            var index = StagePackAssets.OpenChibiIndex(directory.FullName, descriptor);
+            using var indexDoc = JsonDocument.Parse(index.IndexUtf8);
+            Assert.Equal("chibi-interaction/1", indexDoc.RootElement.GetProperty("interaction").GetProperty("schema").GetString());
+
+            // Invalid zone id should fail validation
+            var invalidBytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                clips = clipDefs,
+                clipPngUris,
+                faceAtlas = new { schema = "chibi-face-atlas/1", crop_origin_px = new[] { 0, 0 }, ref_head_anchor = new { center_px = new[] { 10, 10 } } },
+                fgMaskUri = pngUri,
+                facePatchUris = new Dictionary<string, string> { ["ordinary_closed"] = pngUri },
+                propUris = new Dictionary<string, string> { ["letter"] = pngUri },
+                interaction = new
+                {
+                    schema = "chibi-interaction/1",
+                    zones = new[]
+                    {
+                        new { id = "unknown_zone", priority = 10, hit = new { bbox_norm = new[] { 0.2, 0.2, 0.8, 0.8 } } },
+                    },
+                },
+            });
+            File.WriteAllBytes(chibiPath, invalidBytes);
+            var invalidDesc = new StagePackFile("stage/chibi.json", Convert.ToHexString(SHA256.HashData(invalidBytes)));
+            Assert.Throws<InvalidDataException>(() => StagePackAssets.OpenChibiIndex(directory.FullName, invalidDesc));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void OpenChibiIndex_rejects_duplicate_clip_in_both_inline_and_sharded_maps()
+    {
+        var directory = Directory.CreateTempSubdirectory("fgopet-stage-dup-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "stage", "clips"));
+            var pngUri = "data:image/png;base64," + Png;
+            var clipDefs = new Dictionary<string, object>();
+            var clipPngUris = new Dictionary<string, object>();
+            foreach (var clip in new[] { "sit", "write", "sleep", "greeting", "run", "walk-drawer", "drag-land" })
+            {
+                clipDefs[clip] = new
+                {
+                    schema = "chibi-clip/2",
+                    clip,
+                    output = new { fps = 12, frame_count = 1 },
+                    face_overlay = new { enabled = false, mode = "baked", eligible_segments = Array.Empty<string>() },
+                    frames = new[] { new { index = 1 } },
+                    segments = new { loop = new { start_frame = 1, end_frame = 1, playback = "loop" } },
+                };
+                clipPngUris[clip] = new Dictionary<string, string> { ["1"] = pngUri };
+            }
+
+            var shardBytes = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, string> { ["1"] = pngUri });
+            File.WriteAllBytes(Path.Combine(directory.FullName, "stage", "clips", "sit.json"), shardBytes);
+            var shardHash = Convert.ToHexString(SHA256.HashData(shardBytes)).ToLowerInvariant();
+
+            var chibiBytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                clips = clipDefs,
+                clipPngUris,
+                clipFiles = new Dictionary<string, object>
+                {
+                    ["sit"] = new { path = "stage/clips/sit.json", sha256 = shardHash },
+                },
+                faceAtlas = new { schema = "chibi-face-atlas/1", crop_origin_px = new[] { 0, 0 }, ref_head_anchor = new { center_px = new[] { 10, 10 } } },
+                fgMaskUri = pngUri,
+                facePatchUris = new Dictionary<string, string> { ["ordinary_closed"] = pngUri },
+                propUris = new Dictionary<string, string> { ["letter"] = pngUri },
+            });
+            File.WriteAllBytes(Path.Combine(directory.FullName, "stage", "chibi.json"), chibiBytes);
+            var descriptor = new StagePackFile("stage/chibi.json", Convert.ToHexString(SHA256.HashData(chibiBytes)));
+            Assert.Throws<InvalidDataException>(() => StagePackAssets.OpenChibiIndex(directory.FullName, descriptor));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
 }

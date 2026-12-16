@@ -57,7 +57,7 @@ public sealed record StagePackManifest
     private static bool Label(string? value) => value is { Length: > 0 and <= 240 } && !value.Any(char.IsControl);
 }
 
-public sealed record StageClipSlice(long Offset, int Length, byte[] Sha256);
+public sealed record StageClipSlice(long Offset, int Length, byte[] Sha256, string? RelativePath = null);
 
 public sealed record StageChibiIndex(byte[] IndexUtf8, double RunSpeedDip, IReadOnlyDictionary<string, StageClipSlice> Clips);
 
@@ -65,9 +65,15 @@ public static class StagePackAssets
 {
     private const string PngPrefix = "data:image/png;base64,";
     private const string WebpPrefix = "data:image/webp;base64,";
+    private const int MaxShardBytes = 16 * 1024 * 1024;
     private static readonly string[] CoreClips = ["sit", "write", "sleep", "greeting", "run", "walk-drawer", "drag-land"];
-    private static readonly string[] ExtraClips = ["holding_letter", "pending_cue", "catch", "react_touch", "thinking",
-        "nod", "peek_side", "stretch_yawn"];
+    private static readonly string[] ExtraClips = [
+        "holding_letter", "pending_cue", "catch", "react_touch", "thinking",
+        "nod", "peek_side", "stretch_yawn",
+        "ankle-drag", "drag_collar", "drag_head", "drag_torso", "drag_hand", "drag_leg",
+        "head_pat", "poke_cheek", "react_touch_alt", "react_hand", "react_leg",
+        "idle_tidy", "idle_shift", "land_dizzy"
+    ];
 
     public static byte[] ReadVerified(string root, StagePackFile asset, int maxBytes)
     {
@@ -122,7 +128,8 @@ public static class StagePackAssets
         var utf8 = ReadVerified(root, asset, 64 * 1024 * 1024);
         var decodedScratch = new byte[3_200_000];
         byte[]? escapedScratch = null;
-        JsonDocument? clipsDoc = null, faceAtlasDoc = null, fgMaskDoc = null, facePatchesDoc = null, propsDoc = null;
+        JsonDocument? clipsDoc = null, faceAtlasDoc = null, fgMaskDoc = null, facePatchesDoc = null, propsDoc = null,
+            interactionDoc = null, clipFilesDoc = null;
         var clipSlices = new Dictionary<string, (StageClipSlice Slice, int Count, int MaxFrameIndex)>(StringComparer.Ordinal);
         try
         {
@@ -162,6 +169,14 @@ public static class StagePackAssets
                         if (clipSlices.Count > 0) throw new InvalidDataException("Invalid stage bundle.");
                         ReadClipSlices(ref reader, utf8, decodedScratch, ref escapedScratch, clipSlices);
                         break;
+                    case "clipFiles":
+                        if (clipFilesDoc is not null) throw new InvalidDataException("Invalid stage bundle.");
+                        clipFilesDoc = JsonDocument.ParseValue(ref reader);
+                        break;
+                    case "interaction":
+                        if (interactionDoc is not null) throw new InvalidDataException("Invalid stage bundle.");
+                        interactionDoc = JsonDocument.ParseValue(ref reader);
+                        break;
                     default:
                         reader.Skip();
                         break;
@@ -169,6 +184,10 @@ public static class StagePackAssets
             }
             if (clipsDoc is null || faceAtlasDoc is null || fgMaskDoc is null || facePatchesDoc is null || propsDoc is null)
                 throw new InvalidDataException("Invalid stage bundle.");
+            if (clipFilesDoc is not null)
+                ReadExternalClipSlices(root, clipFilesDoc.RootElement, decodedScratch, ref escapedScratch, clipSlices);
+            if (interactionDoc is not null)
+                ValidateInteraction(interactionDoc.RootElement);
 
             ValidateChibiParts(
                 clipsDoc.RootElement,
@@ -197,6 +216,11 @@ public static class StagePackAssets
                 facePatchesDoc.RootElement.WriteTo(writer);
                 writer.WritePropertyName("propUris");
                 propsDoc.RootElement.WriteTo(writer);
+                if (interactionDoc is not null)
+                {
+                    writer.WritePropertyName("interaction");
+                    interactionDoc.RootElement.WriteTo(writer);
+                }
                 writer.WriteEndObject();
             }
 
@@ -210,6 +234,8 @@ public static class StagePackAssets
             fgMaskDoc?.Dispose();
             facePatchesDoc?.Dispose();
             propsDoc?.Dispose();
+            interactionDoc?.Dispose();
+            clipFilesDoc?.Dispose();
         }
     }
 
@@ -217,9 +243,11 @@ public static class StagePackAssets
     {
         ArgumentNullException.ThrowIfNull(asset);
         ArgumentNullException.ThrowIfNull(slice);
-        var path = ResolveSafePath(root, asset.Path);
+        var relative = slice.RelativePath ?? asset.Path;
+        var maxBytes = slice.RelativePath is not null ? MaxShardBytes : 64 * 1024 * 1024;
+        var path = ResolveSafePath(root, relative);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (input.Length < 1 || input.Length > 64 * 1024 * 1024 ||
+        if (input.Length < 1 || input.Length > maxBytes ||
             slice.Offset < 0 || slice.Length <= 0 || slice.Offset > input.Length - slice.Length)
             throw new InvalidDataException("Invalid stage clip slice.");
         input.Seek(slice.Offset, SeekOrigin.Begin);
@@ -354,7 +382,281 @@ public static class StagePackAssets
             renderedSummary[entry.Name] = (new StageClipSlice(0, 0, []), count, max);
         }
         ValidateChibiParts(clips, atlas, mask, facePatches, props, renderedSummary);
+        if (data.TryGetProperty("interaction", out var interaction) && interaction.ValueKind != JsonValueKind.Null)
+            ValidateInteraction(interaction);
     }
+
+    private static void ReadExternalClipSlices(
+        string root,
+        JsonElement clipFiles,
+        byte[] decodedScratch,
+        ref byte[]? escapedScratch,
+        Dictionary<string, (StageClipSlice Slice, int Count, int MaxFrameIndex)> clipSlices)
+    {
+        if (clipFiles.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Invalid stage clipFiles map.");
+        var entries = clipFiles.EnumerateObject().ToArray();
+        if (entries.Length is < 1 or > 64)
+            throw new InvalidDataException("Invalid stage clipFiles count.");
+
+        foreach (var entry in entries)
+        {
+            var clip = entry.Name;
+            if (clipSlices.ContainsKey(clip))
+                throw new InvalidDataException("Duplicate stage clip.");
+            if (entry.Value.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Invalid stage clipFile descriptor.");
+            var path = String(entry.Value, "path");
+            var sha256 = String(entry.Value, "sha256");
+            if (path is not { Length: > 0 and <= 240 } ||
+                !path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+                sha256 is not { Length: 64 } || !sha256.All(Uri.IsHexDigit))
+                throw new InvalidDataException("Invalid stage clipFile descriptor.");
+
+            var shardBytes = ReadVerified(root, new StagePackFile(path, sha256), MaxShardBytes);
+            var reader = new Utf8JsonReader(shardBytes, new JsonReaderOptions { MaxDepth = 8 });
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                throw new InvalidDataException("Invalid stage clip shard.");
+
+            int renderedCount = 0;
+            int maxFrameIndex = 0;
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndObject) break;
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                    throw new InvalidDataException("Invalid stage frame map.");
+                var frameName = reader.GetString();
+                if (!int.TryParse(frameName, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) || index < 1)
+                    throw new InvalidDataException("Invalid stage frame index.");
+                if (index > maxFrameIndex) maxFrameIndex = index;
+                renderedCount++;
+                if (!reader.Read() || reader.TokenType != JsonTokenType.String)
+                    throw new InvalidDataException("Only embedded PNG images are allowed.");
+                ReadOnlySpan<byte> utf8Uri;
+                if (!reader.ValueIsEscaped)
+                    utf8Uri = reader.ValueSpan;
+                else
+                {
+                    escapedScratch ??= new byte[4_200_000];
+                    int copied = reader.CopyString(escapedScratch);
+                    utf8Uri = escapedScratch.AsSpan(0, copied);
+                }
+                ValidateFrameImageUtf8(utf8Uri, decodedScratch);
+            }
+            if (renderedCount == 0 || reader.Read())
+                throw new InvalidDataException("Invalid stage clip shard.");
+
+            clipSlices.Add(clip, (new StageClipSlice(0, shardBytes.Length, Convert.FromHexString(sha256), path), renderedCount, maxFrameIndex));
+        }
+    }
+
+    private static void ValidateInteraction(JsonElement interaction)
+    {
+        if (interaction.ValueKind != JsonValueKind.Object ||
+            String(interaction, "schema") != "chibi-interaction/1")
+            throw new InvalidDataException("Invalid stage interaction schema.");
+
+        if (interaction.TryGetProperty("default_drag_zone", out var defZone) && defZone.ValueKind != JsonValueKind.Null)
+        {
+            if (defZone.ValueKind != JsonValueKind.String || !IsDragZoneId(defZone.GetString()))
+                throw new InvalidDataException("Invalid stage default_drag_zone.");
+        }
+
+        if (!interaction.TryGetProperty("zones", out var zones) || zones.ValueKind != JsonValueKind.Array ||
+            zones.GetArrayLength() is < 1 or > 12)
+            throw new InvalidDataException("Invalid stage interaction zones.");
+
+        var seenZones = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var zone in zones.EnumerateArray())
+        {
+            if (zone.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Invalid stage interaction zone.");
+            var id = String(zone, "id");
+            if (id is null || !IsAnyZoneId(id) || !seenZones.Add(id))
+                throw new InvalidDataException("Invalid stage interaction zone id.");
+            int priority = Int(zone, "priority");
+            if (priority is < 0 or > 100)
+                throw new InvalidDataException("Invalid stage interaction priority.");
+
+            if (zone.TryGetProperty("drag_alias", out var alias) && alias.ValueKind != JsonValueKind.Null)
+            {
+                if (alias.ValueKind != JsonValueKind.String || !IsDragZoneId(alias.GetString()))
+                    throw new InvalidDataException("Invalid stage interaction drag_alias.");
+            }
+            if (zone.TryGetProperty("sided", out var sided) &&
+                sided.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException("Invalid stage interaction sided flag.");
+
+            ValidateHitSpec(Object(zone, "hit"));
+
+            if (zone.TryGetProperty("pivot_px", out var pivotPx) && pivotPx.ValueKind != JsonValueKind.Null && !PairValue(pivotPx))
+                throw new InvalidDataException("Invalid stage interaction pivot_px.");
+            if (zone.TryGetProperty("pivot_socket", out var pivotSocket) && pivotSocket.ValueKind != JsonValueKind.Null)
+            {
+                if (pivotSocket.ValueKind == JsonValueKind.String)
+                {
+                    if (pivotSocket.GetString() is not { Length: > 0 and <= 64 })
+                        throw new InvalidDataException("Invalid stage interaction pivot_socket.");
+                }
+                else if (pivotSocket.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var sideProp in pivotSocket.EnumerateObject())
+                    {
+                        if (sideProp.Name is not ("left" or "right") ||
+                            sideProp.Value.ValueKind != JsonValueKind.String ||
+                            sideProp.Value.GetString() is not { Length: > 0 and <= 64 })
+                            throw new InvalidDataException("Invalid stage interaction pivot_socket.");
+                    }
+                }
+                else throw new InvalidDataException("Invalid stage interaction pivot_socket.");
+            }
+
+            if (zone.TryGetProperty("drag", out var drag) && drag.ValueKind != JsonValueKind.Null)
+            {
+                if (drag.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("Invalid stage interaction drag config.");
+                if (!IsAllowedClipId(String(drag, "clip")))
+                    throw new InvalidDataException("Invalid stage interaction drag clip.");
+                if (drag.TryGetProperty("fallback_clip", out var fb) && fb.ValueKind != JsonValueKind.Null &&
+                    (fb.ValueKind != JsonValueKind.String || !IsAllowedClipId(fb.GetString())))
+                    throw new InvalidDataException("Invalid stage interaction fallback_clip.");
+                if (drag.TryGetProperty("authored_side", out var authored) && authored.ValueKind != JsonValueKind.Null &&
+                    (authored.ValueKind != JsonValueKind.String || authored.GetString() is not ("left" or "right")))
+                    throw new InvalidDataException("Invalid stage interaction authored_side.");
+                if (drag.TryGetProperty("mirror_opposite_side", out var mirror) &&
+                    mirror.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new InvalidDataException("Invalid stage interaction mirror_opposite_side.");
+                if (drag.TryGetProperty("anchor_lock_ms", out var lockMs) && lockMs.ValueKind != JsonValueKind.Null &&
+                    (!FiniteDouble(lockMs, out var lockVal) || lockVal is < 0 or > 400))
+                    throw new InvalidDataException("Invalid stage interaction anchor_lock_ms.");
+                if (drag.TryGetProperty("long_hold_ms", out var holdMs) && holdMs.ValueKind != JsonValueKind.Null &&
+                    (!FiniteDouble(holdMs, out var holdVal) || holdVal is < 500 or > 15000))
+                    throw new InvalidDataException("Invalid stage interaction long_hold_ms.");
+                if (drag.TryGetProperty("physics", out var physics) && physics.ValueKind != JsonValueKind.Null)
+                {
+                    if (physics.ValueKind != JsonValueKind.Object)
+                        throw new InvalidDataException("Invalid stage interaction physics.");
+                    if (physics.TryGetProperty("max_tilt_deg", out var tilt) && (!FiniteDouble(tilt, out var tiltVal) || tiltVal is < 0 or > 35))
+                        throw new InvalidDataException("Invalid stage interaction max_tilt_deg.");
+                    if (physics.TryGetProperty("stiffness", out var stiff) && (!FiniteDouble(stiff, out var stiffVal) || stiffVal is < 1 or > 60))
+                        throw new InvalidDataException("Invalid stage interaction stiffness.");
+                    if (physics.TryGetProperty("damping", out var damp) && (!FiniteDouble(damp, out var dampVal) || dampVal is < 0.1 or > 0.99))
+                        throw new InvalidDataException("Invalid stage interaction damping.");
+                }
+            }
+
+            if (zone.TryGetProperty("tap", out var tap) && tap.ValueKind != JsonValueKind.Null)
+            {
+                if (tap.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("Invalid stage interaction tap config.");
+                bool hasClip = false;
+                if (tap.TryGetProperty("clip", out var tClip) && tClip.ValueKind != JsonValueKind.Null)
+                {
+                    if (tClip.ValueKind != JsonValueKind.String || !IsAllowedClipId(tClip.GetString()))
+                        throw new InvalidDataException("Invalid stage interaction tap clip.");
+                    hasClip = true;
+                }
+                if (tap.TryGetProperty("clips", out var tClips) && tClips.ValueKind != JsonValueKind.Null)
+                {
+                    if (tClips.ValueKind != JsonValueKind.Array || tClips.GetArrayLength() is < 1 or > 4 ||
+                        tClips.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.String || !IsAllowedClipId(v.GetString())))
+                        throw new InvalidDataException("Invalid stage interaction tap clips.");
+                    hasClip = true;
+                }
+                if (!hasClip)
+                    throw new InvalidDataException("Missing stage interaction tap clip.");
+                if (tap.TryGetProperty("emotion", out var emotion) && emotion.ValueKind != JsonValueKind.Null &&
+                    (emotion.ValueKind != JsonValueKind.String || emotion.GetString() is not { Length: > 0 and <= 32 }))
+                    throw new InvalidDataException("Invalid stage interaction tap emotion.");
+                if (tap.TryGetProperty("rub_loop", out var rubLoop) &&
+                    rubLoop.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new InvalidDataException("Invalid stage interaction rub_loop.");
+                if (tap.TryGetProperty("cooldown_ms", out var cooldown) && cooldown.ValueKind != JsonValueKind.Null &&
+                    (!FiniteDouble(cooldown, out var cdVal) || cdVal is < 0 or > 10000))
+                    throw new InvalidDataException("Invalid stage interaction cooldown_ms.");
+            }
+        }
+
+        if (interaction.TryGetProperty("idle_fidgets", out var fidgets) && fidgets.ValueKind != JsonValueKind.Null)
+        {
+            if (fidgets.ValueKind != JsonValueKind.Array || fidgets.GetArrayLength() > 8)
+                throw new InvalidDataException("Invalid stage interaction idle_fidgets.");
+            foreach (var fidget in fidgets.EnumerateArray())
+            {
+                if (fidget.ValueKind != JsonValueKind.Object ||
+                    !IsAllowedClipId(String(fidget, "clip")) ||
+                    !fidget.TryGetProperty("weight", out var weight) || !FiniteDouble(weight, out var weightVal) || weightVal is < 1 or > 100 ||
+                    !fidget.TryGetProperty("min_gap_sec", out var gap) || !FiniteDouble(gap, out var gapVal) || gapVal is < 5 or > 600)
+                    throw new InvalidDataException("Invalid stage interaction idle_fidget.");
+            }
+        }
+    }
+
+    private static void ValidateHitSpec(JsonElement hit)
+    {
+        bool hasShape = false;
+        if (hit.TryGetProperty("left", out var left))
+        {
+            ValidateSingleHitShape(left);
+            hasShape = true;
+        }
+        if (hit.TryGetProperty("right", out var right))
+        {
+            ValidateSingleHitShape(right);
+            hasShape = true;
+        }
+        if (!hasShape) ValidateSingleHitShape(hit);
+    }
+
+    private static void ValidateSingleHitShape(JsonElement shape)
+    {
+        if (shape.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Invalid stage hit shape.");
+        bool hasAnchor = shape.TryGetProperty("anchor", out var anchor) && anchor.ValueKind == JsonValueKind.String &&
+                         anchor.GetString() is { Length: > 0 and <= 64 };
+        bool hasSocket = shape.TryGetProperty("socket", out var socket) && socket.ValueKind == JsonValueKind.String &&
+                         socket.GetString() is { Length: > 0 and <= 64 };
+        bool hasBbox = false;
+        if (shape.TryGetProperty("bbox_norm", out var bbox))
+        {
+            if (bbox.ValueKind != JsonValueKind.Array || bbox.GetArrayLength() != 4)
+                throw new InvalidDataException("Invalid stage hit bbox_norm.");
+            var coords = new double[4];
+            int idx = 0;
+            foreach (var item in bbox.EnumerateArray())
+            {
+                if (!FiniteDouble(item, out var v) || v is < 0 or > 1)
+                    throw new InvalidDataException("Invalid stage hit bbox_norm.");
+                coords[idx++] = v;
+            }
+            if (coords[0] >= coords[2] || coords[1] >= coords[3])
+                throw new InvalidDataException("Invalid stage hit bbox_norm.");
+            hasBbox = true;
+        }
+        if (!hasAnchor && !hasSocket && !hasBbox)
+            throw new InvalidDataException("Missing stage hit geometry.");
+        if (shape.TryGetProperty("offset_px", out var offset) && !PairValue(offset))
+            throw new InvalidDataException("Invalid stage hit offset_px.");
+        if (shape.TryGetProperty("radius_px", out var radius) && (!FiniteDouble(radius, out var rVal) || rVal is <= 0 or > 1024))
+            throw new InvalidDataException("Invalid stage hit radius_px.");
+        if (shape.TryGetProperty("size_px", out var size) && (!PairValue(size) || size[0].GetDouble() <= 0 || size[1].GetDouble() <= 0))
+            throw new InvalidDataException("Invalid stage hit size_px.");
+    }
+
+    private static bool IsDragZoneId(string? id) => id is "head" or "collar" or "torso" or "hand" or "leg";
+    private static bool IsAnyZoneId(string? id) => IsDragZoneId(id) || id is "cheek";
+    private static bool IsAllowedClipId(string? id) => id is not null &&
+        (CoreClips.Contains(id, StringComparer.Ordinal) || ExtraClips.Contains(id, StringComparer.Ordinal));
+    private static bool FiniteDouble(JsonElement value, out double number)
+    {
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out number) && double.IsFinite(number))
+            return true;
+        number = 0;
+        return false;
+    }
+    private static bool PairValue(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 2 &&
+        value.EnumerateArray().All(v => FiniteDouble(v, out var n) && Math.Abs(n) <= 4096);
 
     private static void ValidateChibiParts(
         JsonElement clips,
