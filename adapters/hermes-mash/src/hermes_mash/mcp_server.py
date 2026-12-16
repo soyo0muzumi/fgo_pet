@@ -189,7 +189,11 @@ def make_server(root, state, role, *, patrol=False):
                          description: str | None = None, due_at_utc: str | None = None,
                          priority: str | None = None, steps: list[str | dict] | None = None,
                          clear_due_at: bool = False, clear_description: bool = False) -> ToolResult:
-        """Use the current ETag for Todo changes. Confirm incomplete steps only after the user agrees."""
+        """Use the current ETag for Todo changes. Confirm incomplete steps only after the user agrees.
+
+        Priority on the desk: low = ordinary (default on create), normal = important, high = urgent.
+        Omit priority on update to preserve the current mark.
+        """
         values = {"title": title, "description": description, "dueAtUtc": due_at_utc,
                   "priority": priority, "steps": steps}
         if (clear_due_at and due_at_utc is not None) or (clear_description and description is not None):
@@ -206,9 +210,9 @@ def make_server(root, state, role, *, patrol=False):
 
 
 def main():
-    from .settings import hermes_home, settings
+    from .settings import data_root, settings
     config = settings()
-    make_server(stage_root(), State(hermes_home() / "mash-data"),
+    make_server(stage_root(), State(data_root()),
                 config.get("role_id", "official.mash")).run(transport="stdio")
 
 

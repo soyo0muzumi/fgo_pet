@@ -7,7 +7,7 @@ import re
 from croniter import croniter
 from ruamel.yaml import YAML
 
-from .state import Fault
+from .state import Fault, safe_path
 
 
 def hermes_home():
@@ -16,6 +16,16 @@ def hermes_home():
     except ImportError:
         return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
     return get_hermes_home()
+
+
+def data_root():
+    desktop = os.environ.get("MASH_DESKTOP_STATE")
+    if desktop is None:
+        return hermes_home() / "mash-data"
+    root = Path(desktop)
+    if not root.is_absolute() or ".." in root.parts:
+        raise Fault("INVALID_STAGE_ROOT")
+    return safe_path(root / "mash-data")
 
 
 def native_config():

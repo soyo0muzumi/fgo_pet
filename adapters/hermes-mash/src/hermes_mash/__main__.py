@@ -11,7 +11,7 @@ import aiohttp
 from .adapter import Adapter
 from .generation import Generator
 from .hermes import Gateway, native_tts
-from .settings import correct_native_memory, gateway_config, hermes_home, native_config, settings
+from .settings import correct_native_memory, data_root, gateway_config, hermes_home, native_config, settings
 from .stage import audit, discover, stage_root
 from .state import Fault, State
 
@@ -37,7 +37,7 @@ async def run(config, *, doctor=False):
                               "tts_provider_configured": bool(config.get("tts", {}).get("provider"))}))
             return
         generator = Generator(http, local["generation_profile"], (base, key)) if local.get("generation_profile") else None
-        adapter = Adapter(http, stage_root(), State(hermes_home() / "mash-data"),
+        adapter = Adapter(http, stage_root(), State(data_root()),
                           gateway, local, native_tts, correct_native_memory, generator)
         await adapter.run()
 

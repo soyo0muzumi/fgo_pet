@@ -12,7 +12,7 @@ import aiohttp
 
 from .generation import Generator
 from .mcp_server import make_server
-from .settings import gateway_config, hermes_home, native_config, settings
+from .settings import data_root, gateway_config, native_config, settings
 from .stage import audit, stage_root
 from .state import Fault, State, bounded_text, identifier
 
@@ -165,7 +165,7 @@ async def run(role):
     profile = config.get("generation_profile")
     if not profile:
         return
-    state = State(hermes_home() / "mash-data")
+    state = State(data_root())
     now = datetime.now().astimezone()
     with state.transaction(role, "topic-feedback.json") as data:
         votes = list(data.get("items", {}).values())[-20:]

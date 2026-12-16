@@ -52,12 +52,12 @@ async def run_patrol(state, role, config, now, *, scheduled=False):
 
 async def scheduled(kind="patrol"):
     import aiohttp
-    from .settings import gateway_config, hermes_home, native_config, settings
+    from .settings import data_root, gateway_config, native_config, settings
 
     native = native_config()
     config = settings(native)
     role = config.get("role_id", "official.mash")
-    state = State(hermes_home() / "mash-data")
+    state = State(data_root())
     now = cron_now()
     if kind == "patrol":
         await run_patrol(state, role, config, now, scheduled=True)

@@ -20,7 +20,7 @@ class Policy:
         self.state = state
         self.config = config
 
-    def reserve(self, role, proposal, topic, now, *, morning=False):
+    def reserve(self, role, proposal, topic, now, *, morning=False, window=None):
         with self.state.transaction(role, "proactive.json", write=True) as data:
             mode = self.config.get("mode", "gentle")
             if mode == "off" or topic in data.get("discussed", []):
@@ -30,6 +30,12 @@ class Policy:
                 return False
             if data.get("day") != today:
                 data.update(day=today, count=0)
+                if self.config.get("ignore_limit"):
+                    data.update(ignored=0, windows=[])
+            if window and window in data.get("windows", []):
+                return False
+            if self.config.get("ignore_limit") and data.get("ignored", 0) >= self.config["ignore_limit"]:
+                return False
             if (data["count"] >= self.config.get("daily_budget", 8)
                     or now.timestamp() < data.get("until", 0)):
                 return False
@@ -41,6 +47,10 @@ class Policy:
             if morning:
                 data["morning_note_local_date"] = today
             pending[proposal] = {"topic": topic, "status": "offered", "expires": now.timestamp() + 1800}
+            if window:
+                data.setdefault("windows", []).append(window)
+            if self.config.get("ignore_limit"):
+                pending[proposal]["priorIgnored"] = data.get("ignored", 0)
             if len(pending) > 64:
                 del pending[next(iter(pending))]
             self._cooldown(data, now, data.get("ignored", 0))
@@ -73,7 +83,7 @@ class Policy:
                 data["ignored"] = 0
                 self._cooldown(data, now, 0)
             elif status == "ignored":
-                data["ignored"] = data.get("ignored", 0) + 1
+                data["ignored"] = row.get("priorIgnored", data.get("ignored", 0)) + 1
                 self._cooldown(data, now, data["ignored"])
 
     def claim_patrol(self, role, now, slot):

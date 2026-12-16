@@ -2,6 +2,20 @@
 
 `hermes-mash` connects Hermes Agent to the Windows Mash.Stage host as a Local Stage RPC L3 adapter. The `mash-desk-kit` MCP server exposes semantic performance, journal entries, Focus and Todo through stdio. Both use the active Hermes profile for configuration and adapter data. Run them against the same Hermes home that owns the Desktop Gateway settings, including when the installation and profile live in different directories.
 
+## Personal Windows entry
+
+The personal build starts the adapter through `Mash.exe` and `hermes_mash.personal`. The host starts Stage first, then runs an isolated Python child against the existing `mash` profile. Model discovery must succeed at the named loopback route before the adapter announces itself. The host retries a lost bridge with bounded backoff. Closing the host ends its child and leaves shared Hermes services running. Explicit offline mode skips the bridge.
+
+The personal host passes an absolute `MASH_DESKTOP_STATE` to its child. The adapter, Desk Kit and scheduled workers use `data_root()` to select the same per-role archive under that root when launched with this setting. Independently configured processes without the setting retain their native profile state. The personal preview does not register Cron or modify another Hermes installation.
+
+While connected, the personal adapter claims local slots in each role’s `routine.json`. Search is opt-in in the desktop profile. The isolated worker accepts only fixed public queries and uses Hermes search and page extraction. Results are reading lists or unverified leads. The diary and Sunday review use local counts without a model. The adapter skips disabled slots and retries failures at most once. The seven-day display counts claimed jobs and estimates search/extraction tool calls, not provider billing. Run `python -B -m unittest discover -s tests -p test_routine.py` with the same environment as the personal tests.
+
+Only this named local adapter retains selected PDF and DOCX originals under `hermes-inbox` in the desktop state. It validates the staged document, scopes the copy to the role and letter, and checks its content hash before referencing it again. Deleting a letter also requests cleanup of its managed copies. The standard adapter keeps its excerpt-only contract.
+
+Run `python -B tests/test_personal.py` with `src` on `PYTHONPATH` and the adapter dependencies available. The Windows build entry is `tools/scripts/build-mash-personal.ps1`. It requires the separately maintained Paladin Web assets and role pack as explicit, hash-checked inputs. The ZIP excludes the role pack. The build adapts the pinned renderer in the output directory for local reading and interruptible touch. Verify it with `node tests/FgoPet.App.Tests/Stage/personal-stage.test.mjs <path-to-published-pet-stage-r4>` from the repository root.
+
+The desktop handles idle timing, focus, privacy and physical interruptions locally. Diary and weekly writing cues require a new saved entry, successful mirror sync and a supported action. A topic preference changes local query ranking, with the latest vote taking precedence. Related queries can be selected while the original title is still excluded by the seven-day rule.
+
 ## Runtime
 
 The target is Hermes Agent v0.23.4 with its native Python environment and MCP SDK 2.x. Use the same profile and Python environment for the adapter, MCP server and Cron scripts. The Gateway API server must be listening on IPv4 loopback with its native API Server Key available to that profile. The adapter reads the key from the native YAML configuration, environment or Hermes profile secret loader. Models, TTS and web search providers are configured by Hermes.
@@ -86,6 +100,7 @@ Enable `proactive_only` or `all_replies` to use the configured Hermes TTS provid
 - A memo receipt acknowledges the durable adapter journal and correction overlay. Every turn includes the overlay and current Stage profile. Exact matches in native curated memory are also updated or removed when possible.
 - Stage publishes `focus_done` after the Focus owner commits a work phase, `idle_resumed` from the desktop activity sensor, and `cue_clicked` from the Stage cue. Stage decides whether to present immediately or queue a cue. The adapter records the acknowledgment to update cooldown and budget.
 - The MCP tools are `stage_express`, `journal_write`, `journal_list`, `journal_remove`, `focus_control` and `todo_board`. Todo changes use the Stage ETag, and completing a task with open steps requires explicit confirmation.
+- Todo paper marks use `low` for ordinary tasks (the Stage creation default), `normal` for important tasks and `high` for urgent tasks. Omit priority on update to preserve the current mark.
 
 ## Verification
 

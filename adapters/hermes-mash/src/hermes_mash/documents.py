@@ -20,7 +20,7 @@ MAX_EXCERPT = 12_000
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
-def document_excerpt(item, root):
+def read_document(item, root):
     extension, signature = DOCUMENTS[item["mime"]]
     value = item.get("localPath")
     if not isinstance(value, str) or not value:
@@ -40,6 +40,11 @@ def document_excerpt(item, root):
         raise Fault("INVALID_ATTACHMENT", "Document could not be read safely.") from error
     if len(payload) > MAX_SOURCE or not payload.startswith(signature):
         raise Fault("INVALID_ATTACHMENT", "Document format does not match.")
+    return extension, payload
+
+
+def document_excerpt(item, root):
+    extension, payload = read_document(item, root)
     text = _pdf(payload) if extension == ".pdf" else _docx(payload)
     text = "".join(char for char in text if char >= " " or char in "\r\n\t").strip()
     if not text:

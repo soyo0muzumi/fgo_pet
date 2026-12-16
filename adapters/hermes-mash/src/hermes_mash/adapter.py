@@ -239,6 +239,8 @@ class Adapter:
                 raise Fault("INVALID_REQUEST")
             with self.state.transaction(role, "topic-feedback.json", write=True) as data:
                 items = data.setdefault("items", {})
+                # Selection resolves conflicting votes in reverse insertion order.
+                items.pop(entry_id, None)
                 items[entry_id] = {"weight": weight, "title": entry["title"][:120]}
                 if len(items) > 80:
                     items.pop(next(iter(items)))
@@ -296,11 +298,13 @@ class Adapter:
         if self.runs.get(role) is run:
             self.runs.pop(role, None)
 
+    def prepare_input(self, payload, letter):
+        return gateway_input(payload["text"], payload.get("attachments") or [], self.root)
+
     async def turn(self, run, payload, letter):
         role, letter_id = run["role"], run["letter"]
         fields = {"roleId": role, "letterId": letter_id, "runId": run["id"], "messageId": new_id("msg")}
         message = payload["clientMessageId"]
-        text = payload["text"]
         display = {}
         streamed = []
         mash_reply = role == "official.mash"
@@ -313,7 +317,7 @@ class Adapter:
             await self.client.command("turn.started", {**fields, "mainChannelId": payload["mainChannelId"]})
             context = letter.get("context")
             body = {
-                "input": await asyncio.to_thread(gateway_input, text, payload.get("attachments") or [], self.root),
+                "input": await asyncio.to_thread(self.prepare_input, payload, letter),
                 "instructions": prompt_for(self.persona, self.profile, self.state.corrections(role), context, topic),
             }
             if context and context["recent"]:
