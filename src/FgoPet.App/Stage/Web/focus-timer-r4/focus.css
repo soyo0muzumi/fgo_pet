@@ -10,9 +10,11 @@ html, body { margin: 0; overflow: hidden; background: transparent; }
 }
 #stage {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 825px;
   height: var(--body-height, 542px);
-  transform: scale(var(--stage-scale, .56));
+  transform: translate(var(--stage-x, 0px), var(--stage-y, 0px)) scale(var(--stage-scale, .56));
   transform-origin: top left;
   pointer-events: auto;
   touch-action: none;
@@ -82,9 +84,24 @@ button:focus-visible, .drum:focus-visible {
 #shutterHandle { left: 323px; top: 491px; width: 180px; height: 32px; }
 .shutter-control { border-radius: 6px; cursor: ns-resize; }
 #stow { left: 325px; top: 525px; width: 175px; height: 17px; border-radius: 5px; }
-.session-actions {position:absolute;left:54px;right:65px;top:207px;z-index:25;display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:5px;background:#fff8e9;color:#432b39;font:22px/1.3 system-ui,sans-serif}
-.session-actions span {margin-right:auto;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-.session-actions button {position:static;padding:2px 8px;background:#f2e2d7;font:inherit}
+#notice {
+  position: absolute;
+  left: 50%;
+  top: 446px;
+  transform: translateX(-50%);
+  max-width: 650px;
+  padding: 7px 18px;
+  border-radius: 10px;
+  border: 3px solid #4e2640;
+  background: linear-gradient(180deg, #5f3858 0%, #482741 100%);
+  box-shadow: 0 0 0 2px #efc088, 0 0 0 4.5px #4e2640, 0 4px 10px rgba(48, 22, 40, 0.38);
+  color: #fae2a1;
+  font: 700 19px/1.3 "Microsoft YaHei UI", Georgia, serif;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 #31172c;
+  pointer-events: none;
+  z-index: 26;
+}
 .visually-hidden {
   position: absolute;
   width: 1px;

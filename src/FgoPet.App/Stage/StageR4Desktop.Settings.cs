@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using FgoPet.App.Windowing;
 using FgoPet.Core.Packs;
 using System.Text.Json;
 using System.Windows;
@@ -22,6 +23,9 @@ internal sealed partial class StageR4Desktop
         switch (action)
         {
             case "settings.preferences":
+                var previousDockSide = preferences.Current.DockSide;
+                bool PersonalFlag(string name, bool current) =>
+                    PersonalDesktop.Enabled ? Flag(data, name) ?? current : current;
                 if (!preferences.TryUpdate(current => current with
                 {
                     ProactiveRemind = Field(data, "proactiveRemind") ?? current.ProactiveRemind,
@@ -31,6 +35,12 @@ internal sealed partial class StageR4Desktop
                     PropTop = Flag(data, "propTop") ?? current.PropTop,
                     Fold = Flag(data, "fold") ?? current.Fold,
                     VoiceEnabled = Flag(data, "voiceEnabled") ?? current.VoiceEnabled,
+                    TopicSearch = PersonalFlag("topicSearch", current.TopicSearch),
+                    RoutinePaused = PersonalFlag("routinePaused", current.RoutinePaused),
+                    DailyNotes = PersonalFlag("dailyNotes", current.DailyNotes),
+                    WeeklyReview = PersonalFlag("weeklyReview", current.WeeklyReview),
+                    InvitationLimit = PersonalDesktop.Enabled && Number(data, "invitationLimit") is { } limit
+                        ? (int)Math.Clamp(limit, -1, 9) : current.InvitationLimit,
                     ReduceMotion = Flag(data, "reduceMotion") ?? current.ReduceMotion,
                     BackendMode = Field(data, "backendMode") ?? current.BackendMode,
                     Scale = Number(data, "scale") is { } scale ? (int)Math.Clamp(scale, -1, 101) : current.Scale,
@@ -41,9 +51,11 @@ internal sealed partial class StageR4Desktop
                 bool? mute = Flag(data, "muteAll");
                 if (mute is not null || volume is not null)
                 {
+                    var nextMute = mute ?? speechSettings.Connection.DoNotDisturb;
+                    var nextVolume = volume is { } percent ? percent / 100d : speechSettings.Connection.Volume;
                     speech.Save(speechSettings with { Connection = speechSettings.Connection with
-                        { DoNotDisturb = mute ?? speechSettings.Connection.DoNotDisturb,
-                            Volume = volume is { } percent ? percent / 100d : speechSettings.Connection.Volume } });
+                        { DoNotDisturb = nextMute, Volume = nextVolume } });
+                    UpdatePropSoundSettings(nextMute, nextVolume);
                 }
                 var prefs = preferences.Current;
                 if (mute == true) propSound?.Close();
@@ -53,8 +65,8 @@ internal sealed partial class StageR4Desktop
                 if (petStage is not null) petStage.Topmost = prefs.PetTop;
                 PublishPetPreferences();
                 foreach (var prop in open.Values) prop.Topmost = prefs.PropTop;
-                if (Field(data, "dockSide") is not null)
-                    foreach (var prop in open.Values.Where(prop => prop != owner)) prop.Hide();
+                if (Field(data, "dockSide") is { } nextSide && nextSide != previousDockSide)
+                    HidePropsForDockChange(except: DeskPropKind.Settings);
                 Dock();
                 foreach (var prop in open.Values)
                     if (prop.Content is WebView2SurfaceHost host) host.PostEvent(new { type = "settings.changed", preferences = prefs });
@@ -82,15 +94,18 @@ internal sealed partial class StageR4Desktop
                     appearances = item.Appearances.Select(a => new { id = a.AppearanceId, version = a.PackageVersion }),
                 }).ToArray());
             case "settings.pack.import":
-                var import = new OpenFileDialog
+                using (EnterModalDialog(DeskPropKind.Settings))
                 {
-                    Filter = "FGO Pet 角色包 (*.fgopetpack)|*.fgopetpack",
-                    CheckFileExists = true,
-                    FileName = offeredPack ?? "",
-                };
-                offeredPack = null;
-                if (import.ShowDialog(owner) != true) return Ok();
-                return await ImportPack(owner, import.FileName, token);
+                    var import = new OpenFileDialog
+                    {
+                        Filter = "FGO Pet 角色包 (*.fgopetpack)|*.fgopetpack",
+                        CheckFileExists = true,
+                        FileName = offeredPack ?? "",
+                    };
+                    offeredPack = null;
+                    if (import.ShowDialog(owner) != true) return Ok();
+                    return await ImportPack(owner, import.FileName, token);
+                }
             case "settings.pack.activate":
                 if (pending is not null || run is not null) return Fail("ROLE_SWITCH_BLOCKED");
                 var package = Field(data, "id");
@@ -104,11 +119,14 @@ internal sealed partial class StageR4Desktop
                 if (pending is not null || run is not null) return Fail("ROLE_SWITCH_BLOCKED");
                 return await ActivatePack(new PortraitSelection(package, appearance, version), token);
             case "settings.profile.export":
-                var save = new SaveFileDialog { Filter = "JSON (*.json)|*.json", FileName = "relationship-profile.v1.json",
-                    AddExtension = true, OverwritePrompt = true };
-                if (save.ShowDialog(owner) == true)
-                    await File.WriteAllTextAsync(save.FileName, JsonSerializer.Serialize(state.Profile, Json), token);
-                return Ok();
+                using (EnterModalDialog(DeskPropKind.Settings))
+                {
+                    var save = new SaveFileDialog { Filter = "JSON (*.json)|*.json", FileName = "relationship-profile.v1.json",
+                        AddExtension = true, OverwritePrompt = true };
+                    if (save.ShowDialog(owner) == true)
+                        await File.WriteAllTextAsync(save.FileName, JsonSerializer.Serialize(state.Profile, Json), token);
+                    return Ok();
+                }
             default:
                 return Fail();
         }
@@ -196,7 +214,9 @@ internal sealed partial class StageR4Desktop
             {
                 triedBundledPack = true;
                 var archive = Path.Combine(AppContext.BaseDirectory, "role-packs", "default-mash.fgopetpack");
-                if (File.Exists(archive) && await Task.Run(() => ReadImportIdentity(archive), token) is { PackageId: "official.mash" })
+                var expected = PersonalDesktop.Enabled ? "official.mash.paladin" : "official.mash";
+                if (File.Exists(archive) && await Task.Run(() => ReadImportIdentity(archive), token) is { } identity &&
+                    identity.PackageId == expected)
                 {
                     var installed = await installer.InstallAsync(archive, token);
                     LogStage("pack.default", installed.Installed ? "STAGE_PACK_INSTALLED" : "PACK_INSTALL_FAILED");

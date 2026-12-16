@@ -64,7 +64,7 @@ function resolvedConnection() {
 const guides = [
   ["focus", "机械专注", "从文具匣打开本地专注计时。"],
   ["todo", "待办夹本", "抽出右下黄铜铅笔写新待办。点击圆形勾选框后，8 秒内可从绿亚麻底袋撤销。"],
-  ["chat", "私人信笺与轻气泡", "日常直接开启私人信笺对话，主动搭话会在角色旁浮出轻气泡。下拉信纸顶端撕开新信可封存本信并整理上下文。"],
+  ["chat", "私人信笺与轻气泡", "日常直接开启私人信笺对话，主动搭话会在角色旁浮出轻气泡。点右下「新页」折角或 Ctrl+N 可封存本信并另起新笺。"],
   ["journal", "手记与记忆纠正", "共同日记、她的备忘与每日巡检话题分章收录。点击备忘正文可原地纠正，话题剪报可带去信笺。"]
 ];
 const pages = {
@@ -85,7 +85,10 @@ const pages = {
       + row("局部语音音量", "仅调节角色台词音量", `<div class="range-wrap"><input id="voice-volume" data-field="voiceVolume" type="range" min="0" max="100" value="${s.voiceVolume}" aria-label="局部语音音量"><span>${s.voiceVolume}%</span></div>`)
     );
     const card3 = card("03 · 主动交互", "主动陪伴节奏",
-      row("主动交互风格", "控制巡检与空闲窗口的搭话倾向", choice("proactiveMode", ["gentle", "active", "off"], s.proactiveMode, ["温和", "积极", "关闭"]))
+      (view.personal && s.proactiveMode !== "off"
+        ? row("每天最多邀请", "安静 0 次 · 克制 2 次 · 自然 4 次 · 活泼 8 次",
+          choice("invitationLimit", ["0", "2", "4", "8"], String(s.invitationLimit), ["安静", "克制", "自然", "活泼"]))
+        : row("主动交互风格", "控制巡检与空闲窗口的搭话倾向", choice("proactiveMode", ["gentle", "active", "off"], s.proactiveMode, ["温和", "积极", "关闭"])))
       + row("本机安静时段", "安静时段内绝不主动弹窗或出声",
         `<div class="time-pair"><input type="time" data-field="quietStart" value="${esc(s.quietStart)}" aria-label="安静开始时间"><span>至</span><input type="time" data-field="quietEnd" value="${esc(s.quietEnd)}" aria-label="安静结束时间"></div>`)
     );
@@ -103,14 +106,24 @@ const pages = {
         ${button("journal", "在手记中查看纠正 ↗", "journal-link", 'data-chapter="memo"')}
       </div>`
     );
-    return card1 + card2 + card3 + card4;
+    const usage = s.routineUsage;
+    const routine = view.personal ? card("05 · 日常安排", "电脑本地时间 · 个人版连接后运行",
+      toggle("routinePaused", "暂停日常安排", "暂停自动查询、手记、周回顾和邀请，保留待办提醒", s.routinePaused)
+      + toggle("topicSearch", "自动联网查资料", "09:30 近期重点 · 15:30 延续话题 · 20:30 自主探索", s.topicSearch)
+      + toggle("dailyNotes", "每日手记", "22:30 记录当天活动，没留下记录就不写", s.dailyNotes)
+      + toggle("weeklyReview", "每周回顾", "周日 21:30 整理最近七天的手记和剪贴", s.weeklyReview)
+      + row("近七天", usage
+        ? `执行 ${usage.tasks} 项 · 检索与读取约 ${usage.calls} 次 · 写入 ${usage.saved} 篇 · 失败 ${usage.failed} 项`
+        : "暂无任务记录")
+    ) : "";
+    return card1 + card2 + card3 + card4 + routine;
   },
   WindowSenses(s) {
     const c1 = card("01 · 窗口层级", "层级与主动搭话提醒",
       toggle("petTop", "桌宠置顶", "让桌宠保持在其他普通窗口上方", s.petTop)
       + toggle("propTop", "桌面道具置顶", "信笺、手记与待办跟随置顶", s.propTop)
       + row("文具匣停靠边缘", "贴住主屏工作区边缘", choice("dockSide", ["left", "right"], s.dockSide, ["左边缘", "右边缘"]))
-      + toggle("fold", "失焦自动收拢", "点击桌面其他应用后自动收起展开道具", s.fold)
+      + toggle("fold", "失焦自动收拢", "点击桌面其他应用后自动合盖留在桌面", s.fold)
       + toggle("reduceMotion", "减少动画", "减少翻页、机械滑动与桌宠跑腿动效", s.reduceMotion)
       + row("主动搭话提醒", "玛修有新话想说时的提示方式", choice("proactiveRemind", ["bubble", "silent"], s.proactiveRemind, ["角色轻气泡（点击进信笺）", "仅静默记入手记"]))
     );

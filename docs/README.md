@@ -7,6 +7,7 @@
 - [使用与配置指南](guides)
 - [开发者指南](guides/development.md)
 - [本地图文表情包（当前源码）](guides/local-stickers.md)
+- [Chibi 交互部位与分片规范](guides/chibi-interaction.md)
 - [远程仓库管理规范](guides/repository-management.md)
 - [v0.1.2 外部测试说明](release/0.1.2-test-notes.md)
 - [Release candidate 流程](release/README.md)

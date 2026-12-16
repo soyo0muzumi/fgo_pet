@@ -41,13 +41,18 @@ async function hostState(scan = false) {
   saved.Connection.mode = state.preferences.backendMode || "auto";
   view.endpointReady = state.endpointReady;
   view.seenTips = Array.isArray(state.preferences?.seenTips) ? state.preferences.seenTips : [];
+  view.personal = state.personalDesktopEnabled === true;
   Object.assign(saved.MashProfile, {
+    routineUsage: state.routineUsage,
+    routinePaused: state.preferences.routinePaused, topicSearch: state.preferences.topicSearch,
+    dailyNotes: state.preferences.dailyNotes, weeklyReview: state.preferences.weeklyReview,
+    invitationLimit: state.preferences.invitationLimit,
     active: state.appearanceId ? state.roleId : null,
     activeVersion: state.packageVersion || '',
     nickname: profile.identityOverlay.userNickname || '',
     scale: state.preferences.scale + '%', voiceEnabled: state.preferences.voiceEnabled,
     voiceVolume: Math.round(state.speech.volume * 100), proactiveMode: profile.proactivePreferences.mode,
-    quietStart: start, quietEnd: end,
+    quietStart: start || (view.personal ? '23:30' : ''), quietEnd: end || (view.personal ? '08:00' : ''),
     profileMeta: { ...meta, bondedDate: meta.bondedSinceUtc?.slice(0, 10) || '—',
       confirmedPreferences: profile.confirmedPreferences, memoryCorrections: profile.memoryCorrections }
   });
@@ -80,9 +85,15 @@ function leave(next) {
     ['放弃修改', () => { nickDraft = saved.MashProfile.nickname; next(); }, 'danger'], ['留在此页']
   ], 2);
 }
-async function update(type, payload, scan = false) {
-  try { await StageHost.call(type, payload); await hostState(scan); refresh(); return true; }
-  catch (error) { Desk.notice(errorText(error)); return false; }
+let updateQueue = Promise.resolve();
+function update(type, payload, scan = false) {
+  const run = async () => {
+    try { await StageHost.call(type, payload); await hostState(scan); refresh(); return true; }
+    catch (error) { Desk.notice(errorText(error)); return false; }
+  };
+  const next = updateQueue.then(run, run);
+  updateQueue = next.then(() => {}, () => {});
+  return next;
 }
 function actions(name, button) {
   if (name === 'route' || name === 'guide' || name === 'all-guides') {
@@ -92,6 +103,7 @@ function actions(name, button) {
     leave(() => {
       page = nextPage;
       view.guide = nextGuide;
+      StageHost.propSound();
       refresh(false);
       Desk.turn();
       if (!button.isConnected) $('.tabrail [data-page=Guiding]').focus({ preventScroll: true });
@@ -102,11 +114,17 @@ function actions(name, button) {
   if (name === 'choose') {
     const field = button.dataset.fieldName, value = button.dataset.value;
     if (field === 'proactiveMode') update('settings.profile', { proactiveMode: value, expectedRevision: view.revision });
-    else update('settings.preferences', { [field]: field === 'scale' ? parseInt(value, 10) : value });
+    else update('settings.preferences', { [field]: ['scale', 'invitationLimit'].includes(field) ? parseInt(value, 10) : value });
     return;
   }
   if (name === 'toggle') {
     const field = button.dataset.name, value = !saved[page][field];
+    if (field === 'topicSearch' && value) {
+      Desk.dialog('允许玛修自动联网查资料？',
+        '<p>每天最多三个时段。玛修在本机参考近期信笺和反馈选题，只向检索服务提交预设的公开关键词，并读取公开网页。不会发送信笺原文、附件或本机路径。服务可能计费，随时可以关闭。</p>',
+        [['暂不开启'], ['允许自动查询', () => update('settings.preferences', { topicSearch: true })]], 0);
+      return;
+    }
     update('settings.preferences', { [field]: value });
     return;
   }
@@ -148,10 +166,10 @@ function actions(name, button) {
 }
 Desk.mount({
   name: '活页档案夹', w: 718, h: 720, tail: 96, top: 16,
-  closed: `<div id="closed-folio" class="grip" aria-label="已合盖的活页档案夹">
+  closed: `<div id="closed-folio" class="grip" aria-label="已合盖的活页档案夹" title="拖动移位 · 双击外壳收纳">
     <img src="layers/settings-preview.png" alt="" draggable="false">
-    <button id="mini-clasp" class="foil-hit" type="button" aria-label="拨开黄铜按扣，双击收纳"
-      title="拨开黄铜按扣 · 双击收纳"></button>
+    <button id="mini-clasp" class="foil-hit" type="button" aria-label="拨开黄铜按扣"
+      title="拨开黄铜按扣"></button>
   </div>`,
   hardware: `<div class="spine grip"></div>
     <div class="rings" aria-hidden="true">${'<i class="ring"></i>'.repeat(5)}</div>
@@ -167,27 +185,101 @@ const reducedMotion = StageHost.motion;
 const isFolioOpen = () => desk.dataset.state === 'open';
 $('.tabrail').innerHTML = groups.map(([label, , ids], i) =>
   `<button type="button" class="tab" data-act="route" data-i="${i}" data-page="${ids[0]}" title="${label}">${esc(label)}</button>`).join('');
-let claspTimer, stowing = false;
+let stowing = false, motionGeneration = 0, folioAnimations = [], regionUntil = 0, trackingRegions = false;
+function trackRegions(ms) {
+  StageHost.refreshRegions();
+  if (reducedMotion.matches) return;
+  regionUntil = Math.max(regionUntil, performance.now() + ms);
+  if (trackingRegions) return;
+  trackingRegions = true;
+  const tick = now => {
+    StageHost.refreshRegions();
+    trackingRegions = now < regionUntil;
+    if (trackingRegions) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function clearFolioAnimations() {
+  for (const anim of folioAnimations) anim.cancel();
+  folioAnimations = [];
+}
 function setFolioOpen(open, animate = false) {
-  clearTimeout(claspTimer);
   const changed = open !== isFolioOpen();
+  const generation = ++motionGeneration;
+  clearFolioAnimations();
+  const closedRect = closed.getBoundingClientRect();
+  const frameRect = frame.getBoundingClientRect();
   desk.dataset.state = open ? 'open' : 'folded';
   frame.inert = !open;
   closed.inert = open;
   if (changed && animate) {
-    if (!reducedMotion.matches) desk.dataset.motion = open ? 'opening' : 'closing';
-    else delete desk.dataset.motion;
+    StageHost.propSound();
     (open ? $('.tabrail [aria-pressed=true]') : miniClasp)?.focus({ preventScroll: true });
     StageHost.call('prop.state', { state: desk.dataset.state }).catch(error => Desk.notice(errorText(error)));
-  } else if (!animate) delete desk.dataset.motion;
+  }
+  if (changed && animate && !reducedMotion.matches && closedRect.width > 0 && frameRect.width > 0) {
+    desk.dataset.motion = open ? 'opening' : 'closing';
+    const sx = closedRect.width / frameRect.width;
+    const sy = closedRect.height / frameRect.height;
+    const dx = closedRect.left - frameRect.left;
+    const dy = closedRect.top - frameRect.top;
+    const spineShift = Math.round((frameRect.left - closedRect.left) * 0.35);
+    const tabs = $$('.tabrail .tab');
+    const paper = $('.paper');
+    const clasp = $('#folio-clasp');
+    if (open) {
+      folioAnimations.push(
+        closed.animate([
+          { transform: 'translate(-50%, -50%) perspective(900px) rotateY(0deg)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${spineShift}px), -50%) perspective(900px) rotateY(-82deg) scale(1.04)`, opacity: 0 }
+        ], { duration: 220, easing: 'cubic-bezier(.3,.6,.35,1)', fill: 'both' }),
+        frame.animate([
+          { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: .2 },
+          { transform: `translate(${dx * .16}px, ${dy * .16}px) scale(${(sx + 1) / 2}, ${(sy + 1) / 2})`, opacity: .92, offset: .45 },
+          { transform: 'none', opacity: 1 }
+        ], { duration: 300, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' }),
+        paper.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 70, easing: 'ease-out', fill: 'both' }),
+        clasp.animate([{ transform: 'perspective(420px) rotateY(-48deg) rotate(-8deg)' }, { transform: 'none' }],
+          { duration: 240, easing: 'ease-out', fill: 'both' })
+      );
+      tabs.forEach((tab, index) => {
+        folioAnimations.push(tab.animate([
+          { transform: 'translateX(-26px)', opacity: 0 },
+          { transform: 'none', opacity: 1 }
+        ], { duration: 180, delay: 140 + index * 28, easing: 'cubic-bezier(.24,1.25,.45,1)', fill: 'both' }));
+      });
+    } else {
+      tabs.forEach((tab, index) => {
+        folioAnimations.push(tab.animate([
+          { transform: 'none', opacity: 1 },
+          { transform: 'translateX(-26px)', opacity: 0 }
+        ], { duration: 130, delay: index * 16, easing: 'ease-in', fill: 'both' }));
+      });
+      folioAnimations.push(
+        paper.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-in', fill: 'both' }),
+        frame.animate([
+          { transform: 'none', opacity: 1 },
+          { transform: `translate(${dx * .3}px, ${dy * .3}px) scale(${(sx + 1) / 2}, ${(sy + 1) / 2})`, opacity: .88, offset: .5 },
+          { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: .05 }
+        ], { duration: 280, delay: 40, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' }),
+        closed.animate([
+          { transform: `translate(calc(-50% + ${spineShift}px), -50%) perspective(900px) rotateY(-78deg)`, opacity: 0 },
+          { transform: 'translate(-50%, -50%) perspective(900px) rotateY(0deg)', opacity: 1 }
+        ], { duration: 220, delay: 110, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'both' })
+      );
+    }
+    trackRegions(360);
+    Promise.allSettled(folioAnimations.map(anim => anim.finished)).then(() => {
+      if (generation !== motionGeneration) return;
+      clearFolioAnimations();
+      delete desk.dataset.motion;
+      StageHost.refreshRegions();
+    });
+    return;
+  }
+  delete desk.dataset.motion;
   StageHost.refreshRegions();
 }
-frame.addEventListener('animationend', event => {
-  if (event.target === frame) {
-    delete desk.dataset.motion;
-    StageHost.refreshRegions();
-  }
-});
 function foldFolio() {
   if (!isFolioOpen() || $('dialog').open) return;
   leave(() => { refresh(); setFolioOpen(false, true); });
@@ -205,21 +297,20 @@ miniClasp.onpointerup = event => {
   claspX = undefined;
 };
 miniClasp.onlostpointercapture = () => { claspX = undefined; };
-miniClasp.onclick = event => {
-  if (isFolioOpen() || stowing || event.detail > 1) return;
-  if (!event.detail) setFolioOpen(true, true);
-  else claspTimer = setTimeout(() => setFolioOpen(true, true), 260);
+miniClasp.onclick = () => {
+  if (isFolioOpen() || stowing) return;
+  setFolioOpen(true, true);
 };
 async function stowFolio() {
-  clearTimeout(claspTimer);
   if (isFolioOpen() || stowing) return;
   stowing = true;
   try { await StageHost.call('prop.stow'); }
   catch (error) { Desk.notice(errorText(error)); }
   finally { stowing = false; }
 }
-miniClasp.ondblclick = stowFolio;
-closed.ondblclick = stowFolio;
+closed.ondblclick = event => {
+  if (!event.target.closest('#mini-clasp')) stowFolio();
+};
 miniClasp.onkeydown = event => {
   if (event.key === 'Delete') { event.preventDefault(); stowFolio(); }
 };
@@ -252,6 +343,12 @@ function reload(scan = false) {
 StageHost.on('prop.open', event => {
   setFolioOpen(event.initialState === 'open');
   reload(true);
+});
+StageHost.on('prop.fold', () => {
+  if (isFolioOpen() && !$('dialog').open && !dirty()) {
+    refresh();
+    setFolioOpen(false, true);
+  }
 });
 StageHost.on('settings.openConnection', () => { page = 'Connection'; refresh(false); });
 StageHost.on('stage.changed', () => reload());

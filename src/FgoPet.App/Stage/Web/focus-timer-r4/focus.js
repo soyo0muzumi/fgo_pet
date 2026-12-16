@@ -31,6 +31,10 @@ const layerDefinitions = [
 ];
 
 let scale = 0.56;
+let stageX = 0;
+let stageY = 0;
+let stageZoomFrame = 0;
+let unfoldClickTimer = 0;
 let foldedProp = false;
 const closedHeight = 542;
 const travel = 240;
@@ -47,11 +51,29 @@ const latch = byId('shutterLatch');
 const handle = byId('shutterHandle');
 const presetSlider = byId('presetSlider');
 const presetShuttle = byId('presetShuttle');
+const noticeEl = byId('notice');
 const presets = [10, 25, 50];
 const detentOffsets = [-52, 0, 52];
 const barrelAngles = [-56, 0, 56];
 const statusOutput = byId('status');
+let noticeTimer = 0;
 stage.style.setProperty('--stage-scale', scale);
+
+function showNotice(message) {
+  clearTimeout(noticeTimer);
+  statusOutput.value = message || '';
+  if (!message) {
+    noticeEl.hidden = true;
+    noticeEl.textContent = '';
+    return;
+  }
+  noticeEl.textContent = message;
+  noticeEl.hidden = false;
+  noticeTimer = setTimeout(() => {
+    noticeEl.hidden = true;
+    noticeEl.textContent = '';
+  }, 3200);
+}
 
 const gears = [];
 const sprites = new Map();
@@ -257,14 +279,7 @@ function render(state, rewind = false) {
     if (sprite.hidden !== (name !== focusStatus)) sprite.hidden = name !== focusStatus;
   }
   updateControls();
-  byId('focusSessionActions').hidden = !state.linkedTodo && !state.showRestChoice && !state.restSeconds;
-  byId('focusAssociation').textContent = state.restSeconds
-    ? '休息中 · ' + Math.ceil(state.restSeconds / 60) + ' 分钟' : state.linkedTodo || '专注完成';
-  byId('clearFocusTodo').hidden = !state.linkedTodo || !idle || !!state.showRestChoice;
-  byId('finishFocusTodo').hidden = !state.canCompleteLinkedTodo;
-  byId('restFocus').hidden = !state.showRestChoice;
-  byId('continueFocus').hidden = !state.showRestChoice && !state.restSeconds;
-  if (statusOutput.value) statusOutput.value = '';
+  if (statusOutput.value && !noticeEl.textContent) statusOutput.value = '';
 }
 
 async function refresh() {
@@ -275,13 +290,13 @@ async function refresh() {
     const state = await StageHost.call('focus.state');
     if (generation === revision) render(state);
   } catch {
-    if (generation === revision) statusOutput.value = '专注状态暂不可用';
+    if (generation === revision) showNotice('专注状态暂不可用');
   } finally {
     polling = false;
   }
 }
 
-async function command(action) {
+async function command(action, extra = {}) {
   if (busy || !ready) return;
   if (action === 'start') void StageTips.complete('focus.shutter');
   busy = true;
@@ -289,11 +304,12 @@ async function command(action) {
   updateControls();
   let failed = false;
   try {
-    const payload = action === 'start' ? { command: action, minutes } : { command: action };
-    render(await StageHost.call('focus.command', payload), action === 'stop');
+    const payload = action === 'start' ? { command: action, minutes, ...extra } : { command: action, ...extra };
+    const next = await StageHost.call('focus.command', payload);
+    render(next, action === 'stop');
   } catch {
     failed = true;
-    statusOutput.value = '无法切换专注状态';
+    showNotice('无法切换专注状态');
   } finally {
     busy = false;
     updateControls();
@@ -301,12 +317,14 @@ async function command(action) {
   if (failed) refresh();
 }
 
-ruby.addEventListener('click', () => command(actions[focusStatus][0]));
-reset.addEventListener('click', () => command('stop'));
-byId('clearFocusTodo').onclick = () => command('clearTodo');
-byId('finishFocusTodo').onclick = () => command('completeTodo');
-byId('restFocus').onclick = () => command('rest');
-byId('continueFocus').onclick = () => command('start');
+ruby.addEventListener('click', () => {
+  if (foldedProp) { setFolded(false, true); return; }
+  command(actions[focusStatus][0]);
+});
+reset.addEventListener('click', () => {
+  if (foldedProp) { setFolded(false, true); return; }
+  command('stop');
+});
 
 function adjustMinutes(delta) {
   if (!ready || busy || focusStatus !== 'idle' || !delta) return;
@@ -417,25 +435,78 @@ function paintShutter(position) {
   }
   latch.style.transform = 'translateY(' + px(position / 6) + ')';
   handle.style.transform = 'translateY(' + px(position) + ')';
+  noticeEl.style.transform = 'translate(-50%, ' + px(position) + ')';
   stow.hidden = position > 0;
   presetSlider.hidden = position < 96;
-  if (position === 0 && shutterTarget === 0) sizeStage();
+  StageHost.refreshRegions();
+}
+
+function targetPlacement(folded = foldedProp) {
+  const height = folded ? closedHeight : 533 + travel;
+  const targetScale = Math.min(folded ? 0.32 : 0.56, innerWidth / 825, innerHeight / height);
+  return {
+    scale: targetScale,
+    x: folded ? (innerWidth - 825 * targetScale) / 2 : 0,
+    y: folded ? (innerHeight - height * targetScale) / 2 : 0
+  };
+}
+
+function applyStagePlacement(x, y, nextScale) {
+  stageX = x;
+  stageY = y;
+  scale = nextScale;
+  stage.style.setProperty('--stage-x', px(x));
+  stage.style.setProperty('--stage-y', px(y));
+  stage.style.setProperty('--stage-scale', nextScale);
+  StageHost.refreshRegions();
 }
 
 function sizeStage() {
-  const compact = foldedProp && shutter === 0 && shutterTarget === 0;
-  const height = compact ? closedHeight : 533 + travel;
-  scale = Math.min(compact ? 0.32 : 0.56, innerWidth / 825, innerHeight / height);
-  stage.style.setProperty('--stage-scale', scale);
-  stage.style.left = px(compact ? (innerWidth - 825 * scale) / 2 : 0);
-  stage.style.top = px(compact ? (innerHeight - height * scale) / 2 : 0);
+  const { x, y, scale: nextScale } = targetPlacement(foldedProp);
+  cancelAnimationFrame(stageZoomFrame);
+  applyStagePlacement(x, y, nextScale);
+}
+
+function setFolded(nextFolded, animate = true, publish = true) {
+  clearTimeout(unfoldClickTimer);
+  cancelAnimationFrame(stageZoomFrame);
+  const changed = foldedProp !== nextFolded;
+  foldedProp = nextFolded;
+  stage.dataset.state = nextFolded ? 'folded' : 'open';
+  StageTips.setHelpVisible(!nextFolded);
+  if (nextFolded) StageTips.hideLocal();
+  const target = targetPlacement(nextFolded);
+  if (!animate || reduceMotion.matches || (stageX === target.x && stageY === target.y && scale === target.scale)) {
+    applyStagePlacement(target.x, target.y, target.scale);
+  } else {
+    const startX = stageX, startY = stageY, startScale = scale;
+    const started = performance.now();
+    const step = now => {
+      const progress = clamp((now - started) / 280, 0, 1);
+      const eased = 1 - (1 - progress) ** 3;
+      applyStagePlacement(
+        startX + (target.x - startX) * eased,
+        startY + (target.y - startY) * eased,
+        startScale + (target.scale - startScale) * eased
+      );
+      if (progress < 1) stageZoomFrame = requestAnimationFrame(step);
+    };
+    stageZoomFrame = requestAnimationFrame(step);
+  }
+  if (changed && publish) {
+    StageHost.call('prop.state', { state: nextFolded ? 'folded' : 'open' }).catch(() => {});
+  }
+  if (!nextFolded) {
+    void StageTips.trigger('focus.shutter');
+    refresh();
+  }
 }
 
 function settleShutter(target, animate = true) {
   cancelAnimationFrame(shutterFrame);
   shutterTarget = target;
   if (target > 0) {
-    sizeStage();
+    if (foldedProp) setFolded(false, true);
     void StageTips.complete('focus.shutter');
   }
   for (const control of [latch, handle]) control.setAttribute('aria-expanded', String(target > 0));
@@ -473,6 +544,7 @@ for (const control of [latch, handle]) {
     const delta = (event.clientY - drag.y) / scale;
     if (Math.abs(delta) >= 5) {
       drag.moved = true;
+      if (foldedProp) setFolded(false, true);
       void StageTips.complete('focus.shutter');
     }
     if (drag.moved) paintShutter(clamp(drag.start + delta, 0, travel));
@@ -490,13 +562,21 @@ for (const control of [latch, handle]) {
 }
 
 function stowProp() {
+  clearTimeout(unfoldClickTimer);
   StageTips.hideLocal();
-  StageHost.call('prop.stow').catch(() => { statusOutput.value = '无法收纳怀表'; });
+  StageHost.call('prop.stow').catch(() => showNotice('无法收纳怀表'));
 }
 
 stow.addEventListener('dblclick', stowProp);
 stow.addEventListener('click', event => { if (event.detail === 0) stowProp(); });
+stage.addEventListener('click', event => {
+  if (suppressStageClick) { suppressStageClick = false; return; }
+  if (!foldedProp || event.detail !== 1 || event.target.closest('button, .drum')) return;
+  clearTimeout(unfoldClickTimer);
+  unfoldClickTimer = setTimeout(() => { if (foldedProp) setFolded(false, true); }, 220);
+});
 stage.addEventListener('dblclick', event => {
+  clearTimeout(unfoldClickTimer);
   if (shutter <= 0 && shutterTarget <= 0 && !event.target.closest('button, .drum')) stowProp();
 });
 
@@ -504,10 +584,11 @@ document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   event.preventDefault();
   if (shutter > 0 || shutterTarget > 0) settleShutter(0);
-  else stowProp();
+  else if (!foldedProp) setFolded(true, true);
 });
 
 let windowDrag;
+let suppressStageClick = false;
 let moveFrame = 0;
 let movePending = Promise.resolve();
 let dx = 0;
@@ -543,6 +624,8 @@ async function endWindowDrag(event) {
   const moved = windowDrag.moved;
   windowDrag = null;
   if (!moved) return;
+  suppressStageClick = true;
+  setTimeout(() => { suppressStageClick = false; }, 0);
   cancelAnimationFrame(moveFrame);
   flushMove();
   await movePending;
@@ -602,14 +685,22 @@ StageHost.ready(() => {
   return regions;
 });
 StageHost.on('prop.open', event => {
-  foldedProp = event.initialState === 'folded';
-  StageTips.setHelpVisible(!foldedProp);
-  if (foldedProp) StageTips.hideLocal();
+  const isFolded = event.initialState === 'folded';
   settleShutter(0, false);
+  setFolded(isFolded, false, false);
   refresh();
   void syncTipPreferences().then(() => {
-    if (!foldedProp) void StageTips.trigger('focus.shutter');
+    if (!isFolded) void StageTips.trigger('focus.shutter');
   });
+});
+StageHost.on('prop.fold', () => {
+  if (!foldedProp) {
+    settleShutter(0, false);
+    setFolded(true, true);
+  }
+});
+StageHost.on('prop.visibility', event => {
+  if (event?.visible !== false) refresh();
 });
 addEventListener('resize', sizeStage);
 sizeStage();
@@ -617,4 +708,4 @@ document.addEventListener('visibilitychange', refresh);
 showDigits(minutes * 60);
 updateControls();
 refresh();
-setInterval(refresh, 500);
+setInterval(() => { if (StageHost.visible) refresh(); }, 500);

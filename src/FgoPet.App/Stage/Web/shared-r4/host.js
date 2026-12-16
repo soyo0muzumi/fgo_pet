@@ -32,8 +32,21 @@ window.StageHost = (() => {
   }
   let attention;
   let localReducedMotion = false;
+  let themeMode = null;
+  let surfaceVisible = true;
   const systemMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
   const motion = { get matches() { return localReducedMotion || systemMotion.matches; } };
+  function applyTheme(mode) {
+    if (!mode || !['system', 'light', 'dark'].includes(mode)) return;
+    themeMode = mode;
+    const resolved = mode === 'system' ? (systemDark.matches ? 'dark' : 'light') : mode;
+    document.documentElement.dataset.theme = resolved;
+    window.StageTips?.applyTheme?.(mode);
+  }
+  systemDark.addEventListener('change', () => {
+    if (themeMode === 'system') applyTheme('system');
+  });
   if (document.querySelector('link[href$="shared-r4/paper.css"]')) {
     const updatePaperTone = () => {
       const hour = new Date().getHours();
@@ -45,11 +58,15 @@ window.StageHost = (() => {
   for (const type of ['settings.changed', 'prop.open', 'character.preferences', 'drawer.placement']) {
     on(type, event => {
       if (!event.preferences) return;
+      if (event.preferences.theme) applyTheme(event.preferences.theme);
       localReducedMotion = event.preferences.reduceMotion === true;
       document.documentElement.toggleAttribute('data-reduce-motion', localReducedMotion);
       if (motion.matches) attention?.cancel();
     });
   }
+  on('prop.visibility', event => {
+    surfaceVisible = event?.visible !== false;
+  });
   on('prop.attention', () => {
     if (motion.matches) return;
     attention?.cancel();
@@ -137,9 +154,5 @@ window.StageHost = (() => {
       ready(['#rigBar', '#rigShell']);
   }, { once: true });
   const propSound = () => { void call('prop.sound').catch(() => {}); };
-  let surfaceVisible = true;
-  on('prop.visibility', event => {
-    surfaceVisible = event?.visible !== false;
-  });
-  return { call, on, ready, refreshRegions, motion, propSound, get visible() { return surfaceVisible; } };
+  return { call, on, ready, refreshRegions, motion, propSound, applyTheme, get visible() { return surfaceVisible; } };
 })();

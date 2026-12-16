@@ -67,6 +67,7 @@ internal sealed partial class StageR4Desktop
         {
             if (!window.IsVisible || closing.Contains(kind)) continue;
             hiddenProps.Add(kind);
+            Host(kind)?.PostEvent(new { type = "prop.visibility", visible = false });
             window.Hide();
         }
         drawer.Hide();
@@ -85,6 +86,7 @@ internal sealed partial class StageR4Desktop
             window.ShowActivated = false;
             window.Show();
             window.ShowActivated = activate;
+            Host(kind)?.PostEvent(new { type = "prop.visibility", visible = true });
         }
         hiddenProps.Clear();
         PublishOccupancy();

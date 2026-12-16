@@ -75,6 +75,7 @@ class ChibiCanvasPlayer {
 
     const ctx = this.ctx;
     const { clipDoc, frame, img } = resolved;
+    this.lastFrameMeta = frame;
     const atlas = this.assets.faceAtlas;
     const faceEnabled =
       clipDoc.face_overlay?.enabled &&
@@ -86,7 +87,11 @@ class ChibiCanvasPlayer {
     const dy = isProxyHold ? Math.round(Math.sin((nowMs / 1000) * 2.6) * 2) : 0;
     const isLetterBob = snapshot.clip === "holding_letter" && Boolean(frame.prop_sockets?.hand_socket_l?.px && frame.prop_sockets?.hand_socket_r?.px && this.assets.images.props.letter);
     const bobKey = isLetterBob ? Math.round(Math.sin((nowMs / 1000) * 3.2) * 2.5 * 4) : 0;
-    const renderKey = `${resolved.sourceClip}|${frame.index}|${snapshot.facing}|${snapshot.faceVariant}|${snapshot.eyeVariant || ""}|${snapshot.effect || ""}|${snapshot.held || ""}|${snapshot.segment || ""}|${dy}|${bobKey}`;
+    const t = snapshot.transform;
+    const tiltQ = t ? Math.round((t.tiltDeg || 0) * 4) : 0;
+    const stretchQ = t ? Math.round((t.stretchY || 1) * 200) : 200;
+    const pivotQ = t?.pivotPx ? `${Math.round(t.pivotPx[0])},${Math.round(t.pivotPx[1])}` : "";
+    const renderKey = `${resolved.sourceClip}|${frame.index}|${snapshot.facing}|${snapshot.faceVariant}|${snapshot.eyeVariant || ""}|${snapshot.effect || ""}|${snapshot.held || ""}|${snapshot.segment || ""}|${dy}|${bobKey}|${tiltQ}|${stretchQ}|${pivotQ}`;
     if (this._lastRenderKey === renderKey) return;
     this._lastRenderKey = renderKey;
 
@@ -95,6 +100,16 @@ class ChibiCanvasPlayer {
     if (snapshot.facing === "left") {
       ctx.translate(512, 0);
       ctx.scale(-1, 1);
+    }
+    if (t && (Math.abs(t.tiltDeg || 0) > 0.05 || Math.abs((t.stretchY || 1) - 1) > 0.002)) {
+      const [px, py] = t.pivotPx || [256, 256];
+      const rad = (snapshot.facing === "left" ? -1 : 1) * (t.tiltDeg || 0) * (Math.PI / 180);
+      const sy = t.stretchY || 1;
+      const sx = 1 / Math.sqrt(Math.max(0.85, sy));
+      ctx.translate(px, py);
+      ctx.rotate(rad);
+      ctx.scale(sx, sy);
+      ctx.translate(-px, -py);
     }
 
     // 1. Base body frame

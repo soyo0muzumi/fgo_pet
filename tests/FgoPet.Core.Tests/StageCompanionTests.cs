@@ -94,6 +94,11 @@ public sealed class StageCompanionTests
         Assert.Equal("greet_ack", coordinator.Snapshot.ActionId);
         coordinator.SetLocalAction("greet_exit");
         Assert.Equal("greet_exit", coordinator.Snapshot.ActionId);
+        foreach (var interactionAction in new[] { "head_pat", "poke_cheek", "react_hand", "react_leg", "peek_side", "stretch_yawn", "idle_tidy", "land_dizzy" })
+        {
+            coordinator.SetLocalAction(interactionAction);
+            Assert.Equal(interactionAction, coordinator.Snapshot.ActionId);
+        }
         coordinator.SetLocalAction(null);
         clock.Now += TimeSpan.FromSeconds(4);
         Assert.True(coordinator.TryPerform(new("thinking")));

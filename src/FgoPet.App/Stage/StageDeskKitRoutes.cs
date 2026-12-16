@@ -16,7 +16,6 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
     private string? selectedTodoId;
     private string? linkedSessionId;
-    private DateTimeOffset? restUntil;
 
     internal bool FocusInProgress => focus.Current.Status == FocusStatus.Focusing;
 
@@ -76,10 +75,6 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
                         return Invalid();
                     focus.Start(FocusPreset.Create(minutes, 5, 1), roleId);
                     linkedSessionId = focus.Current.SessionId;
-                    restUntil = null;
-                    break;
-                case "rest" when status == "idle" && request.Adapter.HarnessKind == "local":
-                    restUntil = clock.GetUtcNow().AddMinutes(5);
                     break;
                 case "clearTodo" when status == "idle" && request.Adapter.HarnessKind == "local":
                     SelectFocusTodo(null);
@@ -111,17 +106,13 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
         var localView = request.Adapter.HarnessKind == "local";
         var linkedTodo = localView && selectedTodoId is { } linked && todo.GetTask(linked) is { Status: TodoStatus.Planned } selected
             ? selected.Title : null;
-        var restSeconds = localView && restUntil is { } rest
-            ? Math.Max(0, (int)Math.Ceiling((rest - clock.GetUtcNow()).TotalSeconds)) : 0;
         return StageRpcResult.Success(new
         {
             status, presetMinutes = session.FocusSeconds == 0 ? 25 : session.FocusSeconds / 60,
             remainingSeconds = session.RemainingSeconds,
             todayMinutes = roleId is null ? 0 : focusHistory.ReadCompletedSeconds(roleId, start, end) / 60,
             linkedTodo,
-            showRestChoice = localView && restUntil is null && session.Status == FocusStatus.Completed,
             canCompleteLinkedTodo = localView && linkedSessionId == session.SessionId && session.Status == FocusStatus.Completed && linkedTodo is not null,
-            restSeconds,
         });
     }
 

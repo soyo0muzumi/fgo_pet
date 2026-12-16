@@ -62,6 +62,7 @@ html, body { height: 100%; overflow: hidden; }
   backface-visibility: hidden;
   clip-path: path('M24 202 L233 25 Q232 9 251 9 Q270 9 269 24 L479 202 Z');
   cursor: grab;
+  transition: opacity 180ms ease, transform 200ms cubic-bezier(.22, .75, .25, 1);
 }
 #flap:hover { filter: brightness(1.025); }
 #envelope[data-state=open]:not([data-motion]) #flap {
@@ -239,11 +240,20 @@ html, body { height: 100%; overflow: hidden; }
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  padding: 12px 24px 6px 54px;
+  padding: 12px 44px 6px 54px;
   min-height: 44px;
   border-bottom: 1px solid var(--rule);
   color: var(--pencil);
   font-size: 12px;
+  cursor: grab;
+  touch-action: none;
+}
+.letter-head:active { cursor: grabbing; }
+.letter-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 .letter-head-left {
   display: flex;
@@ -283,7 +293,6 @@ html, body { height: 100%; overflow: hidden; }
   scrollbar-color: rgba(120, 90, 60, .28) transparent;
   cursor: text;
 }
-#measure { display: none; }
 #page::-webkit-scrollbar, #draft::-webkit-scrollbar { width: 6px; }
 #page::-webkit-scrollbar-thumb, #draft::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 4px; }
 

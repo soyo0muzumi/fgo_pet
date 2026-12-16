@@ -52,13 +52,7 @@
       <button id="shutterLatch" class="shutter-control" type="button" aria-label="开合机械窗" aria-expanded="false"></button>
       <button id="shutterHandle" class="shutter-control" type="button" aria-label="开合机械窗" aria-expanded="false"></button>
       <button id="stow" type="button" aria-label="双击底扣收纳怀表"></button>
-      <div id="focusSessionActions" class="session-actions" hidden>
-        <span id="focusAssociation"></span>
-        <button id="clearFocusTodo" type="button" hidden aria-label="解除关联待办">×</button>
-        <button id="finishFocusTodo" type="button" hidden>勾选待办</button>
-        <button id="restFocus" type="button" hidden>休息 5 分钟</button>
-        <button id="continueFocus" type="button" hidden>继续专注</button>
-      </div>
+      <output id="notice" role="status" aria-live="polite" hidden></output>
     </div>
     <output id="status" class="visually-hidden" aria-live="polite"></output>
   </main>

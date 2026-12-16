@@ -111,18 +111,8 @@ details.block summary {cursor:pointer;font-weight:650}.block .actions {margin:10
 
 #desk[data-state=folded] #frame,#desk[data-state=open] #closed-folio {visibility:hidden}
 #desk[data-motion] #frame,#desk[data-motion] #closed-folio {visibility:visible}
-#desk[data-motion=opening] #closed-folio {animation:folio-mini-out 220ms ease both}
-#desk[data-motion=closing] #closed-folio {animation:folio-mini-out 220ms 120ms ease reverse both}
-#desk[data-motion=opening] #frame {animation:folio-spread-in 320ms ease-out both}
-#desk[data-motion=closing] #frame {animation:folio-spread-in 320ms ease-in reverse both}
-#desk[data-motion=opening] #folio-clasp {animation:clasp-release 260ms ease-out both}
-#desk[data-motion=closing] #folio-clasp {animation:clasp-release 260ms ease-in reverse both}
-@keyframes folio-mini-out {0%,30% {opacity:1}100% {opacity:0;translate:12% 0}}
-@keyframes folio-spread-in {0% {opacity:0;scale:.58 .68}45% {opacity:.75}100% {opacity:1;scale:1}}
-@keyframes clasp-release {from {transform:perspective(420px) rotateY(-50deg) rotate(-9deg)}to {transform:none}}
-@media(prefers-reduced-motion:reduce) {
-  #desk[data-motion] #closed-folio {animation-delay:0ms!important}
-}
+#desk[data-motion] #frame {transform-origin:top left}
+#desk[data-motion] #closed-folio {transform-origin:left center}
 @container(max-width:560px) {
   #heading .en,.profile .index-label {display:none}
   .paper {inset:12px 7px 15px 40px;--pad:18px}

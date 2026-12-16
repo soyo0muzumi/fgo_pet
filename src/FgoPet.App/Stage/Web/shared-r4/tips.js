@@ -27,15 +27,15 @@ window.StageTips = (() => {
     },
     'letter.compose': {
       title: '◇ 私人信笺',
-      voice: '写好信按回车就能寄出，左侧拉耳藏着往日信笺。',
+      voice: '写好信按回车就能寄出，底部翻页栏可翻阅往日信笺。',
       action: 'Enter 寄出 / Shift+Enter 换行',
-      kbd: '可拖入图文'
+      kbd: '底部翻页'
     },
     'letter.tear': {
       title: '◇ 另起新笺',
       voice: '聊到新话题时，可以封好这封信另起一张新信纸。',
-      action: '下拉信纸顶端或点右上折角',
-      kbd: '封存开新信'
+      action: '点右下「新页」折角或上拉',
+      kbd: 'Ctrl+N'
     },
     'journal.memo': {
       title: '◇ 玛修的手记',
@@ -409,8 +409,12 @@ window.StageTips = (() => {
   }
 
   function applyTheme(theme) {
-    if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
-    else if (theme === 'system') delete document.documentElement.dataset.theme;
+    if (theme === 'dark' || theme === 'light') {
+      document.documentElement.dataset.theme = theme;
+    } else if (theme === 'system') {
+      const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    }
   }
 
   function syncSeen(list) {

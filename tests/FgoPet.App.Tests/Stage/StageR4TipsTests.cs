@@ -44,6 +44,12 @@ public sealed class StageR4TipsTests
 
             var reloaded = new StageR4PreferenceStore(root);
             Assert.Equal(new[] { "todo.quick" }, reloaded.Current.SeenTips);
+            Assert.Equal(40d, reloaded.Current.DrawerTopDip);
+
+            Assert.True(reloaded.TryUpdate(current => current with { DrawerTopDip = 180 }));
+            Assert.False(reloaded.TryUpdate(current => current with { DrawerTopDip = -5 }));
+            Assert.False(reloaded.TryUpdate(current => current with { DrawerTopDip = double.NaN }));
+            Assert.Equal(180d, new StageR4PreferenceStore(root).Current.DrawerTopDip);
         }
         finally
         {

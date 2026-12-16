@@ -2,21 +2,43 @@ html,body,#work { margin:0; width:100%; height:100%; overflow:hidden; background
 [hidden] { display:none !important; }
 #drawer,#ear,.layer,.slot { position:absolute; }
 #drawer,#ear { transform-origin:top left; }
+#work.sliding #drawer,#work.sliding #ear {
+  transition:left 240ms cubic-bezier(.22,1,.36,1),transform 240ms cubic-bezier(.22,1,.36,1);
+}
 #drawer { touch-action:none; }
 #ear,.slot { border:0; padding:0; background:none; cursor:grab; touch-action:none; }
 #ear:active,.slot:active { cursor:grabbing; }
 .layer,#ear img { pointer-events:none; user-select:none; }
 #ear img { display:block; width:100%; height:100%; object-fit:contain; }
 .slot { z-index:2; }
-.slot:focus-visible,#ear:focus-visible { outline:2px solid #d5ad71; outline-offset:-3px; }
-.slot img { transition:opacity .12s; }
-.slot.taken img { opacity:0; }
-.slot.occupied {cursor:pointer}
-.slot-status {display:none;color:#fff8e9;background:#4e2640e6;border-radius:3px;padding:2px 5px;font:11px/1.3 system-ui,sans-serif}
-.occupied .slot-status {display:inline-block}
-.journal-ribbon {display:none;position:absolute;bottom:1px;right:7px;width:16px;height:22px;pointer-events:none}
-[data-journal-unread] .journal-ribbon {display:block}
+.slot:focus-visible,#ear:focus-visible,#earMenu button:focus-visible { outline:2px solid #d5ad71; outline-offset:-3px; }
+.slot img { transition:opacity 160ms ease,transform 180ms cubic-bezier(.22,1,.36,1); }
+.slot.taken img { opacity:0; transform:translateX(8px) scale(.92); }
+[data-side=right] .slot.taken img { transform:translateX(-8px) scale(.92); }
+.slot.occupied { cursor:pointer; }
+.slot-status {
+  display:none; color:#fff8e9; background:#4e2640e8; border:1px solid #d5ad71;
+  border-radius:4px; padding:2px 6px; font:600 11px/1.3 'Microsoft YaHei UI',system-ui,sans-serif;
+  box-shadow:0 1px 3px rgba(48,26,38,.28);
+}
+.occupied .slot-status { display:inline-block; }
+.journal-ribbon { display:none; position:absolute; bottom:1px; right:7px; width:16px; height:22px; pointer-events:none; }
+[data-journal-unread] .journal-ribbon { display:block; }
 .layer[data-layer=hardware],.layer[data-layer=legends] { z-index:3; }
-#drawer.drop-target { filter:drop-shadow(0 0 5px #eacc88); }
-#message:not(:empty) { position:absolute; z-index:4; bottom:8px; left:8px; background:#fff4de;
-  border:1px solid #ab7d50; border-radius:5px; padding:5px; font:12px 'Microsoft YaHei UI',sans-serif; }
+#drawer.drop-target,#ear.drop-target { filter:drop-shadow(0 0 6px #eacc88); }
+#earMenu {
+  position:absolute; z-index:6; display:flex; flex-direction:column; gap:3px; padding:5px;
+  background:#fff4de; border:2px solid #ab7d50; border-radius:7px;
+  box-shadow:0 4px 12px rgba(62,38,20,.28); min-width:118px;
+}
+#earMenu button {
+  border:1px solid transparent; border-radius:4px; background:transparent; color:#4e2640;
+  padding:5px 9px; text-align:left; font:600 12px/1.35 'Microsoft YaHei UI',sans-serif; cursor:pointer;
+}
+#earMenu button:hover { background:#f3e1c2; border-color:#c99c66; }
+#message:not(:empty) {
+  position:absolute; z-index:5; bottom:8px; left:8px; right:8px; max-width:204px;
+  background:#fff4de; color:#4e2640; border:1.5px solid #ab7d50; border-radius:6px;
+  box-shadow:0 2px 8px rgba(62,38,20,.22); padding:5px 8px;
+  font:600 12px/1.35 'Microsoft YaHei UI',sans-serif; pointer-events:none;
+}

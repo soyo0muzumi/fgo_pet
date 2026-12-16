@@ -8,7 +8,12 @@ let actionAt = performance.now(), nextFrame = 0, facing = 'right';
 let actionAssetMissing = false;
 let blinkUntil = 0, emotionMotion, expressionEnd;
 let prepareClip, pauseRendering = false, timer;
-let hitBands = null, nextHitSample = 0, lastHitKey = null;
+let hitBands = null, nextHitSample = 0, lastHitKey = null, alphaBbox = null;
+let availableClipIds = new Set();
+let interactionConfig = PetInteraction.normalizeInteractionConfig(null);
+const dragController = new PetInteraction.DragMotionController();
+let fidgetScheduler = new PetInteraction.IdleFidgetScheduler(interactionConfig, availableClipIds);
+let lastTapHit = null;
 const hitCanvas = document.createElement?.('canvas');
 if (hitCanvas) hitCanvas.width = hitCanvas.height = 24;
 const hitContext = hitCanvas?.getContext?.('2d', { willReadFrequently: true }) || null;
@@ -19,11 +24,33 @@ const clips = {
   'walk-drawer': ['walk-drawer', 'walk_loop'], write_journal: ['write', 'loop'],
   greet_proactive: ['greeting', 'loop'], greet_ack: ['greeting', 'ack'], greet_exit: ['greeting', 'exit'],
   nod: ['nod', 'once'], thinking: ['thinking', 'loop'], present_prop: ['holding_letter', 'loop'],
-  react_touch: ['react_touch', 'once'],
+  react_touch: ['react_touch', 'once'], react_touch_alt: ['react_touch_alt', 'once'],
+  head_pat: ['head_pat', 'loop'], poke_cheek: ['poke_cheek', 'once'],
+  react_hand: ['react_hand', 'once'], react_leg: ['react_leg', 'once'],
+  peek_side: ['peek_side', 'once'], stretch_yawn: ['stretch_yawn', 'once'],
+  idle_tidy: ['idle_tidy', 'once'], idle_shift: ['idle_shift', 'once'], land_dizzy: ['land_dizzy', 'once'],
   dragged: ['drag-land', 'hold'], land: ['drag-land', 'land'],
+  drag_collar: ['drag_collar', 'hold'], drag_head: ['drag_head', 'hold'],
+  drag_torso: ['drag_torso', 'hold'], drag_hand: ['drag_hand', 'hold'], drag_leg: ['drag_leg', 'hold'],
   holding_letter: ['holding_letter', 'loop'], pending_cue: ['pending_cue', 'loop'], catch: ['catch', 'hover_loop']
 };
-const oneShotActions = new Set(['nod', 'present_prop', 'react_touch', 'greet_ack', 'greet_exit']);
+const oneShotActions = new Set([
+  'nod', 'present_prop', 'react_touch', 'react_touch_alt', 'poke_cheek', 'react_hand', 'react_leg',
+  'greet_ack', 'greet_exit', 'peek_side', 'stretch_yawn', 'idle_tidy', 'idle_shift', 'land_dizzy',
+]);
+const clipFallbacks = {
+  head_pat: 'react_touch',
+  poke_cheek: 'react_touch',
+  react_touch_alt: 'react_touch',
+  react_hand: 'react_touch',
+  react_leg: 'react_touch',
+  drag_collar: 'drag-land',
+  drag_head: 'drag-land',
+  drag_torso: 'drag-land',
+  drag_hand: 'drag-land',
+  drag_leg: 'drag-land',
+  land_dizzy: 'drag-land',
+};
 const proxyClips = new Set(['holding_letter', 'pending_cue', 'catch']);
 const emotions = { neutral: 'ordinary', happy: 'happy', shy: 'shy', serious: 'thinking',
   troubled: 'thinking', thinking: 'thinking', sleepy: 'sleepy', surprised: 'surprised' };
@@ -86,6 +113,11 @@ async function hydrate() {
     const loading = new Map();
     const failed = new Set();
     const clipIds = new Set(data.clipIds);
+    availableClipIds = clipIds;
+    interactionConfig = PetInteraction.normalizeInteractionConfig(data.interaction);
+    dragController.reset();
+    fidgetScheduler = new PetInteraction.IdleFidgetScheduler(interactionConfig, clipIds);
+    fidgetScheduler.reset(performance.now());
     let wanted = 'sit';
     function activeFrameSet(id) {
       const segments = data.clips[id]?.segments;
@@ -121,7 +153,8 @@ async function hydrate() {
     prepareClip = id => {
       if (!clipIds.has(id)) {
         if (id === 'holding_letter' || id === 'pending_cue') id = 'sit';
-        if (id === 'catch') id = 'greeting';
+        else if (id === 'catch') id = 'greeting';
+        else if (clipFallbacks[id] && clipIds.has(clipFallbacks[id])) id = clipFallbacks[id];
       }
       wanted = id;
       for (const existing of Object.keys(images.clips)) {
@@ -174,8 +207,17 @@ async function hydrate() {
   }
 }
 function frameCadence(action) {
-  if (action === 'run') return 1000 / 30;
+  if (action === 'run' || action === 'dragged' || (dragController.settling && !StageHost.motion.matches)) {
+    return 1000 / 30;
+  }
   return 1000 / (action === 'idle' || action === 'sit' || action === 'sleep' ? 6 : 12);
+}
+
+function resolveClipId(id) {
+  if (model.clips[id] && availableClipIds.has(id)) return id;
+  const fb = clipFallbacks[id];
+  if (fb && model.clips[fb] && availableClipIds.has(fb)) return fb;
+  return id;
 }
 
 function paint(now, force = false) {
@@ -184,8 +226,12 @@ function paint(now, force = false) {
   const interval = action === 'run' ? frameInterval / 2.5 : frameInterval;
   const cadence = frameCadence(action);
   nextFrame = force || now - nextFrame >= cadence ? now + cadence : nextFrame + cadence;
-  let [clip, segment] = clips[action];
-  const clipSegments = model.clips[clip]?.segments;
+  let [rawClip, segment] = clips[action] || clips.idle;
+  let clip = resolveClipId(rawClip);
+  if (clip !== rawClip && clip === 'react_touch') {
+    segment = 'once';
+  }
+  let clipSegments = model.clips[clip]?.segments;
   if (action === 'greet_ack' && !clipSegments?.ack) {
     segment = clipSegments?.exit ? 'exit' : 'loop';
   } else if (action === 'greet_exit' && !clipSegments?.exit) {
@@ -193,8 +239,33 @@ function paint(now, force = false) {
   }
   let definition = clipSegments?.[segment];
   let atRest = action === 'idle' || action === 'sit';
+  const activeDrag = (action === 'dragged' || action === 'land' || dragController.settling)
+    ? dragController.step(now, StageHost.motion.matches)
+    : null;
+  if (action === 'dragged' && activeDrag) {
+    clip = resolveClipId(activeDrag.clipId);
+    clipSegments = model.clips[clip]?.segments;
+    segment = clipSegments?.[activeDrag.segment] ? activeDrag.segment : (clipSegments?.hold ? 'hold' : segment);
+    definition = clipSegments?.[segment];
+  } else if (action === 'land') {
+    if (dragController.dizzy && model.clips.land_dizzy && availableClipIds.has('land_dizzy')) {
+      clip = 'land_dizzy';
+      clipSegments = model.clips.land_dizzy?.segments;
+      segment = clipSegments?.once ? 'once' : Object.keys(clipSegments || {})[0] || 'once';
+    } else if (activeDrag) {
+      clip = resolveClipId(activeDrag.clipId);
+      clipSegments = model.clips[clip]?.segments;
+      segment = clipSegments?.land ? 'land' : (model.clips['drag-land']?.segments?.land ? 'land' : segment);
+      if (!clipSegments?.[segment]) {
+        clip = 'drag-land';
+        clipSegments = model.clips['drag-land']?.segments;
+      }
+    }
+    definition = clipSegments?.[segment];
+  }
+
   const loading = !atRest && prepareClip?.(clip);
-  let elapsed = loading ? 0 : now - actionAt;
+  let elapsed = loading ? 0 : (action === 'dragged' && activeDrag ? Math.max(0, now - activeDrag.segmentStartedAt) : now - actionAt);
   if (!atRest && !loading) {
     if (action === 'greet_proactive' && clipSegments?.entry) {
       const entryDef = clipSegments.entry;
@@ -207,19 +278,10 @@ function paint(now, force = false) {
         definition = clipSegments.loop;
         elapsed -= entryMs;
       }
-    } else if (action === 'dragged' && clipSegments) {
-      if (dragDir && now < dragDirUntil && clipSegments[dragDir]) {
-        segment = dragDir;
-        definition = clipSegments[dragDir];
-        elapsed = Math.max(0, now - dragDirAt);
-      } else if (clipSegments.lift &&
-          elapsed < (clipSegments.lift.end_frame - clipSegments.lift.start_frame + 1) * interval) {
-        segment = 'lift';
-        definition = clipSegments.lift;
-      }
     }
   }
-  const isOneShot = oneShotActions.has(action) || (action === 'greet_proactive' && !clipSegments?.entry);
+  const effectiveOneShot = oneShotActions.has(action) || (clip !== rawClip && clip === 'react_touch') ||
+    (action === 'greet_proactive' && !clipSegments?.entry);
   if (proxyClips.has(clip) && !model.images.clips[clip]) {
     if (clip === 'catch' && (elapsed >= 850 || !model.images.clips.greeting)) segment = 'drop_catch';
   } else if (!definition || !model.images.clips[clip]) {
@@ -228,7 +290,7 @@ function paint(now, force = false) {
       diagnostic('STAGE_CHIBI_ACTION_ASSET_MISSING');
     }
     atRest = true;
-  } else if (isOneShot &&
+  } else if (effectiveOneShot &&
       elapsed >= (definition.end_frame - definition.start_frame + 1) * interval) {
     atRest = true;
     elapsed -= (definition.end_frame - definition.start_frame + 1) * interval;
@@ -239,16 +301,38 @@ function paint(now, force = false) {
     elapsed -= 850;
   }
   if (atRest) {
-    [clip, segment] = clips.idle;
-    definition = model.clips[clip]?.segments?.[segment];
+    const canFidget = !StageHost.motion.matches && !dragController.settling &&
+      bubble.hidden && report.hidden && hardReminder.hidden;
+    const fidget = fidgetScheduler?.tick(now, canFidget, model.clips);
+    if (fidget && model.clips[fidget.clipId]) {
+      clip = fidget.clipId;
+      prepareClip?.(clip);
+      if (model.images.clips[clip]) {
+        const fSegs = model.clips[clip].segments || {};
+        segment = fSegs.once ? 'once' : (fSegs.loop ? 'loop' : Object.keys(fSegs)[0] || 'once');
+        definition = fSegs[segment];
+        elapsed = Math.max(0, now - fidget.startedAt);
+      } else {
+        [clip, segment] = clips.idle;
+        definition = model.clips[clip]?.segments?.[segment];
+      }
+    } else {
+      [clip, segment] = clips.idle;
+      definition = model.clips[clip]?.segments?.[segment];
+    }
   }
   definition ??= { start_frame: 1, end_frame: 1, playback: 'once' };
   const span = Math.max(1, definition.end_frame - definition.start_frame + 1);
   const i = Math.max(0, Math.floor(elapsed / interval));
-  const loop = definition.playback === 'loop' && (atRest || !isOneShot);
+  const loop = definition.playback === 'loop' && (atRest || !effectiveOneShot);
   const frameIndex = definition.start_frame + (loop ? i % span : Math.min(i, span - 1));
   const hasFaceOverlay = Boolean(model.clips[clip]?.face_overlay?.enabled);
+  const fallbackEmotion = (action === 'head_pat' && clip !== 'head_pat') ? 'happy'
+    : (action === 'poke_cheek' && clip !== 'poke_cheek') ? 'shy'
+    : (action === 'land' && dragController.dizzy) ? 'shy'
+    : null;
   const face = emotion === 'neutral' && action === 'thinking' ? 'thinking' :
+    emotion === 'neutral' && fallbackEmotion ? fallbackEmotion :
     emotion === 'neutral' && action === 'react_touch' && hasFaceOverlay ? 'surprised' : emotions[emotion] || 'ordinary';
   const variant = face + '_' + mouth;
   let eyeVariant;
@@ -256,12 +340,17 @@ function paint(now, force = false) {
   else if (atRest && face === 'ordinary' && now % 4200 > 4030) eyeVariant = 'ordinary_blink_half';
   else if (face === 'sleepy' && now % 3800 > 2850) eyeVariant = 'sleepy_blink_closed';
   const hasDirectionalDrag = Boolean(model.clips['drag-land']?.segments?.drag_left);
-  const renderFacing = clip === 'drag-land' && hasDirectionalDrag ? 'right' : facing;
+  let renderFacing = facing;
+  if (action === 'dragged' || action === 'land') {
+    if (activeDrag?.mirrorX) renderFacing = 'left';
+    else if (clipSegments?.drag_left || (clip === 'drag-land' && hasDirectionalDrag)) renderFacing = 'right';
+  }
   const showEffect = now - expressionEnd < 1200 || action === 'thinking' ||
-    (action === 'react_touch' && hasFaceOverlay) || face === 'sleepy';
+    (action === 'react_touch' && hasFaceOverlay) || (action === 'land' && dragController.dizzy) || face === 'sleepy';
+  const transform = (action === 'dragged' || action === 'land' || dragController.settling) ? activeDrag?.transform || null : null;
   try {
     player.render({ clip, segment, frameIndex, facing: renderFacing, held, faceVariant: variant, eyeVariant,
-      effect: showEffect ? effects[face] : null }, now);
+      effect: showEffect ? effects[face] : null, transform }, now);
     const scaleValue = pet.style?.getPropertyValue?.('--role-scale') || '1';
     const liveFlag = pet.classList?.contains?.('chibi-live') ? 1 : 0;
     const hitKey = `${clip}|${segment}|${renderFacing}|${scaleValue}|${liveFlag}`;
@@ -290,10 +379,17 @@ function measureAlpha(source) {
   hitContext.drawImage(source, 0, 0, w, h);
   const data = hitContext.getImageData(0, 0, w, h).data;
   const bands = [];
+  let minX = w, minY = h, maxX = -1, maxY = -1;
   for (let y = 0; y < h; y++) {
     let start = -1;
     for (let x = 0; x <= w; x++) {
       const opaque = x < w && data[(y * w + x) * 4 + 3] >= 100;
+      if (opaque) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
       if (opaque && start < 0) start = x;
       if (!opaque && start >= 0) {
         bands.push([start / w, y / h, (x - start) / w, 1 / h]);
@@ -301,6 +397,9 @@ function measureAlpha(source) {
       }
     }
   }
+  alphaBbox = maxX >= minX
+    ? [(minX / w) * 512, (minY / h) * 512, ((maxX + 1) / w) * 512, ((maxY + 1) / h) * 512]
+    : null;
   return bands.slice(0, 124);
 }
 
@@ -315,39 +414,31 @@ function schedulePaint() {
 
 
 let pointer = null, dragged = false, moveRaf = 0;
-let dragLastPos = null, dragDir = null, dragDirAt = 0, dragDirUntil = 0;
 pet.onpointerdown = event => {
   if (event.button !== 0) return;
   pointer = [event.screenX, event.screenY];
-  dragLastPos = [event.screenX ?? 0, event.screenY ?? 0];
-  dragDir = null;
-  dragDirAt = 0;
-  dragDirUntil = 0;
   dragged = false;
   pet.setPointerCapture(event.pointerId);
-  call('character.grab');
+  const canvasEl = $('#petCanvas');
+  const rect = (player && canvasEl ? canvasEl : pet).getBoundingClientRect();
+  const nx = rect.width > 0 ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0.5;
+  const ny = rect.height > 0 ? Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) : 0.5;
+  const cx = nx * 512, cy = ny * 512;
+  const dragHit = PetInteraction.resolveHitZone(interactionConfig, cx, cy, player?.lastFrameMeta, alphaBbox, facing, 'drag');
+  lastTapHit = PetInteraction.resolveHitZone(interactionConfig, cx, cy, player?.lastFrameMeta, alphaBbox, facing, 'tap');
+  const scaleDip = rect.width > 0 ? rect.width / 512 : 1;
+  const screenPivotX = facing === 'left' ? 512 - dragHit.pivotPx[0] : dragHit.pivotPx[0];
+  const targetOffsetDipX = (256 - screenPivotX) * scaleDip;
+  const targetOffsetDipY = (256 - dragHit.pivotPx[1]) * scaleDip;
+  const lockMs = dragHit.zone?.drag?.anchor_lock_ms ?? 140;
+  dragController.start(performance.now(), event.screenX ?? 0, event.screenY ?? 0, dragHit, availableClipIds, model?.clips);
+  if (dragController.clipId && prepareClip) prepareClip(dragController.clipId);
+  call('character.grab', { zone: dragHit.id, side: dragHit.side, targetOffsetDipX, targetOffsetDipY, anchorLockMs: lockMs });
 };
 pet.onpointermove = event => {
   if (!pointer || !dragged && Math.hypot(event.screenX - pointer[0], event.screenY - pointer[1]) < 7) return;
   dragged = true;
-  if (dragLastPos) {
-    const sx = event.screenX ?? dragLastPos[0];
-    const sy = event.screenY ?? dragLastPos[1];
-    const dx = sx - dragLastPos[0];
-    const dy = sy - dragLastPos[1];
-    if (Math.hypot(dx, dy) >= 6) {
-      dragLastPos = [sx, sy];
-      const nextDir = Math.abs(dx) >= Math.abs(dy)
-        ? (dx < 0 ? 'drag_left' : 'drag_right')
-        : (dy < 0 ? 'drag_up' : 'drag_down');
-      const now = performance.now();
-      if (nextDir !== dragDir) {
-        dragDir = nextDir;
-        dragDirAt = now;
-      }
-      dragDirUntil = now + 260;
-    }
-  }
+  dragController.move(performance.now(), event.screenX ?? 0, event.screenY ?? 0);
   if (!moveRaf) moveRaf = requestAnimationFrame(() => {
     moveRaf = 0;
     if (pointer) call('character.move');
@@ -358,13 +449,16 @@ function release(event) {
   if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
   if (dragged && event.type === 'pointerup') call('character.move');
   pointer = null;
-  dragLastPos = null;
-  dragDir = null;
-  dragDirUntil = 0;
+  dragController.release(performance.now());
   call('character.release');
 }
 pet.onpointerup = pet.onpointercancel = pet.onlostpointercapture = release;
-pet.onclick = event => { if (!dragged || event.detail === 0) call('proactive.click'); dragged = false; };
+pet.onclick = event => {
+  if (!dragged || event.detail === 0) {
+    call('proactive.click', { zone: lastTapHit?.tapZoneId || null, side: lastTapHit?.side || null });
+  }
+  dragged = false;
+};
 $('#bubbleOpen').onclick = () => call('proactive.open', { id: bubbleId });
 $('#bubbleDismiss').onclick = () => call('proactive.dismiss', { id: bubbleId });
 $('#reportOpen').onclick = () => call('proactive.click');
@@ -435,6 +529,7 @@ StageHost.on('character.frame', e => {
     clipPending = null;
     actionAssetMissing = false;
     pet.dataset.state = action;
+    if (action !== 'sit' && action !== 'idle') fidgetScheduler?.reset(actionAt);
   }
   ({ emotion, mouth, facing, held } = e);
   pet.dataset.facing = e.facing || 'right';

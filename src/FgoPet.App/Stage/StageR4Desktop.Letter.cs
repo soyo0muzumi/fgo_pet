@@ -6,6 +6,7 @@ using FgoPet.App.Windowing;
 using FgoPet.Dialogue.Contracts;
 using FgoPet.Kernel.Companion;
 using FgoPet.UiSdk;
+using FgoPet.StageRpc;
 
 namespace FgoPet.App.Stage;
 
@@ -14,6 +15,13 @@ internal sealed partial class StageR4Desktop
     private StagePendingInteraction? pending;
     private NativeApprovalDialog? approval;
     private string? run;
+    private FileDeliveryDraft? fileDeliveryDraft;
+
+    private sealed record FileDeliveryDraft(string RoleId, string LetterId, StageAdapterConnection Adapter,
+        string Text, LetterImage? Image, LetterContext[] Contexts)
+    {
+        public string? RunId { get; set; }
+    }
 
     private async ValueTask<WebSurfaceCommandResult> LetterCommand(Window window, CompanionStageViewState state,
         string action, JsonElement data, string? id, CancellationToken token)
@@ -49,6 +57,8 @@ internal sealed partial class StageR4Desktop
                 var selected = Field(data, "attachmentId");
                 var attached = selected is null ? null : letterImage;
                 var adapter = bridge.ConnectedAdapter;
+                if (fileDeliveryDraft is { } queued && queued.RoleId == state.RoleId &&
+                    queued.LetterId == letter && ReferenceEquals(queued.Adapter, adapter)) return Fail("LETTER_UNAVAILABLE");
                 var contexts = new List<LetterContext>();
                 if (data.TryGetProperty("contextIds", out var contextIds))
                 {
@@ -120,6 +130,8 @@ internal sealed partial class StageR4Desktop
                     }
                     foreach (var file in staged)
                         sentLetterAttachments.Add(new(state.RoleId, letter, adapter!, file, DateTimeOffset.UtcNow.AddMinutes(20)));
+                    if (staged.Count > 0)
+                        fileDeliveryDraft = new(state.RoleId, letter, adapter!, text, attached, contexts.ToArray());
                     if (attached is not null) ClearLetterImage();
                     foreach (var context in contexts) letterContexts.Remove(context.Kind);
                     LogStage("letter.attachment.dispatch", "LETTER_ATTACHMENT_SENT");
@@ -224,12 +236,36 @@ internal sealed partial class StageR4Desktop
         var eventLetter = Field(data, "letterId");
         if (type == "turn.started")
         {
+            if (fileDeliveryDraft is { } queued && queued.RoleId == eventRole && queued.LetterId == eventLetter)
+                queued.RunId ??= eventRun;
             foreach (var item in sentLetterAttachments.Where(item => item.RoleId == eventRole && item.LetterId == eventLetter))
                 item.RunId ??= eventRun;
         }
         else if (type is "turn.completed" or "turn.failed" && eventRun is not null)
             ReleaseSentLetterAttachments(item => item.RunId == eventRun && item.RoleId == eventRole && item.LetterId == eventLetter);
         var state = bridge.GetViewState();
+        var retryReady = false;
+        if (type is ("turn.completed" or "turn.failed") && eventRun is not null &&
+            fileDeliveryDraft is { } saved && saved.RunId == eventRun && saved.RoleId == eventRole &&
+            saved.LetterId == eventLetter)
+        {
+            fileDeliveryDraft = null;
+            if (type == "turn.failed" && data.TryGetProperty("retryable", out var canRetry) &&
+                canRetry.ValueKind == JsonValueKind.True && state.RoleId == saved.RoleId &&
+                state.ActiveLetterId == saved.LetterId && ReferenceEquals(bridge.ConnectedAdapter, saved.Adapter))
+            {
+                // Do not overwrite a newer user attachment or draft.
+                if (letterImage is null && letterContexts.Count == 0 &&
+                    string.IsNullOrWhiteSpace(bridge.GetDraft(saved.RoleId, saved.LetterId)))
+                {
+                    letterImageRevision++;
+                    letterImage = saved.Image;
+                    foreach (var context in saved.Contexts) letterContexts[context.Kind] = context;
+                    bridge.SaveDraft(saved.RoleId, saved.LetterId, saved.Text);
+                    retryReady = true;
+                }
+            }
+        }
         if (Field(data, "roleId") != state.RoleId || Field(data, "letterId") != state.ActiveLetterId) return;
         if (type == "turn.started")
         {
@@ -262,7 +298,13 @@ internal sealed partial class StageR4Desktop
         }
         if (type is "turn.completed" or "turn.failed")
         {
-            if (run == Field(data, "runId")) run = null;
+            if (eventRun is not null && run == eventRun)
+            {
+                run = null;
+                if (PersonalDesktop.Enabled && type == "turn.completed" && !rendererPaused &&
+                    !string.IsNullOrWhiteSpace(Field(data, "finalText")))
+                    companionship.Completed(elapsed.Elapsed);
+            }
             if (pending?.RunId == Field(data, "runId"))
             {
                 pending = null;
@@ -270,7 +312,13 @@ internal sealed partial class StageR4Desktop
             }
         }
         if (type == "turn.delta" && Field(data, "channel") != "text") return;
-        Host(DeskPropKind.Letter)?.PostEvent(new { type, data });
+        if (retryReady)
+        {
+            var retryEvent = System.Text.Json.Nodes.JsonNode.Parse(data.GetRawText())!.AsObject();
+            retryEvent["retryReady"] = true;
+            Host(DeskPropKind.Letter)?.PostEvent(new { type, data = retryEvent });
+        }
+        else Host(DeskPropKind.Letter)?.PostEvent(new { type, data });
     });
 
     private async Task<bool> TryAutoSealIfNeededAsync(CompanionStageViewState state, CancellationToken token)
@@ -327,6 +375,8 @@ internal sealed partial class StageR4Desktop
             ReleaseSentLetterAttachments(item => item.Expires <= now || item.RoleId != current.RoleId ||
                 item.LetterId != current.ActiveLetterId || !ReferenceEquals(item.Adapter, bridge.ConnectedAdapter));
         }
+        if (fileDeliveryDraft is not null && sentLetterAttachments.Count == 0)
+            fileDeliveryDraft = null;
         if (letterImage is { } attachment && !attachment.Matches(bridge.GetViewState(), bridge.ConnectedAdapter))
             ClearLetterImage();
         if (letterContexts.Count > 0)

@@ -58,7 +58,7 @@ async function refreshJournal() {
     mirrorSelect.hidden = !choices.length;
     applyEntries(entries);
     if (!editor && !composing) layout();
-    if (state.preferences.theme) setTheme(state.preferences.theme === 'dark' ? 'dark' : 'light');
+    if (state.preferences?.theme) StageHost.applyTheme(state.preferences.theme);
     if (Array.isArray(state.preferences?.seenTips)) StageTips.syncSeen(state.preferences.seenTips);
     const role = journalRole;
     for (const sticker of state.stickers || []) {
@@ -83,8 +83,14 @@ StageHost.on('prop.open', event => {
     if (open) void StageTips.trigger('journal.memo');
   });
 });
+StageHost.on('prop.fold', () => {
+  if (isBookOpen() && !$('#confirm').open && !editor && !correctionBusy) setBookOpen(false, true);
+});
+StageHost.on('prop.visibility', event => {
+  if (event?.visible !== false && isBookOpen() && !editor) void refreshJournal();
+});
 StageHost.on('stage.changed', () => refreshJournal());
 StageHost.ready(['#book:not([inert]) .book-shell', '#book:not([inert]) .sheets', '#book:not([inert]) #tabs',
   '#book:not([inert]) #ribbon', '#closed-book:not([inert])', 'dialog[open]']);
 refreshJournal();
-setInterval(() => { if (!document.hidden && isBookOpen() && !editor) refreshJournal(); }, 4000);
+setInterval(() => { if (StageHost.visible && !document.hidden && isBookOpen() && !editor) refreshJournal(); }, 4000);

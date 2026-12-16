@@ -20,6 +20,7 @@ public partial class App : Application
     private SingleInstanceCoordinator? _singleInstance;
     private FileStream? _storageOwnership;
     private StageRpcHost? _stageRpc;
+    private PersonalDesktop? _personal;
     private BundledHermesRuntime? _bundledHermes;
     private ShutdownCoordinator? _shutdown;
     private ProcessLifetime? _processLifetime;
@@ -29,6 +30,28 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (PersonalDesktop.Enabled)
+        {
+            try
+            {
+                _ = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
+                PersonalDesktop.Configure();
+            }
+            catch (Exception error) when (error is Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException
+                or DllNotFoundException or BadImageFormatException)
+            {
+                MessageBox.Show("找不到可用的 WebView2。请确认程序解压完整，并安装 Microsoft Edge WebView2 运行时。",
+                    "Mash Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(2);
+                return;
+            }
+            catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+            {
+                MessageBox.Show("无法打开个人版存档目录。", "Mash Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(2);
+                return;
+            }
+        }
 
         var activation = e.Args.FirstOrDefault(path => path.EndsWith(".fgopetpack", StringComparison.OrdinalIgnoreCase))
             ?? "--activate";
@@ -137,12 +160,20 @@ public partial class App : Application
         await StartStageRpcAsync(token);
         if (_stageRpc is null || mode == "external-dsh") return;
         var paths = services.GetRequiredService<AppPaths>();
+        if (PersonalDesktop.Enabled)
+        {
+            _personal = new PersonalDesktop(services.GetRequiredService<ILogger<PersonalDesktop>>());
+            _personal.Start(paths.StorageRoot);
+            return;
+        }
         _bundledHermes = services.GetRequiredService<BundledHermesRuntime>();
         await _bundledHermes.StartAsync(paths.StorageRoot, StageApplicationRuntime.ResolveStageRoot(paths), token);
     }
 
     private async Task StopBackendAsync()
     {
+        if (Interlocked.Exchange(ref _personal, null) is { } personal)
+            await personal.StopAsync();
         if (Interlocked.Exchange(ref _bundledHermes, null) is { } hermes)
             await hermes.StopAsync();
         await StopStageRpcAsync();

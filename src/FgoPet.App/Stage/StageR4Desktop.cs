@@ -36,13 +36,15 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private static readonly StageAdapterConnection Local = new("stage", "Mash Stage", "1", "local",
         StageAdapterTier.L1, new(true, false, false, false, null, false, false, false, false, null), null, null);
     private static readonly (string Folder, int Width, int Height) Drawer = ("desk-drawer-r4", 220, 560);
-    private static readonly (string Folder, int Width, int Height) PetStage = ("pet-stage-r4", 260, 300);
+    private static readonly (string Folder, int Width, int Height) PetStage = PersonalDesktop.Enabled
+        ? ("pet-stage-r4", 326, 545) : ("pet-stage-r4", 260, 300);
     private static readonly string[] PetAssets =
     [
         "pet-stage-r4/index.html", "pet-stage-r4/stage.css", "pet-stage-r4/stage.js", "pet-stage-r4/chibi-runtime.js",
-        "shared-r4/host.js", "settings-folio-r4/art/guide-chibi-mash.webp", "shared-r4/art/minis/chat-preview.png",
-        "shared-r4/art/minis/todo-preview.png", "shared-r4/art/minis/focus-preview.png",
-        "shared-r4/art/minis/journal-preview.png", "shared-r4/art/minis/settings-preview.png",
+        "pet-stage-r4/pet-interaction.js", "shared-r4/host.js", "settings-folio-r4/art/guide-chibi-mash.webp",
+        "shared-r4/art/minis/chat-preview.png", "shared-r4/art/minis/todo-preview.png",
+        "shared-r4/art/minis/focus-preview.png", "shared-r4/art/minis/journal-preview.png",
+        "shared-r4/art/minis/settings-preview.png",
     ];
     private static readonly Dictionary<DeskPropKind, (string Folder, int Width, int Height)> Views = new()
     {
@@ -62,6 +64,10 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private TransparentPropWindow? petStage;
     private Point petHome;
     private Vector? petGrab;
+    private Vector? petGrabStart;
+    private Vector? petGrabTarget;
+    private TimeSpan petGrabStartedAt;
+    private double petGrabLockMs;
     private bool petDragging;
     private CancellationTokenSource? fetch;
     private DeskPropKind? fetchingProp;
@@ -84,6 +90,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private bool showConnectionPage;
     private string? pendingJournalChapter;
     private string? pendingTodoId;
+    private readonly PersonalCompanionship companionship = new();
+    private TimeSpan nextMonitorCheck;
     private TimeSpan actionUntil;
     private TimeSpan nextGate;
     private TimeSpan nextJournalFlag;
@@ -93,6 +101,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private readonly CancellationTokenSource shutdown = new();
     private bool disposed;
+    private readonly Dictionary<DeskPropKind, int> modalDialogDepth = [];
+    private readonly Queue<(string Id, string Title)> pendingReminders = new();
     private (string Id, string Title)? activeReminder;
 
     private TrayService? tray;
@@ -153,6 +163,11 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     private void HideStage()
     {
+        if (PersonalDesktop.Enabled)
+        {
+            proactive.SetPrivacyHidden(true);
+            performance.SetPrivacyHidden(true);
+        }
         propSound?.Close();
         stowQueue.Clear();
         CancelFetch();
@@ -172,6 +187,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             if (!drawer.IsVisible) { drawer.Show(); petStage?.Show(); RevealStageProps(); Dock(); }
             return;
         }
+        drawerTopDip = preferences.Current.DrawerTopDip;
         manager = new(dispatcher);
         drawer = (DeskDrawerWindow)Create(null, Drawer);
         drawer.Closing += (_, eventArgs) =>
@@ -193,11 +209,19 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             _ = dispatcher.InvokeAsync(HideStage);
         };
         var home = DrawerApproach();
+        System.Drawing.Rectangle? restoredArea = null;
+        if (PersonalDesktop.Enabled &&
+            PersonalDesktop.RestorePoint(paths.StorageRoot, Screen.AllScreens.Select(s => s.WorkingArea)) is { } saved)
+        {
+            home = new Point(saved.X, saved.Y);
+            restoredArea = Screen.FromPoint(saved).WorkingArea;
+        }
         var dpi = VisualTreeHelper.GetDpi(drawer);
         petStage.Left = home.X / dpi.DpiScaleX - PetStage.Width / 2d;
         petStage.Top = home.Y / dpi.DpiScaleY - PetStage.Height / 2d;
         petStage.Show();
-        MoveCenter(petStage, home);
+        MoveCenter(petStage, home, restoredArea);
+        if (PersonalDesktop.Enabled) petStage.DpiChanged += (_, _) => nextMonitorCheck = TimeSpan.Zero;
         petHome = Center(petStage);
         lifetime.AttachPetWindow(petStage);
         bridge.TurnEvent += OnTurn;
@@ -241,8 +265,10 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 dispatcher.InvokeAsync(() =>
                 {
                     if (!window.IsActive && window.OwnedWindows.Count == 0 &&
-                        (kind != DeskPropKind.Letter || !choosingLetterImage))
-                        CloseProp(kind.Value, immediate: true);
+                        modalDialogDepth.GetValueOrDefault(kind.Value) == 0 &&
+                        (kind != DeskPropKind.Letter || !choosingLetterImage) &&
+                        propStates.GetValueOrDefault(kind.Value) == "open")
+                        Host(kind.Value)?.PostEvent(new { type = "prop.fold", reason = "blur" });
                 });
         };
         host.Ready += (_, _) =>
@@ -290,20 +316,20 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             var drop = dropScreenX is { } sx && dropScreenY is { } sy ? new Point(sx, sy) : (Point?)null;
             if (drop is { } target)
                 screen = Screen.FromPoint(new((int)target.X, (int)target.Y));
-            var dpi = VisualTreeHelper.GetDpi(drawer!);
+            var (dpiX, dpiY) = drop is { } targetPoint ? MonitorDpiScale(targetPoint) : DrawerDpiScale();
             var area = screen.WorkingArea;
-            var areaLeft = area.Left / dpi.DpiScaleX;
-            var areaTop = area.Top / dpi.DpiScaleY;
-            var width = area.Width / dpi.DpiScaleX;
-            var height = area.Height / dpi.DpiScaleY;
+            var areaLeft = area.Left / dpiX;
+            var areaTop = area.Top / dpiY;
+            var width = area.Width / dpiX;
+            var height = area.Height / dpiY;
             window.Width = Math.Min(Views[kind].Width, Math.Max(260, width - Math.Min(160, width / 4)));
             window.Height = Math.Min(Views[kind].Height, Math.Max(220, height - 16));
             var maxLeft = Math.Max(areaLeft, areaLeft + width - window.Width);
             var maxTop = Math.Max(areaTop, areaTop + height - window.Height);
             if (drop is { } position)
             {
-                window.Left = Math.Clamp(position.X / dpi.DpiScaleX - window.Width / 2, areaLeft, maxLeft);
-                window.Top = Math.Clamp(position.Y / dpi.DpiScaleY - window.Height / 2, areaTop, maxTop);
+                window.Left = Math.Clamp(position.X / dpiX - window.Width / 2, areaLeft, maxLeft);
+                window.Top = Math.Clamp(position.Y / dpiY - window.Height / 2, areaTop, maxTop);
             }
             else
             {
@@ -323,6 +349,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             if (drop is { } center) MoveCenter(window, center, screen.WorkingArea);
         }
         window.Activate();
+        Host(kind)?.PostEvent(new { type = "prop.visibility", visible = true });
         PublishOpen(kind);
         PublishOccupancy();
         Dock();
@@ -343,6 +370,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         if (immediate || disposed || drawer is null)
         {
             closing.Remove(kind);
+            Host(kind)?.PostEvent(new { type = "prop.visibility", visible = false });
             window.Hide();
             window.Opacity = 1.0;
             PublishOccupancy();
@@ -378,6 +406,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             {
                 anim?.Stop();
                 closing.Remove(kind);
+                Host(kind)?.PostEvent(new { type = "prop.visibility", visible = false });
                 window.Hide();
                 window.Opacity = 1.0;
                 PublishOccupancy();
@@ -414,8 +443,52 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         if (cancelled || !IsOverDrawer()) { Dock(); return; }
         stowQueue.Remove(kind);
         if (fetchingProp == kind) CancelFetch();
-        else CloseProp(kind, immediate: true);
+        else CloseProp(kind, immediate: preferences.Current.ReduceMotion);
     }
+
+    private IDisposable EnterModalDialog(DeskPropKind kind)
+    {
+        modalDialogDepth[kind] = modalDialogDepth.GetValueOrDefault(kind) + 1;
+        return new ModalDialogScope(this, kind);
+    }
+
+    private sealed class ModalDialogScope(StageR4Desktop owner, DeskPropKind kind) : IDisposable
+    {
+        private bool done;
+        public void Dispose()
+        {
+            if (done) return;
+            done = true;
+            var count = owner.modalDialogDepth.GetValueOrDefault(kind) - 1;
+            if (count <= 0) owner.modalDialogDepth.Remove(kind);
+            else owner.modalDialogDepth[kind] = count;
+        }
+    }
+
+    private (double X, double Y) DrawerDpiScale()
+    {
+        var dpi = VisualTreeHelper.GetDpi(drawer!);
+        return (dpi.DpiScaleX, dpi.DpiScaleY);
+    }
+
+    private (double X, double Y) MonitorDpiScale(Point screenPoint)
+    {
+        try
+        {
+            var monitor = MonitorFromPoint(new((int)Math.Round(screenPoint.X), (int)Math.Round(screenPoint.Y)), 2);
+            if (monitor != 0 && GetDpiForMonitor(monitor, 0, out var dpiX, out var dpiY) == 0 && dpiX > 0 && dpiY > 0)
+                return (dpiX / 96d, dpiY / 96d);
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+        return DrawerDpiScale();
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint MonitorFromPoint(System.Drawing.Point point, uint flags);
+
+    [DllImport("shcore.dll", ExactSpelling = true)]
+    private static extern int GetDpiForMonitor(nint hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
     private bool IsOverDrawer()
     {
@@ -518,8 +591,9 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         var y = (int)Math.Round(center.Y - bounds.Height / 2d);
         if (work is { } area)
         {
-            x = Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - bounds.Width));
-            y = Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - bounds.Height));
+            var point = PersonalCompanionship.Clamp(x, y, bounds.Width, bounds.Height, area);
+            x = point.X;
+            y = point.Y;
         }
         MoveNative(window, x, y);
     }
@@ -530,6 +604,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         var center = Center(dock);
         var direction = preferences.Current.DockSide == "right" ? -1 : 1;
         var dpi = VisualTreeHelper.GetDpi(dock);
+        if (PersonalDesktop.Enabled)
+            return center + new Vector(direction * (dock.Width / 2 + 110) * dpi.DpiScaleX, 122.5 * dpi.DpiScaleY);
         return center + new Vector(direction * (dock.Width / 2 + PetStage.Width / 2 - 20) * dpi.DpiScaleX, 0);
     }
 
@@ -548,7 +624,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         }
         if (preferences.Current.ReduceMotion || proactive.RecentlyUsedDesktop)
         {
-            CloseProp(kind, immediate: true);
+            CloseProp(kind, immediate: preferences.Current.ReduceMotion);
             return;
         }
         _ = FetchAndStowProp(kind, Center(window));
@@ -588,9 +664,11 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             fetchAction = "catch";
             CloseProp(kind, immediate: true);
             await Task.Delay(320, token);
+            token.ThrowIfCancellationRequested();
             await Travel(stage, DrawerApproach(), "run", token);
             fetchAction = "walk-drawer";
             await Task.Delay(360, token);
+            token.ThrowIfCancellationRequested();
             fetchingProp = null;
             PublishOccupancy();
             await Travel(stage, petHome, "run", token);
@@ -613,6 +691,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private async Task Travel(Window stage, Point destination, string action, CancellationToken token,
         System.Drawing.Rectangle? area = null)
     {
+        token.ThrowIfCancellationRequested();
         var start = Center(stage);
         var dx = destination.X - start.X;
         if (Math.Abs(dx) > 1) facing = dx < 0 ? "left" : "right";
@@ -626,6 +705,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             fetchAction = "dragged";
             await MoveOverTime(groundEnd, destination, .36, lift: true);
         }
+        token.ThrowIfCancellationRequested();
         MoveCenter(stage, destination, area);
 
         async Task MoveOverTime(Point from, Point to, double duration, bool lift)
@@ -636,6 +716,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             do
             {
                 await Task.Delay(16, token);
+                token.ThrowIfCancellationRequested();
                 progress = Math.Min(1, clock.Elapsed.TotalSeconds / duration);
                 var position = from + (to - from) * progress;
                 if (lift) position.Y -= 64 * dpi.DpiScaleY * progress * (1 - progress);
@@ -662,17 +743,63 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         PublishOccupancy();
     }
 
-    private void GrabPet()
+    private void GrabPet(double? targetOffsetDipX = null, double? targetOffsetDipY = null, double? anchorLockMs = null)
     {
         CancelFetch();
-        if (petStage is not null && GetCursorPos(out var cursor))
+        if (PersonalDesktop.Enabled && petStage is { } stage &&
+            targetOffsetDipX is >= 0 and <= 1 && targetOffsetDipY is >= 0 and <= 1 &&
+            TransientSurfacePlacement.TryReadNativeBounds(stage, out var box))
+        {
+            petGrab = new Vector((0.5 - targetOffsetDipX.Value) * box.Width, (0.5 - targetOffsetDipY.Value) * box.Height);
+        }
+        else if (petStage is not null && GetCursorPos(out var cursor))
+        {
             petGrab = Center(petStage) - new Point(cursor.X, cursor.Y);
+            if (targetOffsetDipX is { } ox && targetOffsetDipY is { } oy && !preferences.Current.ReduceMotion)
+            {
+                var dpi = VisualTreeHelper.GetDpi(petStage);
+                petGrabStart = petGrab;
+                petGrabTarget = new Vector(
+                    Math.Clamp(ox, -140d, 140d) * dpi.DpiScaleX,
+                    Math.Clamp(oy, -140d, 140d) * dpi.DpiScaleY);
+                petGrabLockMs = Math.Clamp(anchorLockMs ?? 140d, 0d, 400d);
+                petGrabStartedAt = TimeSpan.Zero;
+            }
+            else
+            {
+                petGrabStart = petGrabTarget = null;
+            }
+        }
+        else
+        {
+            petGrabStart = petGrabTarget = null;
+        }
         SyncTimerCadence();
     }
 
     private void MovePet()
     {
         if (petStage is null || petGrab is not { } offset || !GetCursorPos(out var cursor)) return;
+        if (petGrabStart is { } start && petGrabTarget is { } target)
+        {
+            if (!petDragging) petGrabStartedAt = elapsed.Elapsed;
+            var t = petGrabLockMs <= 0d
+                ? 1d
+                : Math.Clamp((elapsed.Elapsed - petGrabStartedAt).TotalMilliseconds / petGrabLockMs, 0d, 1d);
+            if (t >= 1d)
+            {
+                petGrab = target;
+                offset = target;
+                petGrabStart = petGrabTarget = null;
+            }
+            else
+            {
+                var eased = 1d - Math.Pow(1d - t, 3d);
+                var next = start + (target - start) * eased;
+                petGrab = next;
+                offset = next;
+            }
+        }
         var center = new Point(cursor.X, cursor.Y) + offset;
         var dx = center.X - Center(petStage).X;
         if (Math.Abs(dx) > 1) facing = dx < 0 ? "left" : "right";
@@ -683,15 +810,40 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         SyncTimerCadence();
     }
 
-    private void ReleasePet()
+    private void ReleasePet(JsonElement data = default)
     {
         petGrab = null;
+        petGrabStart = petGrabTarget = null;
         if (!petDragging || petStage is null) return;
         petDragging = false;
+        bool Flagged(string key) => PersonalDesktop.Enabled && data.ValueKind == JsonValueKind.Object &&
+            data.TryGetProperty(key, out var flag) && flag.ValueKind == JsonValueKind.True;
+        var grounded = Flagged("grounded");
+        var partial = Flagged("partial");
+        if (PersonalDesktop.Enabled && !grounded && !partial && DoubleField(data, "settleX") is { } x &&
+            DoubleField(data, "settleY") is { } y && Math.Abs(x) <= 0.70 && Math.Abs(y) <= 0.70 &&
+            TransientSurfacePlacement.TryReadNativeBounds(petStage, out var box))
+            MoveCenter(petStage, Center(petStage) + new Vector(x * box.Width, y * box.Height));
+        if (PersonalDesktop.Enabled) KeepPetVisible();
         petHome = Center(petStage);
-        performance.Physical("land");
-        actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1450);
+        if (PersonalDesktop.Enabled && !PersonalDesktop.SavePoint(paths.StorageRoot,
+                new((int)Math.Round(petHome.X), (int)Math.Round(petHome.Y))))
+            LogStage("position", "STAGE_POSITION_UNSAVED");
+        performance.Physical(grounded ? null : "land");
+        var duration = !PersonalDesktop.Enabled ? 1450 : Flagged("ankle") ? 7100 : Flagged("dizzy") ? 2750 : partial ? 260 : 1550;
+        actionUntil = grounded ? TimeSpan.Zero : elapsed.Elapsed + TimeSpan.FromMilliseconds(duration);
         SyncTimerCadence();
+    }
+
+    private void KeepPetVisible()
+    {
+        if (petStage is not { IsVisible: true } stage || petDragging || petGrab is not null ||
+            fetchingProp is not null || !TransientSurfacePlacement.TryReadNativeBounds(stage, out var bounds)) return;
+        var area = Screen.FromRectangle(new(bounds.X, bounds.Y, bounds.Width, bounds.Height)).WorkingArea;
+        var point = PersonalCompanionship.Clamp(bounds.X, bounds.Y, bounds.Width, bounds.Height, area);
+        if (point.X == bounds.X && point.Y == bounds.Y) return;
+        MoveNative(stage, point.X, point.Y);
+        petHome = Center(stage);
     }
 
     private void PublishPetPreferences() =>
@@ -708,6 +860,12 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     private void PublishReminder() =>
         PetHost?.PostEvent(new { type = "character.reminder", id = activeReminder?.Id, title = activeReminder?.Title });
+
+    private void AdvanceReminder()
+    {
+        activeReminder = pendingReminders.Count > 0 ? pendingReminders.Dequeue() : null;
+        PublishReminder();
+    }
 
     private async Task<byte[]?> ReadCharacterBundle(string query, CancellationToken token)
     {
@@ -735,27 +893,48 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private void PublishOpen(DeskPropKind kind)
     {
         if (!propStates.TryGetValue(kind, out var initialState)) return;
-        Host(kind)?.PostEvent(new { type = "prop.open", initialState, preferences = preferences.Current });
-        if (kind == DeskPropKind.Settings && showConnectionPage && Host(kind) is { State: WebSurfaceState.Ready } settings)
+        var host = Host(kind);
+        host?.PostEvent(new { type = "prop.open", initialState, preferences = preferences.Current });
+        if (host is { State: WebSurfaceState.Ready })
         {
-            settings.PostEvent(new { type = "settings.openConnection" });
-            showConnectionPage = false;
-        }
-        if (kind == DeskPropKind.Journal && pendingJournalChapter is { } chapter)
-            Host(kind)?.PostEvent(new { type = "journal.open", chapter });
-        if (kind == DeskPropKind.Todo && Host(kind) is { State: WebSurfaceState.Ready } todoHost)
-        {
-            todoHost.PostEvent(new { type = "prop.visibility", visible = open.GetValueOrDefault(kind)?.IsVisible == true });
-            if (pendingTodoId is { } id)
+            host.PostEvent(new { type = "prop.visibility", visible = open.GetValueOrDefault(kind)?.IsVisible == true });
+            if (kind == DeskPropKind.Settings && showConnectionPage)
             {
-                todoHost.PostEvent(new { type = "todo.open", id });
+                host.PostEvent(new { type = "settings.openConnection" });
+                showConnectionPage = false;
+            }
+            if (kind == DeskPropKind.Journal && pendingJournalChapter is { } chapter)
+            {
+                host.PostEvent(new { type = "journal.open", chapter });
+                pendingJournalChapter = null;
+            }
+            if (kind == DeskPropKind.Todo && pendingTodoId is { } id)
+            {
+                host.PostEvent(new { type = "todo.open", id });
                 pendingTodoId = null;
             }
         }
         if (kind == DeskPropKind.Letter)
         {
-            Host(kind)?.PostEvent(new { type = "letter.open", topicRefId = topicId });
+            host?.PostEvent(new { type = "letter.open", topicRefId = topicId });
             PublishPending();
+        }
+    }
+
+    private void HidePropsForDockChange(DeskPropKind? except = null)
+    {
+        if (except is null) stowQueue.Clear();
+        else stowQueue.RemoveWhere(k => k != except.Value);
+        if (fetchingProp is { } fetching && fetching != except) CancelFetch();
+        foreach (var (propKind, window) in open)
+        {
+            if (propKind == except) continue;
+            closing.Remove(propKind);
+            propStates.Remove(propKind);
+            ReleaseTipsForSurface(PropName(propKind), notifyWindow: true);
+            Host(propKind)?.PostEvent(new { type = "prop.visibility", visible = false });
+            window.Hide();
+            window.Opacity = 1.0;
         }
     }
 
@@ -806,13 +985,18 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 var hadBeenPaused = rendererPaused;
                 rendererPaused = paused;
                 PetHost?.PostEvent(new { type = "character.suspend", suspended = paused });
-                if (hadBeenPaused && !paused && !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
+                if (!PersonalDesktop.Enabled && hadBeenPaused && !paused && !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
                 {
                     performance.LocalAction("greet_proactive");
                     actionUntil = now + TimeSpan.FromMilliseconds(3500);
                 }
             }
-            if (!paused && proactive.JustResumed && !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
+            if (PersonalDesktop.Enabled && !paused && now >= nextMonitorCheck)
+            {
+                nextMonitorCheck = now + TimeSpan.FromSeconds(2);
+                KeepPetVisible();
+            }
+            if (!PersonalDesktop.Enabled && !paused && proactive.JustResumed && !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
             {
                 performance.LocalAction("greet_proactive");
                 actionUntil = now + TimeSpan.FromMilliseconds(3500);
@@ -828,6 +1012,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                     run = null;
                 }
                 if (!bridge.IsConnected) run = null;
+                if (fileDeliveryDraft is { } draft && !ReferenceEquals(draft.Adapter, bridge.ConnectedAdapter))
+                    fileDeliveryDraft = null;
                 lastContext = key;
                 foreach (var window in open.Values)
                     if (window.Content is WebView2SurfaceHost host) host.PostEvent(new { type = "stage.changed" });
@@ -859,8 +1045,16 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             reminders.Dispatch(DateTimeOffset.UtcNow, routes.ReminderTitle, (reminderId, title) =>
             {
                 var traySent = tray?.ShowNotification("待办提醒", title) == true;
-                activeReminder = (reminderId, title);
-                PublishReminder();
+                if (activeReminder is null)
+                {
+                    activeReminder = (reminderId, title);
+                    PublishReminder();
+                }
+                else if (activeReminder.Value.Id != reminderId &&
+                    !pendingReminders.Any(item => item.Id == reminderId))
+                {
+                    pendingReminders.Enqueue((reminderId, title));
+                }
                 return traySent || PetHost is not null;
             });
         }
@@ -874,16 +1068,21 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         }
         var projected = StageR4Projection.Action(snapshot);
         var receiving = now < attachmentCatchUntil && projected is not ("dragged" or "land") && !HasReport;
-        var action = projected is "dragged" or "land" ? projected
-            : HasReport ? "holding_letter" : receiving ? "catch"
-            : fetchAction ?? (projected is "idle" or "holding_letter"
+        var foreground = projected is "dragged" or "land" ? projected
+            : HasReport ? "holding_letter" : receiving ? "catch" : fetchAction;
+        var action = PersonalDesktop.Enabled
+            ? companionship.Project(now, foreground ?? (projected == "holding_letter" ? "idle" : projected),
+                routes.FocusInProgress, run is not null, proactive.QuietForMotion, rendererPaused, preferences.Current.ReduceMotion)
+            : foreground ?? (projected is "idle" or "holding_letter"
                 ? routes.FocusInProgress && !preferences.Current.ReduceMotion ? "write_journal"
                     : run is not null && !preferences.Current.ReduceMotion ? "thinking"
                     : DateTime.Now.Hour is >= 23 or < 5 ? "sleep" : "sit"
                 : projected);
         var held = fetchingProp is { } prop && fetchAction is "catch" or "run" or "walk-drawer" &&
             open.GetValueOrDefault(prop)?.IsVisible != true ? PropName(prop) : receiving ? "carrier" : null;
-        var frame = (action, snapshot.Intent?.Emotion ?? "neutral",
+        var emotion = PersonalDesktop.Enabled && (proactive.QuietForMotion || routes.FocusInProgress)
+            ? "neutral" : snapshot.Intent?.Emotion ?? "neutral";
+        var frame = (action, emotion,
             StageR4Projection.Mouth(snapshot.MouthLevel), (int)snapshot.Priority, facing, held);
         SyncTimerCadence(now, snapshot.MouthLevel);
         if (frame == lastFrame) return;

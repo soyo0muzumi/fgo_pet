@@ -113,7 +113,7 @@ const Desk = (() => {
       "dialog-height":Math.max(100,p.height-24),"shade-top":p.top,"shade-right":innerWidth-p.right,"shade-bottom":innerHeight-p.bottom,"shade-left":p.left};
     for(const [name,value] of Object.entries(dims))root.setProperty("--"+name,value+"px");
   }
-  function dialog(title, body, options, safe) {
+  function dialog(title, body, options, safe = 0) {
     const d=$("dialog"); if(d.open)d.close();
     boundary("confirmation.open");
     $("#dialog-title").textContent=title;$("#dialog-body").innerHTML=body;
@@ -124,7 +124,7 @@ const Desk = (() => {
       b.onclick=()=>{d.close();if(origin?.isConnected) origin.focus({preventScroll:true});action?.()};
       $("#dialog-actions").append(b);
     });
-    alignDialog();d.showModal();$("#dialog-actions").children[safe].focus();
+    alignDialog();d.showModal();$("#dialog-actions").children[safe]?.focus();
   }
   function mount(c) {
     config=c;

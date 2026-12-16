@@ -95,9 +95,12 @@ function setScene(name) {
   leatherFlap.inert = name !== 'folded';
   flap.inert = name === 'folded';
   $('#paperEdge').inert = name !== 'flap-open';
+  StageTips?.setHelpVisible?.(open);
+  if (!open) StageTips?.hideLocal?.();
   if (open) {
     renderPager(shown());
     void refreshHistory({ showErrors: false });
+    void StageTips?.trigger?.('letter.compose');
   }
   renderImageTray();
   StageHost.refreshRegions();
@@ -106,6 +109,7 @@ function setScene(name) {
 async function hinge(open, fromProgress = null) {
   envelope.dataset.motion = 'hinge';
   delete envelope.dataset.dragging;
+  StageHost.propSound();
   leatherFlap.style.transform = leatherFlap.style.opacity = '';
   flap.style.transform = flap.style.opacity = '';
   $('#paperEdge').style.transform = '';
@@ -135,6 +139,7 @@ async function hinge(open, fromProgress = null) {
 
 async function foldPaper(open) {
   if (!open && stationery.contains(document.activeElement)) document.activeElement.blur();
+  StageHost.propSound();
   envelope.dataset.motion = 'paper';
   paper.hidden = stationery.hidden = true;
   sheetMotion.hidden = false;
@@ -152,6 +157,14 @@ async function foldPaper(open) {
   sheetMotion.hidden = true;
   setScene(open ? 'open' : 'flap-open');
   delete envelope.dataset.motion;
+  if (open && !reducedMotion.matches) {
+    const fadeNodes = [stationery, $('#readingSheet'), $('#paperUnder'), $('#paperUnder2'), $('#newCorner')].filter(n => n && !n.hidden);
+    const fades = fadeNodes.map(node => animation(node, [{ opacity: 0 }, { opacity: 1 }], 150, 'ease-out'));
+    void settle(fades);
+  }
+  if (open && !state.viewing && !$('#zoomOverlay').classList.contains('is-open')) {
+    $('#draft')?.focus({ preventScroll: true });
+  }
 }
 
 function showProp(target, fromHost = false, fromProgress = null) {
@@ -181,6 +194,7 @@ function showProp(target, fromHost = false, fromProgress = null) {
 
 async function animateLetterTurn(direction, applyUpdate) {
   const turnGhost = $('#turnGhost');
+  StageHost.propSound();
   if (paper.hidden || !turnGhost || reducedMotion.matches) {
     await applyUpdate();
     return;
@@ -292,6 +306,7 @@ function moveClosed(event, aim) {
 envelope.addEventListener('pointerdown', event => {
   const handle = event.target.closest('[data-gesture]');
   if (event.button !== 0 || !handle || gesture || motionTask) return;
+  if (handle.classList.contains('letter-head') && event.target.closest('button, a, input, textarea, select, [data-act]')) return;
   suppressClick = false;
   gesture = {
     node: handle, type: handle.dataset.gesture, id: event.pointerId,
@@ -401,10 +416,12 @@ function onWaxOrFlapTap() {
   }
 }
 $('#wax').onclick = onWaxOrFlapTap;
-$('#wax').ondblclick = () => {
+$('#wax').ondblclick = event => {
+  event.stopPropagation();
   if (envelope.dataset.state === 'folded' || envelope.dataset.state === 'flap-open') showProp('open');
 };
-leatherFlap.ondblclick = () => {
+leatherFlap.ondblclick = event => {
+  event.stopPropagation();
   if (envelope.dataset.state === 'folded' || envelope.dataset.state === 'flap-open') showProp('open');
 };
 flap.onclick = () => showProp('folded');
@@ -428,6 +445,21 @@ pagerEl?.addEventListener('pointerup', event => {
 });
 pagerEl?.addEventListener('pointercancel', () => { pagerSwipe = null; });
 envelope.addEventListener('dblclick', event => {
-  if (event.target.closest('#closedFootprint,#closedFlap')) stow();
+  if (event.target.closest('#closedFootprint') && !event.target.closest('#closedFlap, #wax')) stow();
 });
-StageHost.on('prop.open', event => showProp(event.initialState, true));
+StageTips?.init?.({
+  helpTips: ['letter.compose', 'letter.tear'],
+  helpAnchor: '#stationery',
+  helpCorner: 'top-right',
+  helpOffset: [12, 12],
+  tipAnchor: '#stationery',
+  tipPlacement: 'bottom-inside-right'
+});
+StageHost.on('prop.open', event => {
+  if (Array.isArray(event.preferences?.seenTips)) StageTips?.syncSeen?.(event.preferences.seenTips);
+  showProp(event.initialState, true);
+});
+StageHost.on('prop.fold', () => {
+  if (envelope.dataset.state !== 'folded' && !working() && !pending() && !$('#zoomOverlay').classList.contains('is-open'))
+    showProp('folded');
+});

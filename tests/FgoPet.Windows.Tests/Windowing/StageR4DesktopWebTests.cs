@@ -539,7 +539,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var desk = await Web(() => drawer, "desk-drawer-r4");
         Assert.True(TransientSurfacePlacement.TryReadNativeBounds(drawer, out var left));
         Assert.Equal(System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea.Left, left.Left);
-        await Js(desk, "document.querySelector('#ear').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))");
+        await Js(desk, "document.querySelector('#ear').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); document.querySelector('#earMenu [data-act=side]')?.click()");
         await Until(async () => await Bool(desk, "document.documentElement.dataset.side === 'right'"), "right dock");
         Assert.True(TransientSurfacePlacement.TryReadNativeBounds(drawer, out var right));
         Assert.Equal(System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea.Right, right.Right);
@@ -1255,6 +1255,75 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         await Js(journal, "window._tipResetAuto = null; StageTips.trigger('journal.memo').then(r => window._tipResetAuto = r)");
         await Until(() => Bool(journal, "window._tipResetAuto === true"), "journal.memo auto-triggers after reset");
     }, TimeSpan.FromSeconds(60));
+
+    [Fact]
+    public Task Stage_desk_props_polish_unfold_drag_theme_fold_and_tips_contracts() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        DesktopActivity activity = new(false, false, false, true);
+        var services = new ServiceCollection().AddFgoPet([]);
+        services.AddSingleton<Func<DesktopActivity>>(() => activity);
+        await using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        await provider.GetRequiredService<FocusDesktopPlugin>().StartAsync(CancellationToken.None);
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+
+        // 1. Focus unfolds smoothly from folded slot click and stays open after shutter closes.
+        await Js(desk, "document.querySelector('[data-kind=focus]').click()");
+        var focus = await Web(() => desktop.PropWindow(DeskPropKind.Focus), "focus-timer-r4");
+        await Until(() => Bool(focus, "document.querySelector('#stage').getBoundingClientRect().width <= 265"), "focus starts folded");
+        await Js(focus, "document.querySelector('#ruby').click()");
+        await Until(() => Bool(focus, "document.querySelector('#stage').dataset.state === 'open' && document.querySelector('#stage').getBoundingClientRect().width > 440"),
+            "focus unfolds to full size");
+        await Js(focus, "document.querySelector('#shutterLatch').click()");
+        await Until(() => Bool(focus, "Number(getComputedStyle(document.querySelector('[data-layer=\"13-shutter\"]')).transform.split(',')[5]) > 100 || document.querySelector('#shutterLatch').getAttribute('aria-expanded') === 'true'"),
+            "focus shutter opens");
+        await Js(focus, "document.querySelector('#shutterLatch').click()");
+        await Until(() => Bool(focus, "document.querySelector('#shutterLatch').getAttribute('aria-expanded') === 'false'"), "focus shutter closes");
+        Assert.True(await Bool(focus, "document.querySelector('#stage').dataset.state === 'open' && document.querySelector('#stage').getBoundingClientRect().width > 440"));
+        Assert.True(await Bool(focus, "document.querySelector('#focusSessionActions') === null"));
+
+        // 2. Chat Envelope: #wax dblclick opens without stowing, open header drags, typing preserves #letterBody DOM, tips reach letter.compose.
+        await Js(desk, "document.querySelector('[data-kind=letter]').click()");
+        var letter = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
+        await Until(() => Bool(letter, "document.querySelector('#envelope').dataset.state === 'folded'"), "letter starts folded");
+        await Js(letter, "document.querySelector('#wax').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+        await Until(() => Bool(letter, "document.querySelector('#envelope').dataset.state === 'open'"), "wax dblclick unfolds letter");
+        Assert.True(desktop.PropWindow(DeskPropKind.Letter)!.IsVisible);
+        Assert.True(await Bool(letter, "document.querySelector('.letter-head')?.dataset.gesture === 'move'"));
+        await Until(() => Bool(letter, "document.querySelector('.stage-tip-card')?.matches(':popover-open') && document.querySelector('.stage-tip-card').textContent.includes('私人信笺')"),
+            "letter.compose tip opens");
+        await Js(letter, "window._bodySentinel = document.createElement('span'); document.querySelector('#letterBody').append(window._bodySentinel); const f = document.querySelector('#draft'); f.value = 'Draft keystroke'; f.dispatchEvent(new Event('input', { bubbles: true }));");
+        Assert.True(await Bool(letter, "window._bodySentinel.isConnected === true"), "typing does not rebuild letterBody");
+
+        // 3. Settings Folio: topicSearch confirmation dialog opens cleanly without error + dirty guard on prop.fold.
+        await Open(desk, "settings");
+        var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
+        await Js(settings, "window._jsErrors = 0; addEventListener('error', () => window._jsErrors++)");
+        await Js(settings, "saved.MashProfile.topicSearch = false; actions('toggle', { dataset: { name: 'topicSearch' } })");
+        await Until(() => Bool(settings, "document.querySelector('dialog')?.open === true"), "topicSearch dialog opens");
+        Assert.Equal("0", await Js(settings, "window._jsErrors"));
+        await Js(settings, "document.querySelector('dialog button')?.click()");
+
+        // 4. Live theme sync updates Chat Envelope & Journal Book.
+        await Open(desk, "journal");
+        var journal = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-book-r4");
+        await Command(settings, "settings.preferences", new { theme = "dark", fold = true });
+        await Until(() => Bool(letter, "document.documentElement.dataset.theme === 'dark'"), "letter dark theme sync");
+        await Until(() => Bool(journal, "document.documentElement.dataset.theme === 'dark'"), "journal dark theme sync");
+
+        // 5. Fold-in-place via prop.fold keeps window visible in folded state and respects dirty state.
+        await Js(settings, "const n = document.querySelector('[data-nick=role]'); if (n) { n.value = 'Unsaved'; n.dispatchEvent(new Event('input', { bubbles: true })); }");
+        var settingsHost = Assert.IsType<WebView2SurfaceHost>(desktop.PropWindow(DeskPropKind.Settings)!.Content);
+        var journalHost = Assert.IsType<WebView2SurfaceHost>(desktop.PropWindow(DeskPropKind.Journal)!.Content);
+        settingsHost.PostEvent(new { type = "prop.fold", reason = "blur" });
+        journalHost.PostEvent(new { type = "prop.fold", reason = "blur" });
+        await Until(() => Bool(journal, "document.querySelector('#table').dataset.state === 'folded'"), "journal folds in place");
+        Assert.True(desktop.PropWindow(DeskPropKind.Journal)!.IsVisible);
+        Assert.True(await Bool(settings, "document.querySelector('#desk').dataset.state === 'open'"), "dirty settings stays open");
+    }, TimeSpan.FromSeconds(75));
 
     private static byte[] CreateLetterPdf()
     {

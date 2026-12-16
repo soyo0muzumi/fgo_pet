@@ -149,10 +149,21 @@ async function refreshState(options = {}) {
     state.address = data.profile.identityOverlay.userNickname || '你';
     state.caps = data;
     if (!data.canAttachLetterImage) { ++attachmentRefresh; applyAttachments(null); }
+    if (!data.adapter) {
+      const delivery = current()?.fileDelivery;
+      if (delivery && ['sending', 'waiting', 'processing'].includes(delivery.phase)) {
+        delivery.phase = 'offline';
+        clearTimeout(sendWatchdog);
+        state.sending = false;
+        state.runId = null;
+      }
+    }
     state.id = data.activeLetterId;
     state.topic = data.topicRefId;
     state.topicTitle = data.topicTitle || '';
-    document.documentElement.dataset.theme = data.preferences.theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = (data.preferences.theme === 'dark' || (data.preferences.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light';
+    StageHost.applyTheme(data.preferences?.theme || 'system');
+    if (Array.isArray(data.preferences?.seenTips)) StageTips?.syncSeen?.(data.preferences.seenTips);
     if (!current()) {
       const book = makeBook(state.id);
       book.draft = data.draft || '';
@@ -291,16 +302,41 @@ async function tear() {
     return;
   }
   if (!await changeLetter('letter.tear', state.id)) return;
+  void StageTips?.complete?.('letter.tear');
+  StageHost.propSound();
   animateTopSheet('tear');
 }
 
+function attachmentProgressLabel(delivery) {
+  return ({
+    sending: '正在把附件交给 Hermes…',
+    processing: 'Hermes 正在处理附件，回信后会显示在这里。',
+    waiting: '还没收到 Hermes 的处理确认，请稍候。',
+    retry: 'Hermes 没有完成这封信。原附件和文字已放回草稿，可重新寄出。',
+    failed: '这封信未完成。确认附件后再寄一次。',
+    offline: '连接中断，尚无法确认这封信是否完成。请重连后先查看回信。',
+    stopped: '已停止处理附件。',
+    done: 'Hermes 已回信，请查看处理结果。'
+  })[delivery?.phase] || '';
+}
+function renderAttachmentProgress(book) {
+  const status = $('#fileDeliveryStatus');
+  const label = attachmentProgressLabel(book.fileDelivery) ||
+    (selectedImage || selectedContexts.some(x => x.kind === 'file') ? '已收下附件，寄信后交给 Hermes。' : '');
+  status.hidden = !label || !!state.viewing;
+  if (status.textContent !== label) status.textContent = label;
+}
 let sendWatchdog;
 async function send() {
   if (!state.caps.canSendLetter || state.viewing || pending() || working() || changingImage) return;
   const book = current(), text = book?.draft.trim();
   if (!text) return;
   const turn = { id: 'local-' + crypto.randomUUID(), role: 'user', text };
+  const files = selectedImage || selectedContexts.some(x => x.kind === 'file');
+  const delivery = files ? { phase: 'sending', turn, text, runId: null } : null;
+  book.fileDelivery = delivery;
   state.sending = true;
+  void StageTips?.complete?.('letter.compose');
   clearTimeout(draftTimer);
   book.turns.push(turn);
   draw({ stream: true });
@@ -309,6 +345,7 @@ async function send() {
       letterId: book.id, text, attachmentId: selectedImage?.id,
       contextIds: selectedContexts.map(item => item.id)
     });
+    if (delivery && ['retry','failed','stopped','offline'].includes(delivery.phase)) return;
     if (current() === book) {
       ++attachmentRefresh;
       selectedImage = null;
@@ -327,12 +364,23 @@ async function send() {
     }
     if (state.sending) {
       clearTimeout(sendWatchdog);
-      sendWatchdog = setTimeout(() => { state.sending = false; draw(); }, 30000);
+      sendWatchdog = setTimeout(() => {
+        if (current() !== book || !state.sending) return;
+        if (delivery) delivery.phase = 'waiting';
+        else state.sending = false;
+        draw();
+      }, 30000);
     }
   } catch (error) {
+    if (delivery && error.message === 'STAGE_TIMEOUT') {
+      if (delivery.phase === 'sending') delivery.phase = 'waiting';
+      draw({ stream: true });
+      return;
+    }
     state.sending = false;
     if (current() === book && error.message === 'LETTER_IMAGE_STALE') void refreshAttachments();
     book.turns = book.turns.filter(candidate => candidate !== turn);
+    if (delivery) delivery.phase = error.message === 'LETTER_IMAGE_STALE' ? 'failed' : 'retry';
     notify(messageOf(error));
   }
   draw({ stream: true });
@@ -381,6 +429,10 @@ function renderEvent(type, event) {
     clearTimeout(sendWatchdog);
     state.sending = false;
     state.runId = data.runId;
+    if (book.fileDelivery && ['sending','waiting'].includes(book.fileDelivery.phase)) {
+      book.fileDelivery.runId = data.runId;
+      book.fileDelivery.phase = 'processing';
+    }
   } else if (data.runId !== state.runId && (state.runId || !['turn.ask', 'turn.approval'].includes(type))) {
     return;
   }
@@ -419,7 +471,17 @@ function renderEvent(type, event) {
     state.runId = null;
     state.sending = false;
     book.request = null;
-    if (type === 'turn.failed') notify('本轮信笺未完成');
+    const delivery = book.fileDelivery;
+    if (delivery?.runId === data.runId) {
+      delivery.phase = type === 'turn.completed' ? 'done'
+        : data.retryReady ? 'retry' : data.errorCode === 'TURN_CANCELLED' ? 'stopped' : 'failed';
+      if (data.retryReady) {
+        book.draft = delivery.text;
+        book.turns = book.turns.filter(item => item !== delivery.turn && item.runId !== data.runId);
+        changingImage = true;
+        void refreshAttachments().finally(() => { changingImage = false; draw(); });
+      }
+    } else if (type === 'turn.failed') notify('本轮信笺未完成');
   }
   if (!state.viewing) draw({ stream: true });
 }

@@ -7,6 +7,7 @@
 <title>私人信笺</title>
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="envelope.css">
+<link rel="stylesheet" href="../shared-r4/tips.css">
 <link rel="stylesheet" href="../shared-r4/transparent.css">
 </head>
 <body>
@@ -44,12 +45,15 @@
     </button>
     <section id="stationery" class="at" style="--x:234;--y:164;--w:592;--h:592" aria-label="信纸与回笺" hidden>
       <div class="paper-margin-rule" aria-hidden="true"></div>
-      <header class="letter-head">
+      <header class="letter-head" data-gesture="move">
         <div class="letter-head-left">
           <span class="letter-head-title" id="letterTitle">私人信笺</span>
           <span class="resumed-mark" id="resumedBadge" hidden></span>
         </div>
-        <span class="letter-head-date" id="letterDate"></span>
+        <div class="letter-head-right">
+          <span class="letter-head-date" id="letterDate"></span>
+          <button id="shareLetter" class="paper-mark" type="button" data-act="shareLetter" aria-label="分享匿名图" title="分享匿名图">✧</button>
+        </div>
       </header>
       <div id="stack">
         <div id="page" tabindex="0" aria-label="信纸正文">
@@ -64,6 +68,7 @@
                 <button class="paper-mark" type="button" data-act="backToActive" aria-label="回到最新一封" title="回到最新一封">↶</button>
               </div>
             </div>
+            <p id="fileDeliveryStatus" class="tier-banner" role="status" hidden></p>
             <div id="composeBody">
               <textarea id="draft" rows="1" placeholder="在横线上直接续写……" aria-label="回笺" spellcheck="false" maxlength="16000"></textarea>
               <button id="send" class="seal-send-btn" type="button" data-act="send" aria-label="落款发送" title="落款发送 (Enter)">印</button>
@@ -97,7 +102,6 @@
             </aside>
           </section>
         </div>
-        <div id="measure" aria-hidden="true" inert></div>
         <button id="bookmarkEndBtn" class="bookmark-end" type="button" data-act="scrollEnd" aria-label="回到末页">回到末页</button>
       </div>
       <footer id="letterPager" aria-label="翻阅信笺">
@@ -116,6 +120,7 @@
 </div>
 </main>
 <script defer src="../shared-r4/host.js"></script>
+<script defer src="../shared-r4/tips.js"></script>
 <script defer src="state.js"></script>
 <script defer src="letters.js"></script>
 <script defer src="envelope.js"></script>

@@ -87,7 +87,7 @@ function card(r, text, continued, last) {
     + (last ? '<blockquote class="topic-note">' + safe(people[view.role].name) + '的批注：' + safe(r.note) + '</blockquote>'
       + '<div class="meta">来源 · ' + safe(r.sourceTitle) + '（' + safe(sourceHost) + '）</div>'
       + (view.mirror ? '' : '<div class="actions topic-actions">' + mark('discuss', '拿去信笺聊聊', 'class="topic-discuss" title="用信封印章打开信笺"') + mark('open-source', '打开原文', 'class="topic-source" title="用邮戳打开原文"') + '</div>')
-      + (view.canFeedback ? '<div class="actions">' + mark('feedback', '多来点这类', 'data-choice="more"') + mark('feedback', '不感兴趣', 'data-choice="less"') + '</div>' : '')
+      + (view.canFeedback ? '<div class="actions">' + mark('feedback', '继续关注', 'data-choice="more"') + mark('feedback', '不感兴趣', 'data-choice="less"') + '</div>' : '')
       : '<small class="micro">接下页 →</small>')
     + '</article>';
 }
@@ -134,8 +134,8 @@ function measure() {
         if (fits(card(r, remaining.slice(0, mid).join(''), part, false))) lo = mid; else hi = mid - 1;
       }
       if (!remaining.length) { leaves.push({ r, text: '', part, last: true }); break; }
-      const count = Math.max(1, lo);
-      leaves.push({ r, text: remaining.splice(0, count).join(''), part, last: false });
+      if (lo === 0) { leaves.push({ r, text: remaining.join(''), part, last: true, overflow: true }); break; }
+      leaves.push({ r, text: remaining.splice(0, lo).join(''), part, last: false });
       part++;
     } while (true);
   }
@@ -197,6 +197,8 @@ function paint(highlight) {
   $('#running').textContent = '卷 ' + c.no + '　/　' + c.name;
   [...$('#tabs').children].forEach(b => b.setAttribute('aria-current', String(view.chapter === b.dataset.chapter)));
   if (idx) {
+    $('#verso').classList.remove('copy-overflow');
+    $('#recto').classList.remove('copy-overflow');
     $('#verso').innerHTML = overview();
     $('#recto').innerHTML = indexHTML(contents[view.spread] || []);
   } else {
@@ -205,6 +207,7 @@ function paint(highlight) {
     if (remembered) view.last[view.chapter] = [remembered.r.id, remembered.part];
     [$('#verso'), $('#recto')].forEach((side, n) => {
       const l = leaves[i + n];
+      side.classList.toggle('copy-overflow', !!l?.overflow);
       side.innerHTML = !l
         ? '<div class="cover-page"><span class="section-label">本章完</span></div>'
         : (editor?.id === l.r.id && l.last ? editorHTML(l.r) : card(l.r, l.text, l.part, l.last));
@@ -216,12 +219,48 @@ function paint(highlight) {
   $('.prev').disabled = view.spread === 0;
   $('.next').disabled = view.spread === lastSpread();
   $('#ribbon').disabled = idx && !leaves.length;
+  const shareBtn = $('#shareJournal');
+  if (shareBtn) {
+    shareBtn.disabled = idx;
+    shareBtn.title = idx ? '翻到正文页即可分享匿名图' : '分享匿名图';
+  }
 }
 function layout() { measure(); paint(); }
+let pageTurnAnim = null;
 function move(to, id) {
-  const old = view.spread; view.spread = Math.max(0, Math.min(to, lastSpread())); paint(id);
-  if (view.spread !== old) StageHost.propSound();
-  const b = $('#book'); b.classList.remove('turn-forward', 'turn-back'); void b.offsetWidth; b.classList.add(view.spread >= old ? 'turn-forward' : 'turn-back');
+  const old = view.spread;
+  const next = Math.max(0, Math.min(to, lastSpread()));
+  const changed = next !== old;
+  const forward = next >= old;
+  const sheet = $('.turn-sheet');
+  pageTurnAnim?.cancel();
+  pageTurnAnim = null;
+  if (changed && !StageHost.motion.matches && isBookOpen() && sheet) {
+    const leafClone = (forward ? $('.leaf.right') : $('.leaf.left')).cloneNode(true);
+    for (const node of [leafClone, ...leafClone.querySelectorAll('[id]')]) node.removeAttribute('id');
+    sheet.replaceChildren(...leafClone.children);
+  } else if (sheet) {
+    sheet.replaceChildren();
+  }
+  view.spread = next;
+  paint(id);
+  if (changed) StageHost.propSound();
+  const b = $('#book');
+  b.classList.remove('turn-forward', 'turn-back');
+  void b.offsetWidth;
+  b.classList.add(forward ? 'turn-forward' : 'turn-back');
+  if (changed && !StageHost.motion.matches && isBookOpen() && sheet) {
+    pageTurnAnim = sheet.animate([
+      { opacity: 0.96, transform: 'perspective(1400px) rotateY(0deg)' },
+      { opacity: 0.85, transform: `perspective(1400px) rotateY(${forward ? -90 : 90}deg)`, offset: 0.55 },
+      { opacity: 0, transform: `perspective(1400px) rotateY(${forward ? -155 : 155}deg)` }
+    ], { duration: 260, easing: 'cubic-bezier(.25,.7,.3,1)' });
+    pageTurnAnim.onfinish = pageTurnAnim.oncancel = () => {
+      pageTurnAnim = null;
+      sheet.replaceChildren();
+      b.classList.remove('turn-forward', 'turn-back');
+    };
+  }
 }
 function turn(delta) { if (view.spread + delta < 0 || view.spread + delta > lastSpread()) return; guarded(() => move(view.spread + delta)); }
 function route(ch, filter = 'all') {
@@ -291,22 +330,113 @@ function dispatch(a, b) {
 }
 const table = $('#table'), book = $('#book'), closedBook = $('#closed-book');
 const isBookOpen = () => table.dataset.state === 'open';
+let bookAnims = [], bookMotionGen = 0, bookRegionUntil = 0, bookTracking = false;
+function trackBookRegions(ms) {
+  StageHost.refreshRegions();
+  if (StageHost.motion.matches) return;
+  bookRegionUntil = Math.max(bookRegionUntil, performance.now() + ms);
+  if (bookTracking) return;
+  bookTracking = true;
+  const step = now => {
+    StageHost.refreshRegions();
+    bookTracking = now < bookRegionUntil;
+    if (bookTracking) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function clearBookAnims() {
+  for (const a of bookAnims) a.cancel();
+  bookAnims = [];
+}
 function setBookOpen(open, animate = false) {
   const changed = open !== isBookOpen();
+  const generation = ++bookMotionGen;
+  clearBookAnims();
+  const closedRect = closedBook.getBoundingClientRect();
+  const bookRect = book.getBoundingClientRect();
   table.dataset.state = open ? 'open' : 'folded';
   book.inert = !open;
   closedBook.inert = open;
   StageTips.setHelpVisible(open);
   if (!open) StageTips.hideLocal();
+  if (open) {
+    reflow();
+    if (typeof refreshJournal === 'function') void refreshJournal();
+  }
   if (changed && animate) {
-    table.dataset.motion = open ? 'opening' : 'closing';
+    StageHost.propSound();
     (open ? $('#tabs [aria-current=true]') : $('#open-book'))?.focus({ preventScroll: true });
     StageHost.call('prop.state', { state: table.dataset.state }).catch(() => notice('手记状态暂未同步'));
     if (open) void StageTips.trigger('journal.memo');
-  } else if (!animate) delete table.dataset.motion;
+  }
+  if (changed && animate && !StageHost.motion.matches && closedRect.width > 0 && bookRect.width > 0) {
+    table.dataset.motion = open ? 'opening' : 'closing';
+    const base = book.style.transform === 'none' ? '' : 'translate(-50%, -50%) ';
+    const sx = (closedRect.width * 2) / bookRect.width;
+    const sy = closedRect.height / bookRect.height;
+    const dx = closedRect.left - (bookRect.left + bookRect.width / 2);
+    const dy = (closedRect.top + closedRect.height / 2) - (bookRect.top + bookRect.height / 2);
+    const flippedTransform = `${base}translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+    const hinge = $('#book-hinge');
+    const sheets = $('.sheets');
+    const shell = $('.book-shell');
+    const tabs = [...document.querySelectorAll('#tabs button')];
+    const ribbon = $('#ribbon');
+    if (open) {
+      bookAnims.push(
+        closedBook.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-out', fill: 'both' }),
+        book.animate([
+          { transform: flippedTransform },
+          { transform: `${base}none`.trim() || 'none' }
+        ], { duration: 360, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' }),
+        hinge.animate([
+          { transform: 'perspective(1200px) rotateY(176deg)', opacity: 1 },
+          { transform: 'perspective(1200px) rotateY(88deg)', opacity: 1, offset: 0.45 },
+          { transform: 'perspective(1200px) rotateY(0deg)', opacity: 0 }
+        ], { duration: 360, easing: 'cubic-bezier(.3,.62,.3,1)', fill: 'both' }),
+        sheets.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 130, easing: 'ease-out', fill: 'both' }),
+        shell.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 200, delay: 100, easing: 'ease-out', fill: 'both' })
+      );
+      [...tabs, ribbon].forEach((node, index) => {
+        bookAnims.push(node.animate([
+          { transform: 'translateX(-12px)', opacity: 0 },
+          { transform: 'none', opacity: 1 }
+        ], { duration: 170, delay: 190 + index * 35, easing: 'cubic-bezier(.24,1.25,.45,1)', fill: 'both' }));
+      });
+    } else {
+      [...tabs, ribbon].forEach((node, index) => {
+        bookAnims.push(node.animate([
+          { transform: 'none', opacity: 1 },
+          { transform: 'translateX(-12px)', opacity: 0 }
+        ], { duration: 120, delay: index * 18, easing: 'ease-in', fill: 'both' }));
+      });
+      bookAnims.push(
+        sheets.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-in', fill: 'both' }),
+        shell.animate([{ opacity: 1 }, { opacity: 0.3 }], { duration: 220, delay: 60, easing: 'ease-in', fill: 'both' }),
+        book.animate([
+          { transform: `${base}none`.trim() || 'none' },
+          { transform: flippedTransform }
+        ], { duration: 350, delay: 30, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' }),
+        hinge.animate([
+          { transform: 'perspective(1200px) rotateY(0deg)', opacity: 0 },
+          { transform: 'perspective(1200px) rotateY(88deg)', opacity: 1, offset: 0.45 },
+          { transform: 'perspective(1200px) rotateY(176deg)', opacity: 1 }
+        ], { duration: 350, delay: 30, easing: 'cubic-bezier(.3,.62,.3,1)', fill: 'both' }),
+        closedBook.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 110, delay: 270, easing: 'ease-out', fill: 'both' })
+      );
+    }
+    trackBookRegions(400);
+    Promise.allSettled(bookAnims.map(a => a.finished)).then(() => {
+      if (generation !== bookMotionGen) return;
+      clearBookAnims();
+      delete table.dataset.motion;
+      StageHost.refreshRegions();
+    });
+    return;
+  }
+  delete table.dataset.motion;
   StageHost.refreshRegions();
 }
-$('#book-hinge').addEventListener('animationend', () => { delete table.dataset.motion; });
 function closeBook() { guarded(() => setBookOpen(false, true)); }
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
@@ -362,9 +492,17 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.action === 'feedback') {
     const id = b.closest('[data-record]')?.dataset.record;
-    if (id && view.canFeedback)
-      StageHost.call('journal.topic.feedback', { id, choice: b.dataset.choice })
-        .then(() => notice('下次巡检会参考这条反馈'), () => notice('反馈暂时无法保存'));
+    if (id && view.canFeedback && !b.disabled) {
+      const choices = b.parentElement.querySelectorAll('button');
+      choices.forEach(item => { item.disabled = true; });
+      const choice = b.dataset.choice;
+      StageHost.call('journal.topic.feedback', { id, choice })
+        .then(() => {
+          choices.forEach(item => item.setAttribute('aria-pressed', String(item === b)));
+          notice(choice === 'more' ? '已记下，会优先留意相关话题' : '已记下，会避开这类话题');
+        }, () => notice('反馈暂时无法保存'))
+        .finally(() => choices.forEach(item => { item.disabled = false; }));
+    }
     return;
   }
   if (b.dataset.open) { guarded(() => move(atRecord(b.dataset.open), b.dataset.open)); return; }

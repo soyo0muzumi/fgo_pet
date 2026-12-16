@@ -93,15 +93,25 @@ function draw(options = {}) {
   );
   const sendButton = $('#send');
   const writing = working();
+  field.readOnly = writing && !!active.fileDelivery;
   sendButton.textContent = writing ? '■' : '印';
   label(sendButton, writing ? '停笔' : '落款发送');
   sendButton.classList.toggle('writing', writing);
-  sendButton.disabled = !state.caps.canSendLetter || (writing ? !state.runId : !field.value.trim() || pending() || changingImage);
+  updateComposerState();
 
   renderImageTray();
+  renderAttachmentProgress(active);
   renderPager(book);
   syncApprovalTimer();
   StageHost.refreshRegions?.();
+}
+
+function updateComposerState() {
+  const active = current();
+  const sendButton = $('#send');
+  if (!active || !sendButton) return;
+  const writing = working();
+  sendButton.disabled = !state.caps.canSendLetter || (writing ? !state.runId : !field.value.trim() || pending() || changingImage);
 }
 
 function letterStack() {
@@ -207,6 +217,12 @@ document.addEventListener('click', async event => {
       await animateLetterTurn('next', () => { state.viewing = null; draw({ reset: true }); });
       field.focus();
       break;
+    case 'shareLetter':
+      try {
+        const result = await StageHost.call('share.page', { entries: shown()?.turns?.length || 0 }, null);
+        if (result?.saved) notify('已保存匿名分享图');
+      } catch { notify('分享图未能保存'); }
+      break;
     case 'continueLetter': await changeLetter('letter.history.continue', state.viewing); break;
     case 'clearTopic':
       state.topic = null;
@@ -246,9 +262,9 @@ field.oninput = () => {
   if (!book) return;
   book.draft = field.value;
   autoSizeDraft();
+  updateComposerState();
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => StageHost.call('letter.draft', { letterId: book.id, text: book.draft }).catch(() => {}), 180);
-  draw();
 };
 pageEl.addEventListener('click', event => {
   if (state.viewing || window.getSelection()?.toString()) return;
@@ -282,7 +298,8 @@ document.addEventListener('keydown', event => {
   }
   if (event.key === 'Escape') {
     if ($('#zoomOverlay').classList.contains('is-open')) { closeZoom(); return; }
-    if (document.activeElement !== field && envelope.dataset.state !== 'folded') showProp('folded');
+    if (document.activeElement === field) { field.blur(); return; }
+    if (envelope.dataset.state !== 'folded') showProp('folded');
     return;
   }
   if (envelope.dataset.state === 'open' && !$('#zoomOverlay').classList.contains('is-open')) {

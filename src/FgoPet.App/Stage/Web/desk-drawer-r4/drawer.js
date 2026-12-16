@@ -1,15 +1,35 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
-const drawer = $('#drawer'), slots = $('#slots'), ear = $('#ear');
+const work = $('#work'), drawer = $('#drawer'), slots = $('#slots'), ear = $('#ear'), earMenu = $('#earMenu');
 const names = { focus:'专注', todo:'待办', chat:'信笺', journal:'手记', settings:'设置' };
 let side = 'left', expanded = true, compact = false, taken = new Set(), slotDrag, slide = 0;
+let msgTimer = 0, slideHideTimer = 0, regionUntil = 0, regionTracking = false, tempExpandedForDrop = false;
+
+function showMessage(text) {
+  clearTimeout(msgTimer);
+  const message = $('#message');
+  message.textContent = text || '';
+  if (text) msgTimer = setTimeout(() => { message.textContent = ''; }, 2400);
+}
+
+function trackDrawerRegions(ms) {
+  StageHost.refreshRegions();
+  if (StageHost.motion.matches) return;
+  regionUntil = Math.max(regionUntil, performance.now() + ms);
+  if (regionTracking) return;
+  regionTracking = true;
+  const tick = now => {
+    StageHost.refreshRegions();
+    regionTracking = now < regionUntil;
+    if (regionTracking) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 
 function call(type, payload, onError) {
   return StageHost.call(type, payload).catch(() => {
     onError?.();
-    const message = $('#message');
-    message.textContent = '暂时不可用';
-    setTimeout(() => { message.textContent = ''; }, 1800);
+    showMessage('暂时不可用');
   });
 }
 
@@ -31,7 +51,7 @@ function occupancy(items) {
   }
 }
 
-function size() {
+function size(keepVisible = false) {
   const [width, height] = drawerDesign.open;
   const [closedWidth, closedHeight] = drawerDesign.closed;
   const scale = Math.min(1, innerHeight / height, compact ? innerWidth / closedWidth : innerWidth / width);
@@ -41,7 +61,8 @@ function size() {
   const offset = Math.min(wood * scale, Math.max(0, (expanded ? 0 : wood * scale) - slide));
   const direction = side === 'right' ? 1 : -1;
   const x = anchor + direction * offset;
-  drawer.hidden = !open;
+  if (open || keepVisible) drawer.hidden = false;
+  else drawer.hidden = true;
   place(drawer, [x + (side === 'right' ? closedWidth * scale : 0), (innerHeight - height * scale) / 2, wood, height]);
   drawer.style.transform = 'scale(' + scale + ')';
   const handleLeft = open
@@ -49,9 +70,10 @@ function size() {
     : side === 'right' ? innerWidth - closedWidth * scale : 0;
   place(ear, [handleLeft, (innerHeight - closedHeight * scale) / 2, closedWidth, closedHeight]);
   ear.style.transform = 'scale(' + scale + ')';
-  ear.setAttribute('aria-expanded', String(open));
+  ear.setAttribute('aria-expanded', String(!compact && expanded));
   StageTips.setHelpVisible(!compact && expanded);
   if (compact || !expanded) StageTips.hideLocal();
+  if (compact || !expanded) closeEarMenu();
   StageTips.reposition();
 }
 
@@ -112,9 +134,34 @@ function build() {
 }
 
 function setExpanded(value, animate = true) {
-  if (expanded === value) { size(); return; }
+  clearTimeout(slideHideTimer);
+  if (expanded === value) {
+    work.classList.remove('sliding');
+    size();
+    return;
+  }
+  const willSlide = animate && !compact && !StageHost.motion.matches;
+  work.classList.toggle('sliding', willSlide);
+  if (willSlide && !value) {
+    drawer.hidden = false;
+    void drawer.offsetWidth;
+  }
   expanded = value;
-  size();
+  if (willSlide && value) {
+    expanded = false;
+    size(true);
+    void drawer.offsetWidth;
+    expanded = true;
+  }
+  size(willSlide && !value);
+  if (willSlide) {
+    trackDrawerRegions(260);
+    slideHideTimer = setTimeout(() => {
+      work.classList.remove('sliding');
+      if (!expanded || compact) drawer.hidden = true;
+      StageHost.refreshRegions();
+    }, 255);
+  }
   if (!expanded) StageTips.complete('drawer.first');
   if (animate && expanded) call('character.action', { id: 'walk-drawer' });
 }
@@ -168,9 +215,17 @@ function wireSlot(button) {
   };
 }
 
-let handleDrag, ignoreHandleClick = false;
+let handleDrag, ignoreHandleClick = false, vMoveFrame = 0, vPendingDy = 0;
+function flushVerticalMove(persist = false) {
+  vMoveFrame = 0;
+  const dy = vPendingDy;
+  vPendingDy = 0;
+  if (dy || persist) call('drawer.move', persist ? { dy, persist: true } : { dy });
+}
 function beginHandle(e) {
   if (e.button !== 0 || e.target.closest('.slot')) return;
+  closeEarMenu();
+  work.classList.remove('sliding');
   e.currentTarget.setPointerCapture(e.pointerId);
   handleDrag = { x:e.screenX, y:e.screenY, lastY:e.screenY, mode:e.currentTarget === drawer ? 'v' : null };
   ignoreHandleClick = false;
@@ -185,7 +240,10 @@ function moveHandle(e) {
   if (handleDrag.mode === 'v') {
     const step = e.screenY - handleDrag.lastY;
     handleDrag.lastY = e.screenY;
-    if (step) call('drawer.move', { dy:step });
+    if (step) {
+      vPendingDy += step;
+      if (!vMoveFrame) vMoveFrame = requestAnimationFrame(() => flushVerticalMove(false));
+    }
   } else {
     slide = dx * (side === 'left' ? 1 : -1);
     size();
@@ -195,6 +253,11 @@ function endHandle(e) {
   if (!handleDrag) return;
   const motion = handleDrag.mode;
   handleDrag = null;
+  if (motion === 'v') {
+    cancelAnimationFrame(vMoveFrame);
+    flushVerticalMove(e.type === 'pointerup');
+    return;
+  }
   const offset = slide;
   slide = 0;
   setExpanded(motion === 'h' && e.type === 'pointerup'
@@ -206,10 +269,54 @@ for (const handle of [ear, drawer]) {
   handle.onpointermove = moveHandle;
   handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = endHandle;
 }
-ear.onclick = () => { if (!ignoreHandleClick) setExpanded(!expanded); ignoreHandleClick = false; };
-ear.oncontextmenu = event => { event.preventDefault(); call(event.shiftKey ? 'drawer.collect' : 'drawer.side'); };
+function closeEarMenu() {
+  if (!earMenu.hidden) {
+    earMenu.hidden = true;
+    StageHost.refreshRegions();
+  }
+}
+function openEarMenu() {
+  const rect = ear.getBoundingClientRect();
+  earMenu.hidden = false;
+  const menuW = earMenu.offsetWidth || 120;
+  const menuH = earMenu.offsetHeight || 68;
+  const left = side === 'right'
+    ? Math.max(4, rect.left - menuW - 6)
+    : Math.min(innerWidth - menuW - 4, rect.right + 6);
+  const top = Math.max(4, Math.min(innerHeight - menuH - 4, rect.top + (rect.height - menuH) / 2));
+  earMenu.style.left = left + 'px';
+  earMenu.style.top = top + 'px';
+  StageHost.refreshRegions();
+}
+ear.onclick = () => {
+  closeEarMenu();
+  if (ignoreHandleClick) { ignoreHandleClick = false; return; }
+  if (compact) { showMessage('边缘空间被道具占用，移开或先收纳即可展开'); return; }
+  setExpanded(!expanded);
+};
+ear.oncontextmenu = event => {
+  event.preventDefault();
+  if (event.shiftKey) { closeEarMenu(); call('drawer.collect'); return; }
+  if (earMenu.hidden) openEarMenu();
+  else closeEarMenu();
+};
+earMenu.addEventListener('click', event => {
+  const item = event.target.closest('button[data-act]');
+  if (!item) return;
+  closeEarMenu();
+  if (item.dataset.act === 'side') call('drawer.side');
+  else if (item.dataset.act === 'collect') call('drawer.collect');
+});
+document.addEventListener('pointerdown', event => {
+  if (!earMenu.hidden && !event.target.closest('#earMenu, #ear')) closeEarMenu();
+});
 document.addEventListener('keydown', event => {
-  if (event.altKey && event.code === 'KeyD') { event.preventDefault(); setExpanded(!expanded); }
+  if (event.key === 'Escape' && !earMenu.hidden) { event.preventDefault(); closeEarMenu(); return; }
+  if (event.altKey && event.code === 'KeyD') {
+    event.preventDefault();
+    if (compact) { showMessage('边缘空间被道具占用，移开或先收纳即可展开'); return; }
+    setExpanded(!expanded);
+  }
 });
 addEventListener('resize', size);
 StageTips.init({
@@ -235,8 +342,16 @@ StageHost.on('drawer.placement', e => {
 StageHost.on('drawer.occupancy', e => occupancy(e.open));
 StageHost.on('drawer.journalUnread', e => drawer.toggleAttribute('data-journal-unread', e.unread === true));
 StageHost.on('drawer.dropTarget', e => {
-  drawer.classList.toggle('drop-target', !!e.active);
-  if (e.active) setExpanded(true, false);
+  const active = !!e.active;
+  drawer.classList.toggle('drop-target', active);
+  ear.classList.toggle('drop-target', active);
+  if (active && !expanded && !compact) {
+    tempExpandedForDrop = true;
+    setExpanded(true, false);
+  } else if (!active && tempExpandedForDrop) {
+    tempExpandedForDrop = false;
+    setExpanded(false, true);
+  }
 });
 build();
-StageHost.ready(['#ear', '#drawer']);
+StageHost.ready(['#ear', '#drawer', '#earMenu']);
