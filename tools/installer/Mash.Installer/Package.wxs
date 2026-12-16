@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Mash Desktop" Manufacturer="Mash Desktop" Version="$(var.ProductVersion)"
+           UpgradeCode="C9F75115-0852-4795-B84A-05FEF17A9F45" Scope="perUser" Codepage="65001">
+    <SummaryInformation Description="Mash Desktop for Windows x64" />
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of Mash Desktop is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="MashPrograms" Name="Programs">
+        <Directory Id="MashInstall" Name="Mash Desktop" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="MashMenu" Guid="B049DE45-18A2-4BE1-BD58-8F3F9C87C96E">
+        <Shortcut Id="MashShortcut" Name="Mash Desktop" Target="[MashInstall]Mash.exe"
+                  WorkingDirectory="MashInstall" />
+        <RegistryValue Root="HKCU" Key="Software\MashDesktop\Installer" Name="Menu"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Desktop" Title="Mash Desktop" Level="1">
+      <ComponentGroupRef Id="MashFiles" />
+      <ComponentRef Id="MashMenu" />
+    </Feature>
+  </Package>
+</Wix>
