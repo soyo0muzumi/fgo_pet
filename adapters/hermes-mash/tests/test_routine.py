@@ -153,8 +153,10 @@ class RoutineTests(TestCase):
             search.assert_not_called()
             self.assertEqual(self.take(SUN.replace(hour=21, minute=0), read_options(self.root)).kind, "interest")
 
-    def test_diary_and_week_sync_without_new_model_or_duplicate(self):
+    def test_diary_and_week_sync_with_shared_writer_without_duplicate(self):
         adapter = self.adapter()
+        adapter.diary_generator = AsyncMock()
+        adapter.diary_generator.generate.return_value = "今天给草稿留了二十五分钟。"
         with patch("hermes_mash.personal.activity", return_value={"todayMinutes": 25, "completedToday": []}):
             monday = SUN - timedelta(days=6)
             self.complete(adapter.run_due(ROLE, monday.replace(hour=22)))
@@ -162,13 +164,16 @@ class RoutineTests(TestCase):
             self.complete(adapter.run_due(ROLE, SUN.replace(hour=21)))
         entries = self.state.entries(ROLE)
         self.assertEqual([r["id"] for r in entries], ["diary_2026-12-07", "week_2026-12-13"])
-        self.assertIn("25", entries[0]["bodyMarkdown"])
+        self.assertEqual(entries[0]["bodyMarkdown"], "今天给草稿留了二十五分钟。")
+        adapter.diary_generator.generate.assert_awaited_once()
         self.assertEqual(adapter.client.request.await_count, 2)
 
     def test_write_motion_requires_successful_sync_and_real_activity(self):
         for index, (minutes, failure, expected) in enumerate([(0, False, []), (25, True, ["sync-snapshot"]),
                                                             (25, False, ["sync-snapshot", "perform"])]):
             adapter = self.adapter()
+            adapter.diary_generator = AsyncMock()
+            adapter.diary_generator.generate.return_value = "写下了一小段。"
             adapter.persona = {"actions": ["write_journal"]}
             if failure:
                 adapter.client.request.side_effect = OSError

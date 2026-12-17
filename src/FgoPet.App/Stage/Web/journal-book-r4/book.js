@@ -2,11 +2,11 @@
 const $ = s => document.querySelector(s);
 const safe = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const library = new Map();
-const view = { role: 'active', chapter: 'diary', filter: 'all', spread: 0, last: {}, offline: false };
+const view = { role: 'active', chapter: 'memo', filter: 'all', spread: 0, last: {}, offline: false };
 let correctionBusy = false;
 let records = [], leaves = [], contents = [], indexSize = 1, indexSheets = 1, editor = null, composing = false, noticeTimer, frameTick;
 
-const roleData = () => { if (!library.has(view.role)) library.set(view.role, { diary: [], memo: [], topics: [] }); return library.get(view.role); };
+const roleData = () => { if (!library.has(view.role)) library.set(view.role, { memo: [], topics: [] }); return library.get(view.role); };
 const all = () => roleData()[view.chapter];
 const mark = (a, t, extra = '') => '<button type="button" data-action="' + a + '" ' + extra + '>' + safe(t) + '</button>';
 const number = n => 'p.' + String(n).padStart(2, '0');
@@ -45,27 +45,7 @@ function memoStatusLabel(r) {
   if (r.verificationStatus === 'pending_sync') return '待同步至大脑';
   return '自动备忘';
 }
-function renderSticker(stickerId) {
-  if (!stickerId) return '';
-  const st = stickers[stickerId] || { label: stickerId, src: null };
-  if (st.src) return '<figure class="diary-sticker"><img src="' + safe(st.src) + '" alt="' +
-    safe(st.label) + '"><figcaption>' + safe(st.label) + '</figcaption></figure>';
-  return '<span class="sticker-fallback">〔' + safe(st.label) + '〕</span>';
-}
 function card(r, text, continued, last) {
-  if (view.chapter === 'diary') {
-    const media = !continued ? (
-      (r.imageAssetOrUrl ? '<figure class="diary-illus"><img src="' + safe(r.imageAssetOrUrl) + '" alt="' + safe(r.title) + '"></figure>' : '')
-      + renderSticker(r.stickerId)
-    ) : '';
-    return '<article class="entry diary-entry" data-record="' + safe(r.id) + '">'
-      + '<div class="dateline"><span class="flag mood-' + safe(r.mood || 'calm') + '">' + safe(r.moodLabel || '随笔') + '</span><small class="micro">' + safe(r.stamp) + (continued ? '　/　续页' : '') + '</small></div>'
-      + '<h2>' + safe(r.title) + '</h2>'
-      + '<p class="prose">' + safe(text) + '</p>'
-      + media
-      + (last ? '<div class="meta">共同日记 · ' + safe(people[view.role].name) + '手记</div>' : '<small class="micro">接下页 →</small>')
-      + '</article>';
-  }
   if (view.chapter === 'memo') {
     const st = memoStatusLabel(r);
     const oldClaim = last && r.originalClaim ? '<p class="old-claim"><s>原记：' + safe(r.originalClaim) + '</s></p>' : '';
@@ -84,7 +64,7 @@ function card(r, text, continued, last) {
     + '<div class="dateline"><span class="flag platform-' + safe(r.platform || 'web') + '">' + safe(r.platformLabel || r.platform) + '</span><small class="micro">' + safe(r.stamp) + (continued ? '　/　续页' : '') + '</small></div>'
     + '<h2>' + safe(r.title) + '</h2>'
     + '<p class="prose">' + safe(text) + '</p>'
-    + (last ? '<blockquote class="topic-note">' + safe(people[view.role].name) + '的批注：' + safe(r.note) + '</blockquote>'
+    + (last ? (r.note ? '<blockquote class="topic-note">' + safe(people[view.role].name) + '的批注：' + safe(r.note) + '</blockquote>' : '')
       + '<div class="meta">来源 · ' + safe(r.sourceTitle) + '（' + safe(sourceHost) + '）</div>'
       + (view.mirror ? '' : '<div class="actions topic-actions">' + mark('discuss', '拿去信笺聊聊', 'class="topic-discuss" title="用信封印章打开信笺"') + mark('open-source', '打开原文', 'class="topic-source" title="用邮戳打开原文"') + '</div>')
       + (view.canFeedback ? '<div class="actions">' + mark('feedback', '继续关注', 'data-choice="more"') + mark('feedback', '不感兴趣', 'data-choice="less"') + '</div>' : '')
@@ -142,7 +122,6 @@ function measure() {
   probe.remove();
 }
 function rowDot(r) {
-  if (view.chapter === 'diary') return r.stickerId ? '✦' : '◇';
   if (view.chapter === 'memo') {
     if (r.verificationStatus === 'pending_sync') return '●';
     if (r.verificationStatus === 'user_corrected') return '✓';
@@ -155,9 +134,7 @@ function indexRow(r, n) {
   return '<button type="button" class="index-row ' + safe(cls) + '" data-open="' + safe(r.id) + '"><span class="dot">' + rowDot(r) + '</span><strong>' + safe(r.title) + '</strong><i></i><small>' + number(n) + '</small></button>';
 }
 function indexHTML(items, real = true) {
-  const legend = view.chapter === 'diary'
-    ? '✦ 含贴纸/插图　　◇ 图文日记'
-    : view.chapter === 'memo'
+  const legend = view.chapter === 'memo'
       ? '✓ ' + people[view.role].address + '已纠正　　● 待同步至大脑　　◇ 自动备忘'
       : '✧ 每日巡检剪报 · 可直接拿去信笺聊聊';
   return '<div class="index-page"><span class="section-label">TABLE OF CONTENTS</span><div class="index-head"><h2>本章目录</h2><i>Index</i></div>'
@@ -168,9 +145,7 @@ function indexHTML(items, real = true) {
 function overview() {
   const c = chapters[view.chapter], data = all();
   let stats;
-  if (view.chapter === 'diary') {
-    stats = [[data.length, '篇手记'], [data.filter(r => r.stickerId).length, '枚贴纸']];
-  } else if (view.chapter === 'memo') {
+  if (view.chapter === 'memo') {
     stats = [
       [data.length, '条备忘'],
       [data.filter(r => r.verificationStatus === 'user_corrected').length, '已纠正'],
@@ -264,9 +239,8 @@ function move(to, id) {
 }
 function turn(delta) { if (view.spread + delta < 0 || view.spread + delta > lastSpread()) return; guarded(() => move(view.spread + delta)); }
 function route(ch, filter = 'all') {
-  void StageTips.complete('journal.memo');
   const mapped = ch === 'memory' || ch === 'understanding' ? 'memo' : ch;
-  view.chapter = Object.hasOwn(chapters, mapped) ? mapped : 'diary';
+  view.chapter = mapped === 'topics' ? 'topics' : 'memo';
   view.filter = view.chapter === 'memo' ? filter : 'all';
   view.spread = 0;
   layout();
@@ -367,7 +341,7 @@ function setBookOpen(open, animate = false) {
     StageHost.propSound();
     (open ? $('#tabs [aria-current=true]') : $('#open-book'))?.focus({ preventScroll: true });
     StageHost.call('prop.state', { state: table.dataset.state }).catch(() => notice('手记状态暂未同步'));
-    if (open) void StageTips.trigger('journal.memo');
+    if (open && view.chapter === 'memo') void StageTips.trigger('journal.memo');
   }
   if (changed && animate && !StageHost.motion.matches && closedRect.width > 0 && bookRect.width > 0) {
     table.dataset.motion = open ? 'opening' : 'closing';
@@ -453,7 +427,10 @@ Object.keys(chapters).forEach(id => {
   b.innerHTML = '<span>' + chapters[id].name + '</span>';
   b.setAttribute('aria-label', chapters[id].title);
   b.dataset.chapter = id;
-  b.onclick = () => guarded(() => route(id));
+  b.onclick = () => guarded(() => {
+    if (view.chapter === 'memo') void StageTips.complete('journal.memo');
+    route(id);
+  });
   $('#tabs').append(b);
 });
 for (const catchButton of document.querySelectorAll('.cover-edge,.spine-catch')) catchButton.onclick = closeBook;

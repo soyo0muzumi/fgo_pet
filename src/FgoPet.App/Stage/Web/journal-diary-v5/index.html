@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN" data-journal-reader>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>玛修的日记</title>
+  <link rel="stylesheet" href="../shared-r4/fonts/fonts.css">
+  <link rel="stylesheet" href="reader.css">
+  <script defer src="layout.js"></script>
+  <script defer src="../shared-r4/host.js"></script>
+  <link rel="stylesheet" href="../shared-r4/tips.css">
+  <script defer src="../shared-r4/tips.js"></script>
+  <script defer src="desktop-reader.js"></script>
+  <script defer src="pagination.js"></script>
+  <script defer src="reader.js"></script>
+</head>
+<body>
+<main class="stage-area">
+      <section id="book-stage" class="book-stage" data-mode="closed" aria-label="手记交互书本">
+        <div class="stage-wrap" id="stage-wrap">
+          <div class="stage-canvas" id="stage-canvas">
+            <div id="reader-book-region"></div><div id="reader-status" role="status"></div>
+            <!-- Z1: Independent interactive ribbon layers -->
+            <img class="layer ribbon-layer ribbon-index" id="closed-rib-index-img" src="layers/closed-ribbon-index.png" alt="" draggable="false">
+            <img class="layer ribbon-layer ribbon-reading" id="closed-rib-reading-img" src="layers/closed-ribbon-reading.png" alt="" draggable="false">
+            <img class="layer ribbon-layer ribbon-index" id="open-rib-index-img" src="layers/open-ribbon-index.png" alt="" draggable="false" hidden>
+            <img class="layer ribbon-layer ribbon-reading" id="open-rib-reading-img" src="layers/open-ribbon-reading.png" alt="" draggable="false" hidden>
+
+            <!-- Z2: Static high-resolution book layers -->
+            <img class="layer book-layer" id="closed-cover-img" src="layers/closed-cover.png" alt="闭合的烟紫灰布面日记本，带有双菱刺绣、黄铜护角与按扣搭扣" draggable="false">
+            <img class="layer book-layer" id="open-spread-img" src="layers/open-spread.png" alt="平摊展开的暖象牙方格手记双页" draggable="false" hidden>
+
+            <!-- Z5: Live typography & interactive page planes aligned to Blender left/right reading planes -->
+            <div class="page-plane page-left" id="page-left" aria-label="左页内容" hidden></div>
+            <div class="page-plane page-right" id="page-right" aria-label="右页内容" hidden></div>
+
+            <!-- Z12: Real Blender open/close & curved 3D page-turn animation frame player -->
+            <img class="layer anim-layer" id="anim-player" alt="" draggable="false" hidden>
+
+            <!-- Closed state hotspots -->
+            <button type="button" class="hit cover-open-hit" id="cover-open-hit" aria-label="翻开日记本封面"></button>
+            <button type="button" class="hit clasp-hit" id="clasp-open-hit" aria-label="解开黄铜搭扣并翻开手记"></button>
+            <button type="button" class="hit ribbon-hit" id="closed-rib-index-hit" aria-label="蔷薇色丝带，回到上次阅读处"></button>
+            <button type="button" class="hit ribbon-hit" id="closed-rib-reading-hit" aria-label="香槟金丝带，翻至月历"></button>
+
+            <!-- Open state hotspots -->
+            <button type="button" class="hit edge-hit edge-prev" id="prev-page-hit" aria-label="翻到上一跨页" hidden>
+              <span aria-hidden="true">‹</span>
+            </button>
+            <button type="button" class="hit edge-hit edge-next" id="next-page-hit" aria-label="翻到下一跨页" hidden>
+              <span aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="hit clasp-close-hit" id="clasp-close-hit" aria-label="扣回搭扣并合上书本" hidden></button>
+            <button type="button" class="hit ribbon-hit" id="open-rib-index-hit" aria-label="蔷薇色丝带，回到上次阅读处" hidden></button>
+            <button type="button" class="hit ribbon-hit" id="open-rib-reading-hit" aria-label="香槟金丝带，翻至月历" hidden></button>
+          </div>
+        </div>
+      </section>
+
+</main>
+<dialog id="card-lightbox" closedby="any" aria-labelledby="lightbox-title">
+  <h1 id="lightbox-title" hidden>照片</h1>
+  <div id="lightbox-body"></div>
+  <p class="lightbox-caption"></p>
+</dialog>
+</body>
+</html>

@@ -27,6 +27,7 @@
     "patrol": {
       "type": "object",
       "properties": {
+        "generation_profile": {"$ref": "#/properties/generation_profile"},
         "enabled": {"type": "boolean", "default": true},
         "cron": {"type": "string", "default": "0 9 * * *"},
         "catch_up_on_startup": {"type": "boolean", "default": true},

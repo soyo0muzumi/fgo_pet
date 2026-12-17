@@ -11,6 +11,51 @@ public sealed class StageOfflineMirrorTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "fgo-mirror-test-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public void Journal_seen_receipts_are_per_chapter_and_version_and_keep_legacy_progress()
+    {
+        var store = new StageOfflineMirrors(root);
+        JsonElement Row(string id, string chapter, int minutes) => JsonSerializer.SerializeToElement(new
+        {
+            id, chapter, roleId = Role, title = "Fixture", bodyMarkdown = "Text", updatedAtUtc = Now.AddMinutes(minutes)
+        });
+        store.ReplaceJournal(Role, [Row("d", "diary", 0), Row("t", "topics", 0)]);
+        File.WriteAllText(Path.Combine(root, "profile", Role, "journal-read.json"), JsonSerializer.Serialize(new { through = Now }));
+        Assert.False(store.HasUnreadJournal(Role));
+        store.ReplaceJournal(Role, [Row("d", "diary", 1), Row("t", "topics", 2), Row("week_2026-12-11", "diary", 3)]);
+        Assert.True(store.MarkJournalEntryRead(Role, "diary", "d", Now.AddMinutes(1)));
+        Assert.False(store.HasUnreadJournal(Role, "diary"));
+        Assert.True(store.HasUnreadJournal(Role, "topics"));
+        Assert.False(store.MarkJournalEntryRead(Role, "topics", "t", Now));
+        Assert.False(store.MarkJournalEntryRead(Role, "diary", "t", Now.AddMinutes(2)));
+        Assert.True(store.MarkJournalEntryRead(Role, "topics", "t", Now.AddMinutes(2)));
+        Assert.False(new StageOfflineMirrors(root).HasUnreadJournal(Role));
+        store.UpdateJournal(Role, Row("d", "diary", 4));
+        Assert.True(store.HasUnreadJournal(Role, "diary"));
+        Assert.False(store.HasUnreadJournal(Role, "topics"));
+    }
+
+    [Theory]
+    [InlineData(500)]
+    [InlineData(501)]
+    [InlineData(1000)]
+    public void Mixed_chapter_capacity_preserves_newest_entries_and_rejects_oversized_snapshots(int count)
+    {
+        var store = new StageOfflineMirrors(root).ForBackend("hermes");
+        var rows = Enumerable.Range(0, 1001).Select(i => JsonSerializer.SerializeToElement(new
+        {
+            id = "fixture_" + i, roleId = Role, chapter = i % 2 == 0 ? "diary" : "topics",
+            title = "Fixture", bodyMarkdown = "Text", updatedAtUtc = Now.AddMinutes(i)
+        })).ToArray();
+        store.ReplaceJournal(Role, rows[..count]);
+        Assert.Equal(500, store.ReadJournal(Role).Count);
+        Assert.Equal(250, store.ReadJournal(Role, "diary").Count);
+        Assert.Throws<ArgumentException>(() => store.ReplaceJournal(Role, rows));
+        var reopened = new StageOfflineMirrors(root).ForBackend("hermes").ReadJournal(Role);
+        Assert.Equal("fixture_" + (count - 1), reopened.First().GetProperty("id").GetString());
+        Assert.Equal("fixture_" + (count - 500), reopened.Last().GetProperty("id").GetString());
+    }
+
+    [Fact]
     public void Letter_mirror_accepts_ordered_authority_updates_and_preserves_branch_lineage()
     {
         var store = new StageOfflineMirrors(root);

@@ -14,9 +14,6 @@ textarea{width:100%;min-height:66px;height:clamp(68px,20cqh,150px);resize:none;s
 @media(prefers-reduced-motion:reduce){*,*::after{animation-duration:0s!important;transition:none!important}}
 .entry[data-record]{display:flex;flex-direction:column}.copy>.entry[data-record]{min-height:100%}.entry .meta{margin-top:auto}.dateline{display:flex;align-items:center;justify-content:space-between}.entry .meta:before{content:"✥";float:right;color:var(--foil);font-size:16px}
 .source-group{font:600 13px var(--serif);letter-spacing:.1em;margin:9px 0 0;color:var(--foil)}.plate{font:54px/1.6 var(--serif)}
-.diary-illus{margin:6px 0;padding:8px;border:1px solid var(--rule);background:color-mix(in srgb,var(--shade) 40%,var(--paper));text-align:center}.diary-illus img{max-height:76px;width:auto;display:block;margin:0 auto}
-.diary-sticker{display:inline-flex;align-items:center;gap:6px;margin:4px 0 6px;padding:3px 9px;border:1px dashed var(--foil);border-radius:4px;font-size:12px;color:var(--foil)}.diary-sticker img{width:24px;height:24px}
-.sticker-fallback{display:inline-block;margin:4px 0 6px;padding:2px 8px;border:1px dashed var(--line);font-size:12px;color:var(--sub)}
 .old-claim{margin:0 0 6px;font-size:12px;color:var(--sub)}
 .flag.status-user_corrected{color:#2d5c40;border-color:#2d5c40}.flag.status-pending_sync{color:var(--wine);border-color:var(--wine)}
 [data-theme=dark] .flag.status-user_corrected{color:#a8dbb8;border-color:#a8dbb8}
@@ -46,7 +43,6 @@ textarea{width:100%;min-height:66px;height:clamp(68px,20cqh,150px);resize:none;s
 #tabs {position:absolute;z-index:3;left:92.2%;top:15%;width:8%;height:53%;display:grid;align-content:space-between;pointer-events:none}
 #tabs button {position:relative;width:min(100%,83px);aspect-ratio:1;pointer-events:auto;
   background:var(--tab-image) center/100% 100% no-repeat;transition:translate 180ms ease,filter 180ms ease}
-#tabs button[data-chapter=diary] {--tab-image:url(layers/journal-tab-memory.png);--tab-face:#eca4ae}
 #tabs button[data-chapter=memo] {--tab-image:url(layers/journal-tab-understanding.png);--tab-face:#f1cc7b}
 #tabs button[data-chapter=topics] {--tab-image:url(layers/journal-tab-topics.png);--tab-face:#a1c9c0}
 #tabs button span {position:absolute;top:33%;left:31%;right:8%;height:37%;display:grid;place-items:center;color:#472637;

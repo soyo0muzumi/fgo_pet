@@ -103,7 +103,7 @@ def test_patrol_exact_tools_offline_and_injected_pages(tmp_path):
             search = AsyncMock()
             extract = AsyncMock()
             generator.generate.return_value = '{"tool":"terminal","query":"synthetic topic"}'
-            context = {"staticTopics": ["fixture"]}
+            context = {"memory": ["fixture"]}
             assert not await explore(generator, desk, context, search=search, extract=extract)
             search.assert_not_called()
             generator.generate.return_value = "{}"
@@ -135,6 +135,44 @@ def test_patrol_exact_tools_offline_and_injected_pages(tmp_path):
     asyncio.run(case())
 
 
+
+def test_subscription_searches_without_selection_and_keeps_unread_clipping(tmp_path):
+    async def case():
+        stage = StageMock(tmp_path)
+        state = State(tmp_path / "state")
+        url = "https://example.com/fixture"
+        async with host(stage.app) as base:
+            stage.endpoint(base)
+            desk = make_server(tmp_path, state, ROLE, patrol=True)
+            generator = AsyncMock()
+            generator.generate.return_value = "{}"
+            search = AsyncMock(return_value=[])
+            extract = AsyncMock(return_value=[{"url": url, "error": "blocked"}])
+            context = {"staticTopics": ["fixture updates"], "memory": ["private fixture"]}
+            assert not await explore(generator, desk, context, search=search, extract=extract)
+            search.assert_awaited_once_with("fixture updates")
+            extract.assert_not_awaited()
+            assert state.entries(ROLE) == []
+
+            search.return_value = [
+                {"url": "http://127.0.0.1/private", "title": "unsafe"},
+                {"url": url, "title": "Fixture release", "description": "The release adds a new export option."},
+            ]
+            assert await explore(generator, desk, context, search=search, extract=extract)
+            generator.generate.assert_not_awaited()
+            extract.assert_awaited_once_with([url])
+            entry, = state.entries(ROLE)
+            assert entry["chapter"] == "topics" and entry["source"]["url"] == url
+            assert "未读正文" in entry["title"]
+            assert "Fixture release" in entry["bodyMarkdown"] + entry["title"]
+            assert "The release adds a new export option." in entry["bodyMarkdown"]
+            route, _ = stage.events.get_nowait()
+            assert route == "journal/entries" and stage.events.empty()
+            assert not await explore(generator, desk, context, search=search, extract=extract)
+            assert len(state.entries(ROLE)) == 1
+    asyncio.run(case())
+
+
 def test_patrol_uses_one_attempt_per_local_day_and_bounded_worker(tmp_path, monkeypatch):
     invoke = AsyncMock(side_effect=TimeoutError)
     monkeypatch.setattr("hermes_mash.patrol.worker", invoke)
@@ -152,7 +190,7 @@ def test_patrol_uses_one_attempt_per_local_day_and_bounded_worker(tmp_path, monk
     asyncio.run(case())
 
 
-def test_diary_uses_redacted_grounding_stickers_and_once_only_fallback(tmp_path, monkeypatch):
+def test_diary_uses_redacted_grounding_without_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr("hermes_mash.state.utcnow", lambda: NOW.isoformat())
     state = State(tmp_path)
     state.bootstrap(ROLE, CHANNEL, LETTER)
@@ -172,7 +210,7 @@ def test_diary_uses_redacted_grounding_stickers_and_once_only_fallback(tmp_path,
 
     async def case():
         generator = AsyncMock()
-        generator.generate.return_value = "[[mash-sticker:fixture]]\n" + body
+        generator.generate.return_value = body
         result = await asyncio.gather(save_diary(state, ROLE, NOW, facts, generator),
                                       save_diary(state, ROLE, NOW, facts, generator))
         assert sorted(result) == [False, True] and generator.generate.await_count == 1
@@ -182,10 +220,47 @@ def test_diary_uses_redacted_grounding_stickers_and_once_only_fallback(tmp_path,
         assert context["memoryCorrections"][0]["correctedFact"] == "昨晚已准备"
         assert "test@example.org" not in str(context) and "private" not in str(context)
         generated, = state.entries(ROLE)
-        assert generated["bodyMarkdown"] == body and generated["stickerId"] == "fixture"
+        assert generated["bodyMarkdown"] == body and generated.get("stickerId") is None and not generated.get("visualId")
         generator.generate.return_value = None
-        assert await save_diary(state, ROLE, NOW + timedelta(days=1), facts, generator)
-        assert "25 分钟" in state.entries(ROLE)[-1]["bodyMarkdown"]
+        assert not await save_diary(state, ROLE, NOW + timedelta(days=1), facts, generator)
+        assert state.entries(ROLE) == [generated]
+    asyncio.run(case())
+
+
+
+def test_diary_explicit_skip_does_not_leave_a_count_template(tmp_path):
+    async def case():
+        state = State(tmp_path)
+        generator = AsyncMock()
+        generator.generate.return_value = "SKIP"
+        facts = {"todayMinutes": 25, "completedToday": []}
+        assert not await save_diary(state, ROLE, NOW, facts, generator)
+        assert State(tmp_path).entries(ROLE) == []
+        assert not await save_diary(State(tmp_path), ROLE, NOW, facts, generator)
+        generator.generate.assert_awaited_once()
+    asyncio.run(case())
+
+
+def test_diary_short_note_and_same_day_supplement_use_one_page(tmp_path):
+    async def case():
+        generator = AsyncMock()
+        first = "先保留旧外壳。"
+        second = "袋口的纸只露一角，别让扣子挡住。"
+        generator.generate.side_effect = [first, second, second, "SKIP"]
+        facts = {"todayMinutes": 25, "completedToday": []}
+        state = State(tmp_path)
+        assert await save_diary(state, ROLE, NOW, facts, generator)
+        original, = state.entries(ROLE)
+        assert original["bodyMarkdown"] == first
+        later = NOW + timedelta(minutes=15)
+        reopened = State(tmp_path)
+        assert await save_diary(reopened, ROLE, later, facts, generator, supplement=True)
+        assert generator.generate.await_args.args[1]["todayDiary"] == first
+        assert not await save_diary(reopened, ROLE, later, facts, generator, supplement=True)
+        assert not await save_diary(reopened, ROLE, later, facts, generator, supplement=True)
+        entry, = reopened.entries(ROLE)
+        assert entry["id"] == original["id"] and entry["createdAtUtc"] == original["createdAtUtc"]
+        assert entry["bodyMarkdown"] == first + "\n\n" + second
     asyncio.run(case())
 
 

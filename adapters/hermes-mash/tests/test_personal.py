@@ -56,11 +56,11 @@ class PersonalDesktopTests(unittest.TestCase):
         # Without a generator this coroutine does local file work only.
         now = datetime.now(timezone.utc)
         facts = {"todayMinutes": 0, "completedToday": []}
-        for expected in (True, False):
+        for expected in (False, False):
             with self.assertRaises(StopIteration) as done:
                 save_diary(reopened, role, now, facts).send(None)
             self.assertEqual(done.exception.value, expected)
-        self.assertEqual(len(state.entries(role)), 1)
+        self.assertEqual(state.entries(role), [])
         state.letter("letter.history.delete", req, "receipt-1")
         self.assertFalse(list((self.root / "hermes-inbox").rglob("*.pdf")))
         self.assertTrue(self.pdf.exists())

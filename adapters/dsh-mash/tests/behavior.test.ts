@@ -31,6 +31,24 @@ function peer(lifetime = new AbortController().signal) {
   return {result, command}
 }
 
+test('legacy memos remain readable but cannot be added, replaced or deleted by desk tools', async () => {
+  const state = makeState()
+  const desk = new Desk(state, () => ({}))
+  const {result} = peer()
+  const request = vi.spyOn(result, 'request').mockResolvedValue(null)
+  const signal = new AbortController().signal
+  const memo = {id: 'old', chapter: 'memo', title: 'Synthetic title', bodyMarkdown: 'Synthetic fact'}
+  state.save(role, 'journal', {entries: {old: memo}, corrections: {}})
+  await expect(desk.run(result, role, 'journal_write', {...memo, id: 'new'}, signal)).rejects.toThrow('INVALID_REQUEST')
+  await expect(desk.run(result, role, 'journal_write', {...memo, chapter: 'topics'}, signal)).rejects.toThrow('MEMO_USER_CONTROLLED')
+  await expect(desk.run(result, role, 'journal_remove', {id: 'old'}, signal)).rejects.toThrow('MEMO_USER_CONTROLLED')
+  expect(() => desk.upsert(role, {...memo, id: 'new'})).toThrow('MEMO_USER_CONTROLLED')
+  expect(await desk.run(result, role, 'journal_list', {chapter: 'memo'}, signal)).toEqual([memo])
+  expect(request).not.toHaveBeenCalled()
+  await desk.run(result, role, 'journal_write', {...memo, id: 'clip', chapter: 'topics'}, signal)
+  expect(request).toHaveBeenCalledOnce()
+})
+
 test('one-shot approval preserves the frozen arguments and rejects wrong revisions and repeats', async () => {
   const {result, command} = peer()
   const approvals = new Approvals()

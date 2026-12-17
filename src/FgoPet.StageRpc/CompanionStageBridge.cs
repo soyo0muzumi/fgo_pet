@@ -5,6 +5,8 @@ using FgoPet.Kernel.Companion;
 
 namespace FgoPet.StageRpc;
 
+public sealed record JournalPosition(string EntryId, int Offset, string? AssetId, string Date, string CalendarMonth);
+
 public sealed record StageRoleIdentity(string RoleId, string MainChannelId, string InitialLetterId,
     string PresentationMode, object Persona);
 
@@ -63,6 +65,39 @@ public sealed class CompanionStageBridge(
 
     private StageOfflineMirrors CurrentMirror(string roleId) => mirrors.ForBackend(CurrentBackend(roleId));
 
+    public (string Role, string? Backend) DiaryScope()
+    {
+        var role = identityProvider().RoleId;
+        return (role, CurrentBackend(role));
+    }
+
+    public JournalPosition? ReadDiaryPosition()
+    {
+        var (role, backend) = DiaryScope();
+        return mirrors.ForBackend(backend).ReadPosition(role);
+    }
+
+    public IReadOnlyList<JsonElement> ReadPrivateDiary() =>
+        ReadJournal("diary").Where(StageOfflineMirrors.PrivateDiary).ToArray();
+
+    public bool SaveDiaryPosition((string Role, string? Backend) scope, JournalPosition position)
+    {
+        if (scope != DiaryScope() || !StageProtocol.ValidId(position.EntryId) ||
+            position.Offset is < 0 or > 16000 ||
+            !DateOnly.TryParseExact(position.Date, "yyyy-MM-dd", out _) ||
+            !DateOnly.TryParseExact(position.CalendarMonth + "-01", "yyyy-MM-dd", out _)) return false;
+        var entry = ReadPrivateDiary().FirstOrDefault(row => Field(row, "id") == position.EntryId);
+        if (entry.ValueKind != JsonValueKind.Object || position.Offset > Field(entry, "bodyMarkdown")?.Length)
+            return false;
+        if (position.AssetId is { } asset && (!StageProtocol.ValidId(asset) ||
+            !entry.TryGetProperty("attachments", out var items) || items.ValueKind != JsonValueKind.Array ||
+            !items.EnumerateArray().Take(4).Any(item => item.ValueKind == JsonValueKind.Object &&
+                Field(item, "kind") == "image" && Field(item, "id") == asset))) return false;
+        if (scope != DiaryScope()) return false;
+        mirrors.ForBackend(scope.Backend).SavePosition(scope.Role, position);
+        return true;
+    }
+
     public string[] ReadableMirrorBackends()
     {
         string roleId = identityProvider().RoleId;
@@ -81,11 +116,8 @@ public sealed class CompanionStageBridge(
         return CurrentMirror(roleId).HasUnreadJournal(roleId);
     }
 
-    public void MarkJournalRead()
-    {
-        var roleId = identityProvider().RoleId;
-        CurrentMirror(roleId).MarkJournalRead(roleId);
-    }
+    public bool MarkJournalEntryRead((string Role, string? Backend) scope, string chapter, string id, DateTimeOffset version) =>
+        scope == DiaryScope() && mirrors.ForBackend(scope.Backend).MarkJournalEntryRead(scope.Role, chapter, id, version);
 
     public async Task<bool> RecordTopicFeedbackAsync(string id, string choice, CancellationToken token)
     {

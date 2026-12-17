@@ -11,7 +11,7 @@ const operation = (values: string[]) => ({type: 'string', enum: values} as const
 const schemas = {
   stage_express: {actionId: field('Semantic action from active persona'), emotion: field('Persona emotion'),
     stickerId: field('Persona sticker')},
-  journal_write: {id: field('Optional entry ID'), chapter: operation(['diary', 'memo', 'topics']),
+  journal_write: {id: field('Optional entry ID'), chapter: operation(['diary', 'topics']),
     title: field('Entry title'), bodyMarkdown: field('Entry text')},
   journal_list: {chapter: operation(['diary', 'memo', 'topics'])},
   journal_remove: {id: field('Entry ID')},
@@ -25,9 +25,9 @@ const schemas = {
 type Tool = keyof typeof schemas
 const descriptions: Record<Tool, string> = {
   stage_express: 'Perform a semantic action on Mash Stage.',
-  journal_write: 'Write an entry to Mash’s journal.',
+  journal_write: 'Write a diary entry or topic clipping.',
   journal_list: 'Read Mash’s journal.',
-  journal_remove: 'Remove an adapter-authored journal entry.',
+  journal_remove: 'Remove a diary entry or topic clipping.',
   focus_control: 'Read or control the local Focus timer.',
   todo_board: 'List, create, update or complete local Todo items. Use the current ETag for changes.',
 }
@@ -40,7 +40,8 @@ export class Desk {
   upsert(roleId: string, entry: Fields) {
     const id = requiredId(entry.id)
     const journal = this.state.journal(roleId)
-    if (Object.values(journal.corrections).some(item => item.entryId === id)) throw new Fault('MEMO_USER_CONTROLLED')
+    if (entry.chapter === 'memo' || journal.entries[id]?.chapter === 'memo' ||
+        Object.values(journal.corrections).some(item => item.entryId === id)) throw new Fault('MEMO_USER_CONTROLLED')
     Object.defineProperty(journal.entries, id, {value: entry, enumerable: true, configurable: true})
     this.state.save(roleId, 'journal', journal)
   }
@@ -80,19 +81,20 @@ export class Desk {
     if (tool === 'journal_list') return Object.values(journal.entries).filter(entry => !args.chapter || entry.chapter === args.chapter)
     if (tool === 'journal_remove') {
       const id = requiredId(args.id)
-      if (Object.values(journal.corrections).some(item => item.entryId === id)) throw new Fault('MEMO_USER_CONTROLLED')
+      if (journal.entries[id]?.chapter === 'memo' ||
+          Object.values(journal.corrections).some(item => item.entryId === id)) throw new Fault('MEMO_USER_CONTROLLED')
       delete journal.entries[id]
       this.state.save(roleId, 'journal', journal)
       await this.snapshot(peer, roleId)
       return {deletedEntryId: id}
     }
     const id = args.id === undefined ? randomUUID() : requiredId(args.id)
-    if (!['diary', 'memo', 'topics'].includes(String(args.chapter)) || !string(args.title).trim() ||
+    if ((args.chapter !== 'diary' && args.chapter !== 'topics') || !string(args.title).trim() ||
         !string(args.bodyMarkdown).trim()) throw new Fault('INVALID_REQUEST')
     const updatedAtUtc = timestamp()
     const entry = {id, roleId, chapter: args.chapter, title: string(args.title, 200), bodyMarkdown: string(args.bodyMarkdown, 8000),
       createdAtUtc: Object.hasOwn(journal.entries, id) ? journal.entries[id].createdAtUtc ?? updatedAtUtc : updatedAtUtc,
-      updatedAtUtc, ...(args.chapter === 'memo' ? {verificationStatus: 'auto_noted'} : {})}
+      updatedAtUtc}
     this.upsert(roleId, entry)
     await this.snapshot(peer, roleId)
     return {id, saved: true}

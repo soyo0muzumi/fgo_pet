@@ -63,25 +63,56 @@ public sealed class StageOfflineMirrors
         }
     }
 
-    public bool HasUnreadJournal(string roleId)
+    internal JournalPosition? ReadPosition(string roleId)
+    {
+        lock (gate) return Read<JournalPosition>(PathFor(roleId, "journal-position.v1.json"));
+    }
+
+    internal void SavePosition(string roleId, JournalPosition position)
+    {
+        lock (gate) Write(PathFor(roleId, "journal-position.v1.json"), position);
+    }
+
+    internal static bool PrivateDiary(JsonElement row) =>
+        String(row, "chapter") == "diary" && String(row, "id") is { } id &&
+        !id.StartsWith("week_", StringComparison.Ordinal) && !id.StartsWith("pro_", StringComparison.Ordinal);
+
+    private static bool InChapter(JsonElement entry, string chapter) =>
+        chapter == "diary" ? PrivateDiary(entry) : chapter == "topics" && String(entry, "chapter") == chapter;
+
+    // Legacy Through is an immutable baseline. A receipt only covers the revision actually shown.
+    public bool HasUnreadJournal(string roleId, string? chapter = null)
     {
         lock (gate)
         {
-            var seen = Read<JournalRead>(PathFor(roleId, "journal-read.json"))?.Through ?? DateTimeOffset.MinValue;
-            return ReadJournal(roleId).Any(entry => String(entry, "chapter") is "diary" or "topics" && UpdatedAt(entry) > seen);
+            var through = Read<JournalRead>(PathFor(roleId, "journal-read.json"))?.Through ?? DateTimeOffset.MinValue;
+            var entries = ReadJournal(roleId);
+            foreach (var section in new[] { "diary", "topics" })
+            {
+                if (chapter != null && chapter != section) continue;
+                var seen = Read<Dictionary<string, DateTimeOffset>>(PathFor(roleId, $"journal-read-{section}.v1.json"));
+                if (entries.Any(e => InChapter(e, section) && UpdatedAt(e) > through &&
+                    (seen == null || UpdatedAt(e) > seen.GetValueOrDefault(String(e, "id")!)))) return true;
+            }
+            return false;
         }
     }
 
-    public void MarkJournalRead(string roleId)
+    public bool MarkJournalEntryRead(string roleId, string chapter, string id, DateTimeOffset version)
     {
+        if (chapter is not ("diary" or "topics") || !StageProtocol.ValidId(id)) return false;
         lock (gate)
         {
-            var through = ReadJournal(roleId).Where(entry => String(entry, "chapter") is "diary" or "topics")
-                .Select(UpdatedAt).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
-            if (through == DateTimeOffset.MinValue) return;
-            var path = PathFor(roleId, "journal-read.json");
-            if (through > (Read<JournalRead>(path)?.Through ?? DateTimeOffset.MinValue))
-                Write(path, new JournalRead(through));
+            var entries = ReadJournal(roleId, chapter);
+            if (!entries.Any(e => InChapter(e, chapter) && String(e, "id") == id && UpdatedAt(e) == version)) return false;
+            var path = PathFor(roleId, $"journal-read-{chapter}.v1.json");
+            var seen = Read<Dictionary<string, DateTimeOffset>>(path) ?? new();
+            if (seen.GetValueOrDefault(id) >= version) return true;
+            var retained = entries.Select(e => String(e, "id")!).ToHashSet(StringComparer.Ordinal);
+            foreach (var expired in seen.Keys.Where(k => !retained.Contains(k)).ToArray()) seen.Remove(expired);
+            seen[id] = version;
+            Write(path, seen);
+            return true;
         }
     }
 

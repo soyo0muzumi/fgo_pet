@@ -1,0 +1,4 @@
+# Preserve exact bytes of hashed Blender exports and their source manifest.
+runtime-export/layout.js -text whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab
+prototype/layout.js -text
+prototype/manifest.json -text

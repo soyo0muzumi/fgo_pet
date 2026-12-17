@@ -61,7 +61,7 @@ def test_budget_restarts_next_local_day(tmp_path):
     assert policy.reserve(ROLE, "prop-two", "topic-one", now.replace(day=29, hour=0))
 
 
-def test_diary_uses_verified_counts_and_is_idempotent(tmp_path):
+def test_diary_without_generator_never_writes_counts(tmp_path):
     import asyncio
     from hermes_mash.patrol import save_diary
 
@@ -69,11 +69,10 @@ def test_diary_uses_verified_counts_and_is_idempotent(tmp_path):
     now = datetime(2026, 11, 28, 22, 30, tzinfo=timezone.utc)
     async def case():
         assert not await save_diary(state, ROLE, now, {"todayMinutes": None, "completedToday": []})
-        assert await save_diary(state, ROLE, now, {"todayMinutes": 25, "completedToday": []})
+        assert not await save_diary(state, ROLE, now, {"todayMinutes": 25, "completedToday": []})
         assert not await save_diary(state, ROLE, now, {"todayMinutes": 25, "completedToday": []})
     asyncio.run(case())
-    entry, = state.entries(ROLE)
-    assert entry["chapter"] == "diary" and "25 分钟" in entry["bodyMarkdown"]
+    assert not state.entries(ROLE)
 
 
 def test_tear_reasons_recap_and_sanitized_attachment_receipts(tmp_path):

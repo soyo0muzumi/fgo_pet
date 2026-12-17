@@ -287,7 +287,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
     [Theory]
     [InlineData(DeskPropKind.Settings, "settings-folio-r4", ".tabrail")]
     [InlineData(DeskPropKind.Todo, "todo-clipboard-r4", ".empty-title-input", "#pen", ".grip")]
-    [InlineData(DeskPropKind.Journal, "journal-book-r4", "#tabs", "#ribbon")]
+    [InlineData(DeskPropKind.Journal, "journal-diary-v5", "#page-left", "#clasp-close-hit")]
     [InlineData(DeskPropKind.Letter, "chat-envelope-r4", "#flap")]
     public Task Stage_native_hit_test_accepts_visible_prop_controls(
         DeskPropKind kind, string folder, params string[] selectors) => StaRunner.RunAsync(async () =>
@@ -415,7 +415,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
             (DeskPropKind.Focus, "focus-timer-r4", "#stage", "document.querySelector('#stage').getBoundingClientRect().width <= 265"),
             (DeskPropKind.Todo, "todo-clipboard-r4", ".board-grip", "document.querySelector('#frame').dataset.state === 'folded'"),
             (DeskPropKind.Letter, "chat-envelope-r4", "#closedFootprint", "document.querySelector('#envelope').dataset.state === 'folded'"),
-            (DeskPropKind.Journal, "journal-book-r4", "#closed-book", "document.querySelector('#table').dataset.state === 'folded'"),
+            (DeskPropKind.Journal, "journal-diary-v5", "#cover-open-hit", "document.querySelector('#book-stage').dataset.mode === 'closed' && document.documentElement.dataset.readerStatus === 'empty'"),
             (DeskPropKind.Settings, "settings-folio-r4", "#closed-folio", "document.querySelector('#desk').dataset.state === 'folded'"),
         ];
         foreach (var (kind, folder, shell, folded) in props)
@@ -516,6 +516,345 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         finally { SetCursorPos(previous.X, previous.Y); }
     }, TimeSpan.FromSeconds(45));
 
+
+    private sealed class LiveJournalFactAttribute : FactAttribute
+    {
+        public LiveJournalFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("FGOPET_LIVE_JOURNAL_PROFILE")))
+                Skip = "Opt-in isolated Hermes generation profile required";
+        }
+    }
+
+    [LiveJournalFact]
+    public Task Journal_v5_live_Hermes_writes_supplements_and_reads_offline() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        var bridge = provider.GetRequiredService<CompanionStageBridge>();
+        await using var rpc = await StageRpcHost.StartAsync(state.Root, bridge, CancellationToken.None);
+        var repo = new DirectoryInfo(AppContext.BaseDirectory);
+        while (repo != null && !File.Exists(Path.Combine(repo.FullName, "FgoPet.sln"))) repo = repo.Parent;
+        Assert.NotNull(repo);
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("FGOPET_JOURNAL_PYTHON") ?? "python")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            ArgumentList = { "-B", Path.Combine(repo.FullName, "adapters", "hermes-mash", "tests", "live_journal_reader.py") }
+        };
+        using var child = Process.Start(start)!;
+        var stdout = child.StandardOutput.ReadToEndAsync();
+        var stderr = child.StandardError.ReadToEndAsync();
+        await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(100));
+        await stderr;
+        var digest = (await stdout).Trim();
+        if (child.ExitCode != 0)
+        {
+            var code = digest.StartsWith("{") ? JsonDocument.Parse(digest).RootElement.GetProperty("code").GetString() : "NO_RESULT";
+            Assert.Fail("Live journal failed: " + code);
+        }
+        Assert.Matches("^[0-9a-f]{64}$", digest);
+        await Until(() => Task.FromResult(!bridge.IsConnected), "Hermes detached");
+        var page = Assert.Single(bridge.ReadPrivateDiary());
+        var body = page.GetProperty("bodyMarkdown").GetString()!;
+        Assert.True(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(body))).Equals(digest, StringComparison.OrdinalIgnoreCase));
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow as TransparentPropWindow, "desk-drawer-r4");
+        await Open(desk, "journal");
+        var book = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-diary-v5");
+        await Until(() => Bool(book, "document.documentElement.dataset.readerStatus==='loaded'"), "offline diary");
+        Assert.True(await Js(book, "[...document.querySelectorAll('#stage-canvas .entry-prose')].map(e=>e.textContent).join('')") ==
+            await Js(book, JsonSerializer.Serialize(body)));
+    }, TimeSpan.FromSeconds(145));
+
+    [Fact]
+    public Task Journal_v5_large_archive_mounts_only_the_visible_spread() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var store = new StageOfflineMirrors(state.Root);
+        var date = new DateTimeOffset(2028, 3, 1, 12, 0, 0, TimeSpan.Zero);
+        var rows = Enumerable.Range(0, 500).Select(i => JsonSerializer.SerializeToElement(new
+        {
+            id = $"diary_{date.AddDays(-i):yyyy-MM-dd}", roleId = Role, chapter = "diary", title = $"Note {i}",
+            bodyMarkdown = string.Concat(Enumerable.Repeat("窗边的薄荷 mint 与下午的阳光。", 8)), updatedAtUtc = date.AddDays(-i)
+        })).ToArray();
+        store.ReplaceJournal(Role, rows[..50]);
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow as TransparentPropWindow, "desk-drawer-r4");
+        await Open(desk, "journal");
+        var clock = Stopwatch.StartNew();
+        var book = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-diary-v5");
+        await Until(() => Bool(book, "document.querySelector('#stage-canvas').dataset.entryCount==='50'"), "50 entries");
+        output.WriteLine($"Cold open with 50 entries: {clock.ElapsedMilliseconds} ms");
+        clock.Restart();
+        store.ReplaceJournal(Role, rows);
+        await Until(() => Bool(book, "document.querySelector('#stage-canvas').dataset.entryCount==='500'"), "500 entries");
+        output.WriteLine($"Expand to 500 including poll: {clock.ElapsedMilliseconds} ms");
+        Assert.True(await Bool(book, "document.querySelectorAll('.entry-block').length<10 && document.querySelector('#page-left').innerText.includes('Note 0')"));
+        await Js(book, "document.querySelector('#open-rib-reading-hit').click()");
+        await Until(() => Bool(book, "document.querySelector('#book-stage').dataset.mode==='open' && document.querySelector('[data-cal-month=\"2028-02\"]')"), "March calendar");
+        await Js(book, "document.querySelector('[data-cal-month=\"2028-02\"]').click()");
+        Assert.True(await Bool(book, "document.querySelector('[data-cal-date=\"2028-02-29\"]').dataset.calHasMarker==='1'"));
+        await Js(book, "document.querySelector('[data-cal-date=\"2028-02-29\"]').click()");
+        await Until(() => Bool(book, "document.querySelector('#book-stage').dataset.mode==='open' && document.querySelector('#stage-canvas').innerText.includes('Note 1')"), "leap day anchor");
+        await Js(book, "document.querySelector('#clasp-close-hit').click()");
+        await Until(() => Task.FromResult(desktop.PropWindow(DeskPropKind.Journal)?.IsVisible != true), "close large archive");
+    }, TimeSpan.FromSeconds(50));
+
+    [Fact]
+    public Task Journal_v5_reads_current_diary_directly_and_returns_to_desktop() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var mirrors = new StageOfflineMirrors(state.Root);
+        var first = DateTimeOffset.UtcNow.AddDays(-1);
+        var second = DateTimeOffset.UtcNow;
+        void Put(string id, string chapter, string title, string body, DateTimeOffset date) =>
+            mirrors.UpdateJournal(Role, JsonSerializer.SerializeToElement(new
+            {
+                id, roleId = Role, chapter, title, bodyMarkdown = body, createdAtUtc = date, updatedAtUtc = date,
+            }));
+        Put("diary_2027-02-04", "diary", "V5 older entry", "V5 earlier text", first);
+        Put("diary_2027-03-10", "diary", "V5 latest entry", "V5 live bridge <b>literal</b>", second);
+        Put("memo_v5_boundary", "memo", "V5 must not show memo", "Only in old notebook", second);
+        Put("topic_v5_boundary", "topics", "V5 must not show topic", "Only in old notebook", second);
+
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        provider.GetRequiredService<FgoPet.App.Bootstrap.IRuntimeDatabaseMigrator>().Migrate();
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow as TransparentPropWindow, "desk-drawer-r4");
+        await Js(desk, "document.querySelector('[data-kind=journal]').click()");
+        var book = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-diary-v5");
+        await Until(() => Bool(book, "document.documentElement.dataset.readerStatus === 'loaded' && document.querySelector('#book-stage').dataset.mode === 'closed' && !document.querySelector('#closed-cover-img').hidden"), "drawer places closed journal");
+        Assert.True(mirrors.HasUnreadJournal(Role, "diary"));
+        Assert.True(await Bool(book, "!document.querySelector('.hit[title]') && [...document.querySelectorAll('button.hit')].every(b=>b.hasAttribute('aria-label'))"));
+        Assert.False(await Bool(book, "!!document.querySelector('.stage-tip-card:popover-open')"));
+        async Task AssertClearHover(string id)
+        {
+            var point = await Js(book, $$"""
+                (() => {
+                  const r = document.getElementById('{{id}}').getBoundingClientRect();
+                  return {type:'mouseMoved', x:r.left+r.width/2, y:r.top+r.height/2};
+                })()
+                """);
+            await book.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", point);
+            await Until(() => Bool(book, $"document.getElementById('{id}').matches(':hover')"), $"hover {id}");
+            await Js(book, $"document.getElementById('{id}').getAnimations().forEach(a=>a.finish())");
+            Assert.True(await Bool(book, $$"""
+                (() => {
+                  const css = getComputedStyle(document.getElementById('{{id}}'));
+                  return css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.boxShadow === 'none' && css.borderWidth === '0px';
+                })()
+                """), $"Visible hover box on {id}");
+        }
+        await AssertClearHover("clasp-open-hit");
+        await Js(book, "document.querySelector('#clasp-open-hit').click()");
+        await Until(() => Bool(book, "document.querySelector('.stage-tip-card:popover-open')?.innerText.includes('香槟金')"), "journal ribbon guidance");
+        await Js(book, "document.querySelector('.stage-tip-close').click()");
+        await Until(() => Task.FromResult(new StageR4PreferenceStore(state.Root).Current.SeenTips?.Contains("journal.reader") == true), "journal guidance seen");
+        await Js(book, "document.querySelector('.stage-tip-help').click()");
+        await Until(() => Bool(book, "!!document.querySelector('.stage-tip-card:popover-open')"), "manual journal help");
+        await Js(book, "document.querySelector('.stage-tip-close').click()");
+        foreach (var hit in new[] { "clasp-close-hit", "prev-page-hit", "next-page-hit", "open-rib-index-hit", "open-rib-reading-hit" })
+            await AssertClearHover(hit);
+        await Until(() => Bool(book, "document.querySelector('#page-left').innerText.includes('V5 live bridge <b>literal</b>')"), "latest real-bridge entry");
+        Assert.True(await Bool(book, "document.documentElement.dataset.readerStatus === 'loaded' && !document.querySelector('[data-edit-entry],[data-del-entry],[data-start-compose]')"));
+        Assert.True(await Bool(book, "!document.body.innerText.includes('V5 must not show')"));
+        Assert.True(await Bool(book, "getComputedStyle(document.body).backgroundImage === 'none' && getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)' && !document.querySelector('.sidebar')"));
+        var trial = desktop.PropWindow(DeskPropKind.Journal)!;
+        await Until(() => Task.FromResult(trial.HitTestLocal(new Point(trial.ActualWidth / 2, trial.ActualHeight / 2))), "paper accepts input");
+        Assert.False(trial.HitTestLocal(new Point(1, 1)));
+        await Js(book, "document.querySelector('#open-rib-reading-hit').click()");
+        await Until(() => Bool(book, "document.querySelector('#book-stage').dataset.mode === 'open' && !!document.querySelector('[data-cal-month=\"2027-02\"]')"), "dynamic month and completed turn");
+        await Js(book, "document.querySelector('[data-cal-month=\"2027-02\"]').click(); document.querySelector('[data-cal-date=\"2027-02-04\"]').click()");
+        await Until(() => Bool(book, "document.querySelector('#page-left').innerText.includes('V5 earlier text')"), "exact date entry");
+        Assert.True(await Bool(book, "location.hash.length === 0 && !document.querySelector('#reader-toolbar,#reader-refresh,#reader-close,[data-pin-reading]') && !document.body.innerText.includes('麦金丝带已标记')"));
+        mirrors.UpdateJournal(Role, JsonSerializer.SerializeToElement(new {
+            id = "diary_2027-02-04", roleId = Role, chapter = "diary", title = "V5 older entry",
+            bodyMarkdown = "V5 earlier text with automatic supplement", createdAtUtc = first, updatedAtUtc = second.AddSeconds(1),
+        }));
+        await Until(() => Bool(book, "document.querySelector('#page-left').innerText.includes('automatic supplement')"), "quiet auto-refresh preserves reading date");
+        Put("week_2027-02-04", "diary", "Not private", "filtered weekly", second.AddSeconds(2));
+        Put("pro_fixture", "diary", "Not private", "filtered silent", second.AddSeconds(3));
+        Put("diary_2027-02-03", "diary", "Long", string.Concat(Enumerable.Repeat("分页 mixed 👩‍💻 日记。", 240)), first);
+        await Until(() => Bool(book, "document.querySelector('#page-right .entry-prose') && document.querySelector('#stage-canvas').innerText.includes('automatic supplement')"), "long body crosses pages");
+        Assert.True(await Bool(book, "!document.body.innerText.includes('filtered') && [...document.querySelectorAll('.page-plane .page-body')].every(p=>p.scrollHeight<=p.clientHeight+1 && getComputedStyle(p).overflowY!=='auto')"));
+        const string visibleLong = "[...document.querySelectorAll('#stage-canvas [data-entry-id=diary_2027-02-03] .entry-prose')].map(p=>p.textContent).join('')";
+        var firstPart = JsonSerializer.Deserialize<string>(await Js(book, visibleLong))!;
+        await Js(book, "document.querySelector('#next-page-hit').click()");
+        await Until(() => Bool(book, "Number(document.querySelector('#page-left [data-offset]')?.dataset.offset)>0 && document.querySelector('#book-stage').dataset.mode==='open'"), "continued text");
+        var offset = await Js(book, "Number(document.querySelector('#page-left [data-offset]').dataset.offset)");
+        await Js(book, "document.querySelector('#clasp-close-hit').click()");
+        await Until(() => Task.FromResult(desktop.PropWindow(DeskPropKind.Journal)?.IsVisible != true), "close before resume");
+        Assert.Equal(int.Parse(offset), provider.GetRequiredService<CompanionStageBridge>().ReadDiaryPosition()?.Offset);
+        // Recreate the WebView so the saved continuation cannot come from its in-memory anchor.
+        trial.Close();
+        await Open(desk, "journal");
+        book = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-diary-v5");
+        Assert.NotSame(trial, desktop.PropWindow(DeskPropKind.Journal));
+        await Until(() => Bool(book, $"document.querySelector('#page-left [data-offset]')?.dataset.offset === '{offset}'"), "stable anchor after reader recreation");
+        Assert.False(await Bool(book, "!!document.querySelector('.stage-tip-card:popover-open')"));
+        await Js(book, "document.querySelector('#open-rib-reading-hit').click()");
+        await Until(() => Bool(book, "document.querySelector('.cal-grid-right') && document.querySelector('#book-stage').dataset.mode==='open'"), "calendar from gold ribbon");
+        Assert.True(await Bool(book, "document.querySelectorAll('.cal-cell').length===42 && Math.abs(document.querySelector('.cal-grid-left').getBoundingClientRect().top-document.querySelector('.cal-grid-right').getBoundingClientRect().top)<1"));
+        await Js(book, "document.querySelector('#open-rib-index-hit').click()");
+        await Until(() => Bool(book, $"document.querySelector('#page-left [data-offset]')?.dataset.offset === '{offset}' && document.querySelector('#book-stage').dataset.mode==='open'"), "rose restores the continued page");
+        var full = firstPart;
+        var expected = string.Concat(Enumerable.Repeat("分页 mixed 👩‍💻 日记。", 240));
+        for (var n = 0; n < 16; n++)
+        {
+            Assert.True(await Bool(book, "[...document.querySelectorAll('#stage-canvas .flow')].every(p=>p.scrollHeight<=p.clientHeight+1)"));
+            full += JsonSerializer.Deserialize<string>(await Js(book, visibleLong));
+            if (full.Length >= expected.Length) break;
+            var previous = await Js(book, "Number(document.querySelector('#page-left [data-offset]').dataset.offset)");
+            await Js(book, "document.querySelector('#next-page-hit').click()");
+            await Until(() => Bool(book, $"Number(document.querySelector('#page-left [data-offset]')?.dataset.offset)>{previous} && document.querySelector('#book-stage').dataset.mode==='open'"), "next continuation");
+        }
+        Assert.Equal(expected, full);
+        const string nextAtCenter = """
+            (() => {
+              const next = document.querySelector('#next-page-hit');
+              const r = next.getBoundingClientRect(), clasp = document.querySelector('#clasp-close-hit').getBoundingClientRect();
+              const target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+              if (target?.closest('button') !== next || r.right > clasp.left) return false;
+              target.click();
+              return true;
+            })()
+            """;
+        Assert.True(await Bool(book, nextAtCenter), "right page edge must not hit the clasp");
+        await Until(() => Bool(book, "document.querySelector('#book-stage').dataset.mode==='open' && !document.querySelector('#stage-canvas [data-entry-id]') && document.querySelector('#next-page-hit').disabled"), "blank final spread");
+        Assert.True(desktop.PropWindow(DeskPropKind.Journal)!.IsVisible);
+        await Js(book, "document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))");
+        Assert.True(await Bool(book, "document.querySelector('#next-page-hit').disabled && !document.querySelector('#stage-canvas [data-entry-id]')"));
+        await Js(book, "document.querySelector('#open-rib-index-hit').click()");
+        await Until(() => Bool(book, "document.querySelector('#book-stage').dataset.mode==='open' && Number(document.querySelector('#page-left [data-offset]')?.dataset.offset)>0"), "rose returns from blank spread");
+        var endOffset = await Js(book, "Number(document.querySelector('#page-left [data-offset]').dataset.offset)");
+        Put("diary_2027-03-06", "diary", "Newer", new string('x', 1700), second.AddMinutes(1));
+        await Until(() => Bool(book, $"document.querySelector('#stage-canvas [data-entry-id=diary_2027-02-03]') && [...document.querySelectorAll('#stage-canvas [data-entry-id=diary_2027-02-03]')].some(e=>Number(e.dataset.offset)<={endOffset} && Number(e.dataset.offset)+e.querySelector('p').textContent.length>{endOffset}) && document.querySelector('#stage-canvas').dataset.entryCount==='4'"), "newer insert preserves the historical text anchor");
+        Assert.False(await Bool(book, "document.querySelector('#stage-canvas').innerText.includes('Newer')"));
+        await Js(book, "document.querySelector('#clasp-close-hit').click()");
+        await Until(() => Task.FromResult(desktop.PropWindow(DeskPropKind.Journal)?.IsVisible != true), "return to desktop");
+        Assert.DoesNotContain("journal-book-r4", book.CoreWebView2.Source);
+        Assert.True(mirrors.HasUnreadJournal(Role, "topics"));
+        Assert.True(mirrors.HasUnreadJournal(Role, "diary")); // Unseen insertion stayed off-screen.
+        Assert.Equal(6, provider.GetRequiredService<CompanionStageBridge>().ReadJournal("diary").Count);
+    }, TimeSpan.FromSeconds(45));
+
+
+
+    [Fact]
+    public Task Journal_v5_settings_opens_topics_and_memo_without_consuming_diary() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var mirrors = new StageOfflineMirrors(state.Root);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var chapter in new[] { "topics", "memo", "diary" })
+            mirrors.UpdateJournal(Role, JsonSerializer.SerializeToElement(new
+            {
+                id = chapter == "diary" ? "diary_2027-03-10" : chapter + "_fixture", roleId = Role, chapter,
+                title = "Fixture " + chapter, bodyMarkdown = "未读正文 · 搜索摘录",
+                source = new { platform = "web", url = "https://example.org/article" },
+                createdAtUtc = now, updatedAtUtc = now,
+            }));
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "settings");
+        var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
+        await Until(() => Bool(settings, "!!document.querySelector('[data-chapter=topics]')"), "settings topics link");
+        await Js(settings, "document.querySelector('[data-chapter=topics]').click()");
+        var archive = await Web(() => desktop.PropWindow(DeskPropKind.JournalArchive), "journal-book-r4");
+        await Until(() => Bool(archive, "!!document.querySelector('#tabs [data-chapter=topics][aria-current=true]') && !document.querySelector('.next').disabled"), "topics index");
+        Assert.True(mirrors.HasUnreadJournal(Role, "topics"));
+        Assert.Null(desktop.PropWindow(DeskPropKind.Journal));
+        await Js(archive, "document.querySelector('.next').click()");
+        await Until(() => Bool(archive, "document.querySelector('#book .topic-entry')?.innerText.includes('未读正文') && document.querySelector('#book .topic-entry').innerText.includes('example.org')"), "topic provenance");
+        await Until(() => Task.FromResult(!mirrors.HasUnreadJournal(Role, "topics")), "only displayed topic acknowledged");
+        await Open(desk, "settings");
+        await Js(settings, "document.querySelector('[data-chapter=memo]').click()");
+        await Until(() => Bool(archive, "document.querySelector('#book').innerText.includes('Fixture memo')"), "memo link");
+        Assert.False(await Bool(archive, "!!document.querySelector('#tabs [data-chapter=diary]')"));
+        Assert.True(mirrors.HasUnreadJournal(Role, "diary"));
+    }, TimeSpan.FromSeconds(60));
+
+    [Fact]
+    public Task Journal_v5_shows_only_registered_process_images_and_opens_the_original() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var mirrors = new StageOfflineMirrors(state.Root);
+        var cache = Path.Combine(state.Root, "journal-assets", Role);
+        Directory.CreateDirectory(cache);
+        var supplied = Environment.GetEnvironmentVariable("FGOPET_JOURNAL_PROCESS_IMAGE_TEST");
+        var source = File.Exists(supplied) ? supplied! :
+            Path.Combine(AppContext.BaseDirectory, "Stage", "Web", "journal-diary-v5", "layers", "open-spread.png");
+        var bytes = File.ReadAllBytes(source);
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        File.WriteAllBytes(Path.Combine(cache, sha + ".png"), bytes);
+
+        var tamperedSha = new string('a', 64);
+        File.WriteAllBytes(Path.Combine(cache, tamperedSha + ".png"), bytes);
+        var now = DateTimeOffset.UtcNow;
+        mirrors.UpdateJournal(Role, JsonSerializer.SerializeToElement(new
+        {
+            id = "diary_2027-03-10", roleId = Role, chapter = "diary", title = "留下原来的笔",
+            bodyMarkdown = "外壳和笔还是用原版。后面我们对了一下袋口盖住纸片的关系。", createdAtUtc = now, updatedAtUtc = now,
+            attachments = new[] {
+                new { id = "todo-pocket", kind = "image", contentType = "image/png", title = "Todo 袋口实图", sha256 = sha },
+                new { id = "gone", kind = "image", contentType = "image/png", title = "已缺失的旧图", sha256 = new string('b', 64) },
+                new { id = "tampered", kind = "image", contentType = "image/png", title = "哈希不匹配", sha256 = tamperedSha },
+            },
+        }));
+
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        provider.GetRequiredService<FgoPet.App.Bootstrap.IRuntimeDatabaseMigrator>().Migrate();
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow as TransparentPropWindow, "desk-drawer-r4");
+        await Open(desk, "journal");
+        var book = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-diary-v5");
+        await Until(() => Bool(book, "document.querySelector('[data-process-asset=todo-pocket] img')?.naturalWidth > 0"), "registered process image");
+        Assert.True(await Bool(book, "document.querySelector('.entry-prose').textContent.includes('袋口盖住纸片')"));
+        await Js(book, "document.querySelector('[data-process-asset=todo-pocket] button').click()");
+        await Until(() => Bool(book, "document.querySelector('#card-lightbox').open && document.querySelector('#lightbox-body img')?.naturalWidth > 0"), "original image opens");
+        Assert.True(await Bool(book, "document.querySelector('#lightbox-body img').src === document.querySelector('[data-process-asset=todo-pocket] img').src"));
+        Assert.True(await Bool(book, """
+            (() => {
+                const b=document.querySelector('[data-process-asset=todo-pocket] button');
+                return b.classList.contains('is-mounted') && getComputedStyle(b).transform !== 'none' &&
+                    getComputedStyle(b,'::before').content !== 'none';
+            })()
+            """));
+        Assert.True(await Bool(book, "!document.querySelector('#reader-toolbar,[data-pin-reading]')"));
+        var paperEvidence = Environment.GetEnvironmentVariable("FGOPET_JOURNAL_PASTED_CAPTURE");
+        if (!string.IsNullOrEmpty(paperEvidence))
+        {
+            await Js(book, "document.querySelector('#card-lightbox').close(); document.querySelectorAll('[data-process-asset=gone],[data-process-asset=tampered]').forEach(e=>e.hidden=true)");
+            await Task.Delay(180);
+            using (var paper = File.Create(paperEvidence))
+                await book.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, paper);
+            await Js(book, "document.querySelectorAll('[data-process-asset=gone],[data-process-asset=tampered]').forEach(e=>e.hidden=false);document.querySelector('[data-process-asset=todo-pocket] button').click()");
+        }
+        var evidence = Environment.GetEnvironmentVariable("FGOPET_JOURNAL_PROCESS_CAPTURE");
+        if (!string.IsNullOrEmpty(evidence))
+        {
+            using var screenshot = File.Create(evidence);
+            await book.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, screenshot);
+        }
+        await Js(book, "document.querySelector('#card-lightbox').close()");
+        await Until(() => Bool(book, "['gone','tampered'].every(id=>document.querySelector('[data-process-asset='+id+'] button')?.textContent.includes('暂不可用'))"), "missing and tampered files stay unavailable");
+        Assert.Single(provider.GetRequiredService<CompanionStageBridge>().ReadJournal("diary"));
+        await Js(book, "document.querySelector('#clasp-close-hit').click()");
+        await Until(() => Task.FromResult(desktop.PropWindow(DeskPropKind.Journal)?.IsVisible != true), "return from read-only diary");
+    }, TimeSpan.FromSeconds(55));
+
+
     [Fact]
     public Task Stage_desktop_opens_all_five_production_surfaces_and_preserves_local_data() => StaRunner.RunAsync(async () =>
     {
@@ -577,9 +916,9 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         await Js(letter, "document.querySelector('#backClasp').click()");
         await Until(() => Task.FromResult(letterWindow?.IsVisible == false), "stowed envelope hide");
 
-        await Open(desk, "journal");
-        var journal = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-book-r4");
-        Assert.Equal("3", await Js(journal, "document.querySelectorAll('#tabs button').length"));
+        await Command(settings, "drawer.open", new { kind = "journal", chapter = "memo" });
+        var journal = await Web(() => desktop.PropWindow(DeskPropKind.JournalArchive), "journal-book-r4");
+        Assert.Equal("2", await Js(journal, "document.querySelectorAll('#tabs button').length"));
         await Js(journal, "document.querySelector('#tabs [data-chapter=memo]').click()");
         await Until(() => Bool(journal, "document.querySelector('#book').textContent.includes('R4 memo')"), "offline memo");
         var entries = await Command(journal, "journal.correct", new { id = "memo_r4", correctedFact = "Revised fixture fact" });
@@ -1215,8 +1554,10 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         }, "todo.quick tip native hit region");
 
         // 2. Opening journal shows journal.memo and automatically displaces todo.quick (max 1 tip across desktop).
-        await Open(desk, "journal");
-        var journal = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-book-r4");
+        await Open(desk, "settings");
+        var folio = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
+        await Command(folio, "drawer.open", new { kind = "journal", chapter = "memo" });
+        var journal = await Web(() => desktop.PropWindow(DeskPropKind.JournalArchive), "journal-book-r4");
         await Until(() => Bool(journal, "document.querySelector('.stage-tip-card')?.matches(':popover-open') && document.querySelector('.stage-tip-card').textContent.includes('玛修的手记')"),
             "journal.memo tip opens");
         await Until(() => Bool(todo, "!document.querySelector('.stage-tip-card')?.matches(':popover-open')"),
@@ -1309,7 +1650,8 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
 
         // 4. Live theme sync updates Chat Envelope & Journal Book.
         await Open(desk, "journal");
-        var journal = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-book-r4");
+        var journal = await Web(() => desktop.PropWindow(DeskPropKind.Journal), "journal-diary-v5");
+        await Until(() => Bool(journal, "document.querySelector('#book-stage').dataset.mode === 'open'"), "journal open");
         await Command(settings, "settings.preferences", new { theme = "dark", fold = true });
         await Until(() => Bool(letter, "document.documentElement.dataset.theme === 'dark'"), "letter dark theme sync");
         await Until(() => Bool(journal, "document.documentElement.dataset.theme === 'dark'"), "journal dark theme sync");
@@ -1320,7 +1662,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var journalHost = Assert.IsType<WebView2SurfaceHost>(desktop.PropWindow(DeskPropKind.Journal)!.Content);
         settingsHost.PostEvent(new { type = "prop.fold", reason = "blur" });
         journalHost.PostEvent(new { type = "prop.fold", reason = "blur" });
-        await Until(() => Bool(journal, "document.querySelector('#table').dataset.state === 'folded'"), "journal folds in place");
+        await Until(() => Bool(journal, "document.querySelector('#book-stage').dataset.mode === 'closed'"), "journal folds in place");
         Assert.True(desktop.PropWindow(DeskPropKind.Journal)!.IsVisible);
         Assert.True(await Bool(settings, "document.querySelector('#desk').dataset.state === 'open'"), "dirty settings stays open");
     }, TimeSpan.FromSeconds(75));

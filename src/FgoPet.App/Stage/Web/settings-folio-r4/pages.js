@@ -65,7 +65,7 @@ const guides = [
   ["focus", "机械专注", "从文具匣打开本地专注计时。"],
   ["todo", "待办夹本", "抽出右下黄铜铅笔写新待办。点击圆形勾选框后，8 秒内可从绿亚麻底袋撤销。"],
   ["chat", "私人信笺与轻气泡", "日常直接开启私人信笺对话，主动搭话会在角色旁浮出轻气泡。点右下「新页」折角或 Ctrl+N 可封存本信并另起新笺。"],
-  ["journal", "手记与记忆纠正", "共同日记、她的备忘与每日巡检话题分章收录。点击备忘正文可原地纠正，话题剪报可带去信笺。"]
+  ["journal", "手记与记忆纠正", "从文具匣打开日记。历史备忘可在独立档案中纠正，巡查话题可带去信笺。"]
 ];
 const pages = {
   MashProfile(s) {
@@ -103,7 +103,8 @@ const pages = {
       </dl>
       <div class="actions">
         ${button("export-profile", "导出/迁出伴侣档案 ↗", "primary")}
-        ${button("journal", "在手记中查看纠正 ↗", "journal-link", 'data-chapter="memo"')}
+        ${button("journal", "巡查话题 ↗", "journal-link", 'data-chapter="topics"')}
+        ${button("journal", "历史备忘与纠正 ↗", "journal-link", 'data-chapter="memo"')}
       </div>`
     );
     const usage = s.routineUsage;

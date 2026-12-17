@@ -37,9 +37,15 @@ window.StageTips = (() => {
       action: '点右下「新页」折角或上拉',
       kbd: 'Ctrl+N'
     },
+    'journal.reader': {
+      title: '◇ 玛修的日记',
+      voice: '香槟金丝带翻到月历，蔷薇色丝带带你回到上次读的地方。',
+      action: '点页边翻页，扣上搭扣收回',
+      kbd: '← →'
+    },
     'journal.memo': {
       title: '◇ 玛修的手记',
-      voice: '日记、备忘和巡检剪报分章夹在这里，记错的都能改。',
+      voice: '这里保留了以前的备忘。记错的地方，前辈可以直接纠正。',
       action: '点备忘正文原地纠正',
       kbd: '丝带回目录'
     }

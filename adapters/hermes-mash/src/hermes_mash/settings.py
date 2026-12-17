@@ -40,11 +40,17 @@ def generation_profile_name(value):
             and value not in {"default", "hermes"})
 
 
+def patrol_profile(config):
+    return config.get("patrol", {}).get("generation_profile", config.get("generation_profile"))
+
+
 def settings(config=None):
     config = native_config() if config is None else config
     data = (config.get("plugins", {}).get("entries", {}).get("hermes-mash", {}).get("config") or {}).copy()
     proactive = data.get("proactive", {})
     patrol = data.get("patrol", {})
+    if "generation_profile" in patrol and not generation_profile_name(patrol["generation_profile"]):
+        raise Fault("INVALID_HERMES_MASH_CONFIG")
     if "generation_profile" in data and not generation_profile_name(data["generation_profile"]):
         raise Fault("INVALID_HERMES_MASH_CONFIG")
     if data.get("tts_mode", "off") not in {"off", "proactive_only", "all_replies"}:
@@ -79,31 +85,3 @@ def gateway_config(config):
     if key and (not isinstance(key, str) or any(char in key for char in "\r\n")):
         raise Fault("INVALID_HERMES_GATEWAY_KEY")
     return f"http://127.0.0.1:{int(port)}", key
-
-
-async def correct_native_memory(payload, action):
-    """Apply a user-confirmed change only to an exactly matched curated-memory entry."""
-    import asyncio
-    from .stage import audit
-
-    def write():
-        from tools.memory_tool import load_on_disk_store
-
-        wrong = payload.get("targetClaim") if action == "journal.memo.deleted" else payload.get("wrongClaim")
-        if not isinstance(wrong, str) or not wrong.strip():
-            return False
-        store = load_on_disk_store()
-        if wrong not in store.memory_entries:
-            return False
-        if action == "journal.memo.deleted":
-            result = store.remove("memory", wrong, matched_entry=wrong)
-        else:
-            result = store.replace("memory", wrong, payload["correctedFact"], matched_entry=wrong)
-        return result.get("success") is True
-
-    try:
-        saved = await asyncio.to_thread(write)
-        audit("memory.correction", "applied" if saved else "overlay", request_id=payload["correctionId"])
-    except (ImportError, ValueError, OSError, RuntimeError):
-        audit("memory.correction", "overlay", code="NATIVE_MEMORY_UNAVAILABLE",
-              request_id=payload["correctionId"])

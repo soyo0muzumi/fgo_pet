@@ -15,6 +15,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Stage/Web/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/desk-kit/journal/runtime-export/layout.js"
+             Link="Stage/Web/journal-diary-v5/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/desk-kit/journal/runtime-export/layers/*.png"
+             Link="Stage/Web/journal-diary-v5/layers/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../assets/desk-kit/todo/runtime-export/layers/**/*.png"
              Link="Stage/Web/todo-clipboard-r4/layers/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -24,7 +30,13 @@
     <Content Include="../../assets/desk-kit/todo/runtime-export/fonts/**/*.woff2;../../assets/desk-kit/todo/runtime-export/fonts/fonts.css;../../assets/desk-kit/todo/runtime-export/fonts/LICENSE-*-OFL.txt"
              Link="Stage/Web/shared-r4/fonts/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/desk-kit/journal/runtime-export/layers/anim/*.webp"
+             Link="Stage/Web/journal-diary-v5/layers/anim/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="VerifyPublishedJournal" AfterTargets="Publish">
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)/../../assets/desk-kit/journal/verify_runtime.mjs&quot; &quot;$(PublishDir)Stage/Web&quot;" />
+  </Target>
   <Target Name="VerifyPublishedTodo" AfterTargets="Publish">
     <Exec Command="node &quot;$(MSBuildProjectDirectory)/../../assets/desk-kit/todo/verify_runtime.mjs&quot; &quot;$(PublishDir)Stage/Web&quot;" />
   </Target>

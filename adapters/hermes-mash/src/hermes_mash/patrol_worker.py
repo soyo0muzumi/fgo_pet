@@ -12,7 +12,7 @@ import aiohttp
 
 from .generation import Generator
 from .mcp_server import make_server
-from .settings import data_root, gateway_config, native_config, settings
+from .settings import data_root, gateway_config, native_config, patrol_profile, settings
 from .stage import audit, stage_root
 from .state import Fault, State, bounded_text, identifier
 
@@ -78,39 +78,65 @@ async def web_extract(urls):
     return data.get("results", [])
 
 
-async def explore(generator, desk, context, *, search=web_search, extract=web_extract):
+def valid_query(value):
+    return (isinstance(value, str) and _QUERY.fullmatch(value) is not None
+            and bounded_text(value, 100) == value)
+
+
+def clipping_text(value, limit):
+    # Search snippets are untrusted display text, not Markdown or new source links.
+    text = bounded_text(value, limit)
+    text = re.sub(r"(?i)\b(?:https?://|www\.)\S+", "", text)
+    return re.sub(r"[<>\[\]`#*_~\\]", "", text).strip()
+
+
+async def explore(generator, desk, context, *, search=web_search, extract=web_extract, day_index=0):
     async def call(name, arguments):
         result = await desk.call_tool(name, arguments)
         if isinstance(result, tuple):
             result = result[1]
+        elif hasattr(result, "structured_content") and not result.is_error:
+            result = result.structured_content
         if not isinstance(result, dict) or result.get("ok") is not True:
             raise Fault("PATROL_TOOL_FAILED")
         return result.get("data")
 
     # This is the complete tool invocation budget. Model output never supplies a tool name
     # or URL to fetch, and only one validated result can reach the two write-side methods.
-    if not any(context.get(key) for key in ("letters", "memory", "staticTopics", "topicFeedback")):
+    topics = list(dict.fromkeys(topic for topic in context.get("staticTopics", []) if valid_query(topic)))
+    if not topics and not any(context.get(key) for key in ("letters", "memory", "topicFeedback")):
+        audit("patrol.select", "no_context")
         return False
-    entries = await call("journal_list", {})
+    entries = await call("journal_list", {"chapter": "topics"})
     previous = [{"title": bounded_text(item.get("title"), 120)} for item in entries][:8]
-    selection = json_object(await generator.generate(_PICK, {**context, "previousTopics": previous}, limit=240))
-    query = selection.get("query")
-    if (set(selection) != {"query"} or not isinstance(query, str) or not _QUERY.fullmatch(query)
-            or bounded_text(query, 100) != query):
-        return False
+    if topics:
+        query = topics[day_index % len(topics)]
+        audit("patrol.select", "subscription")
+    else:
+        raw = await generator.generate(_PICK, {**context, "previousTopics": previous}, limit=240)
+        selection = json_object(raw)
+        query = selection.get("query")
+        if set(selection) != {"query"} or not valid_query(query):
+            audit("patrol.select", "no_query" if isinstance(raw, str) and raw.strip() == "{}" else "invalid_output")
+            return False
+        audit("patrol.select", "autonomous")
     results = await search(query)
     seen = set()
     candidates = {}
+    snippets = {}
     for item in results[:5]:
         url = item.get("url") if isinstance(item, dict) else None
         if not public_url(url) or (host := urlsplit(url).hostname.removeprefix("www.")) in seen:
             continue
         seen.add(host)
-        candidates[url] = bounded_text(item.get("title"), 120)
+        candidates[url] = clipping_text(item.get("title"), 85)
+        snippets[url] = clipping_text(item.get("description") or item.get("snippet"), 230)
         if len(candidates) == 3:
             break
-    if len(candidates) < 2:
+    if not candidates:
+        audit("patrol.search", "no_public_results")
         return False
+    audit("patrol.search", "found")
 
     pages = await extract(list(candidates))
     sources = []
@@ -120,9 +146,24 @@ async def explore(generator, desk, context, *, search=web_search, extract=web_ex
             continue
         body = bounded_text(row.get("content"), 1500)
         if len(body) >= 80:
-            sources.append({"url": url, "title": candidates.pop(url), "excerpt": body})
+            if not any(source["url"] == url for source in sources):
+                sources.append({"url": url, "title": candidates[url], "excerpt": body})
     if len(sources) < 2:
-        return False
+        audit("patrol.extract", "insufficient_sources")
+        known_urls = {(entry.get("source") or {}).get("url") for entry in entries}
+        url = next((url for url, title in candidates.items() if title and url not in known_urls), None)
+        if url is None:
+            return False
+        title = "未读正文 · " + candidates[url]
+        body = "正文未完整核验。这里只保留搜索结果，可打开来源链接查看原文。"
+        if snippets[url]:
+            body += "\n\n搜索摘录：" + snippets[url]
+        saved = await call("journal_write", {"chapter": "topics", "title": title, "body_markdown": body,
+                                             "source_url": url})
+        duplicate = saved["stageSync"] == "duplicate"
+        audit("patrol.write", "duplicate" if duplicate else "search_clipping")
+        return not duplicate
+    audit("patrol.extract", "verified")
     # Keep URLs on the trusted side. A result can cite an ordinal only.
     draft = json_object(await generator.generate(
         _DRAFT, {"query": query, "previousTopics": previous,
@@ -132,11 +173,14 @@ async def explore(generator, desk, context, *, search=web_search, extract=web_ex
             or not isinstance(title, str) or not 1 <= len(title) <= 100 or bounded_text(title, 100) != title
             or not isinstance(body, str) or not 40 <= len(body) <= 420 or bounded_text(body, 420) != body
             or re.search(r"[<>\[\]`#]", title + body)):
+        audit("patrol.draft", "no_note" if not draft else "invalid_output")
         return False
     saved = await call("journal_write", {"chapter": "topics", "title": title, "body_markdown": body,
                                          "source_url": sources[index]["url"]})
     if saved["stageSync"] == "duplicate":
+        audit("patrol.write", "duplicate")
         return False
+    audit("patrol.write", "verified_note")
     if saved["stageSync"] == "synced":
         with suppress(Fault):
             await call("stage_express", {"action_id": "write_journal"})
@@ -162,7 +206,7 @@ async def run(role):
     load_hermes_dotenv()
     native = native_config()
     config = settings(native)
-    profile = config.get("generation_profile")
+    profile = patrol_profile(config)
     if not profile:
         return
     state = State(data_root())
@@ -173,12 +217,13 @@ async def run(role):
                "memory": curated_memory(),
                "corrections": [{key: bounded_text(item.get(key), 120) for key in ("action", "wrongClaim", "correctedFact")}
                                for item in state.corrections(role)[-5:]],
-               "staticTopics": [bounded_text(item, 120) for item in config.get("patrol", {}).get("topics", [])[:8]],
+               "staticTopics": config.get("patrol", {}).get("topics", [])[:20],
                "topicFeedback": [{"title": bounded_text(item.get("title"), 120), "weight": item.get("weight")}
                                  for item in votes if isinstance(item, dict) and item.get("weight") in {-1, 1}]}
     async with aiohttp.ClientSession(trust_env=False) as http:
         generator = Generator(http, profile, gateway_config(native))
-        await explore(generator, make_server(stage_root(), state, role, patrol=True), context)
+        await explore(generator, make_server(stage_root(), state, role, patrol=True), context,
+                      day_index=now.date().toordinal())
 
 
 def main():

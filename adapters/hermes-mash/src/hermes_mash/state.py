@@ -364,18 +364,27 @@ class State:
         with self.transaction(role, "journal.json") as data:
             return list(data.get("entries", {}).values())
 
+    def diary_entries(self, role):
+        """V5 reading projection. Legacy snapshot sync still needs all chapters."""
+        return [row for row in self.entries(role) if row.get("chapter") == "diary"
+                and row.get("roleId") == role and not row["id"].startswith(("pro_", "week_"))]
+
     def write_entry(self, role, entry):
         with self.transaction(role, "journal.json", write=True) as data:
             entries = data.setdefault("entries", {})
-            if any(c["entryId"] == entry["id"] for c in data.get("corrections", {}).values()):
+            if (entry.get("chapter") == "memo" or entries.get(entry["id"], {}).get("chapter") == "memo"
+                    or any(c["entryId"] == entry["id"] for c in data.get("corrections", {}).values())):
                 raise Fault("MEMO_USER_CONTROLLED", "This memo is managed by the user.")
             entries[entry["id"]] = entry
 
     def remove_entry(self, role, entry_id):
         with self.transaction(role, "journal.json", write=True) as data:
             entry = data.setdefault("entries", {}).get(entry_id)
-            if entry and entry.get("verificationStatus") == "user_corrected":
+            if ((entry and (entry.get("chapter") == "memo" or entry.get("verificationStatus") == "user_corrected"))
+                    or any(c["entryId"] == entry_id for c in data.get("corrections", {}).values())):
                 raise Fault("MEMO_USER_CONTROLLED", "This memo is managed by the user.")
+            if not entry:
+                raise Fault("INVALID_REQUEST")
             return data["entries"].pop(entry_id, None)
 
     def correct(self, action, payload):

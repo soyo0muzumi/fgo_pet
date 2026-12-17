@@ -11,14 +11,15 @@ import sys
 from threading import Thread
 
 import aiohttp
+from ruamel.yaml import YAMLError
 
 from .adapter import Adapter
 from .documents import DOCUMENTS, MAX_SOURCE, read_document
 from .hermes import Gateway, gateway_input, semantic_ids
-from .settings import data_root
+from .settings import data_root, native_config, settings
 from .stage import audit, stage_root
 from .state import Fault, State, safe_path, new_id, utcnow
-from .generation import activity
+from .generation import Generator, activity
 from .patrol import save_diary
 from .routine import claim, finish, opportunity, pick, read_options, recent, summary
 from .topic_research import research
@@ -90,7 +91,29 @@ def personal_input(payload, letter, root):
     return gateway_input(text, rest, root)
 
 
+def personal_diary_generator(http, gateway):
+    # Only the named personal profile may opt in. Patrol has its own tool policy.
+    try:
+        config = settings(native_config())
+    except (OSError, Fault, ValueError, TypeError, AttributeError, YAMLError):
+        audit("personal.diary", "skipped", code="DIARY_CONFIG_INVALID")
+        return None
+    name = config.get("generation_profile")
+    if not name or not config.get("diary", {}).get("enabled", True):
+        return None
+    return Generator(http, name, (gateway.base.removesuffix("/p/mash"),
+                                  gateway.headers["Authorization"].removeprefix("Bearer ")))
+
+
 class PersonalAdapter(Adapter):
+    def diary_now(self):
+        return datetime.now().astimezone()
+
+    def diary_allowed(self, role, now):
+        options = read_options(self.root)
+        return (self.role == role and options.daily and not options.paused
+                and now.timestamp() >= options.diary_since)
+
     async def pulse(self, role, payload):
         options = read_options(self.root)
         if (role != self.role or self.runs or self.pending or options.paused or not options.limit
@@ -157,7 +180,9 @@ class PersonalAdapter(Adapter):
                          else {"todayMinutes": None, "completedToday": []})
                 if self.role != role or read_options(self.root) != options:
                     return
-                saved = await save_diary(self.state, role, when, facts)
+                saved = await save_diary(
+                    self.state, role, when, facts, self.diary_generator,
+                    still_current=lambda: self.role == role and read_options(self.root) == options)
             elif task.kind == "week":
                 body = summary(self.state, role, now)
                 saved = body and self.add_note(role, task, {"title": f"{task.day} · 一周回顾", "bodyMarkdown": body})
@@ -259,6 +284,7 @@ async def serve():
                   "min_cooldown_minutes": 60, "ignore_limit": 3},
                   "patrol": {"enabled": False, "catch_up_on_startup": False}, "diary": {"enabled": False}}
         adapter = PersonalAdapter(http, root, PersonalState(data_root()), gateway, config, None)
+        adapter.diary_generator = personal_diary_generator(http, gateway)
         task = asyncio.create_task(adapter.run())
         try:
             while not task.done():

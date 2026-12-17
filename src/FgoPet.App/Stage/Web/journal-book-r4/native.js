@@ -12,7 +12,7 @@ mirrorSelect.addEventListener('change', () => {
   mirrorSelect.value = view.mirror || '';
 });
 function applyEntries(entries) {
-  const collection = { diary: [], memo: [], topics: [] };
+  const collection = { memo: [], topics: [] };
   for (const item of entries || []) {
     if (!Object.hasOwn(collection, item.chapter)) continue;
     const date = new Date(item.updatedAtUtc || item.createdAtUtc);
@@ -21,7 +21,7 @@ function applyEntries(entries) {
       id: item.id, title: item.title || '手记', body: item.bodyMarkdown || '',
       stamp: Number.isFinite(+date) ? date.toLocaleDateString('zh-CN') : '',
       version: item.updatedAtUtc || item.createdAtUtc,
-      mood: item.mood || '', stickerId: item.stickerId, verificationStatus: item.verificationStatus || 'auto',
+      verificationStatus: item.verificationStatus || 'auto',
       originalClaim: item.originalClaim, source: item.sourceLabel || src?.label || '角色手记',
       note: item.annotation || item.note || '', platform: item.platform || src?.platform || 'web',
       platformLabel: item.platform || src?.platform || '网页',
@@ -44,7 +44,6 @@ async function refreshJournal() {
       editor = null;
       view.last = {};
       view.spread = 0;
-      for (const id of Object.keys(stickers)) delete stickers[id];
     }
     people.active.name = state.roleName;
     people.active.address = state.profile.identityOverlay.userNickname || '你';
@@ -60,18 +59,21 @@ async function refreshJournal() {
     if (!editor && !composing) layout();
     if (state.preferences?.theme) StageHost.applyTheme(state.preferences.theme);
     if (Array.isArray(state.preferences?.seenTips)) StageTips.syncSeen(state.preferences.seenTips);
-    const role = journalRole;
-    for (const sticker of state.stickers || []) {
-      if (Object.hasOwn(stickers, sticker.id)) continue;
-      stickers[sticker.id] = { label: sticker.label };
-      StageHost.call('sticker.read', { id: sticker.id }).then(src => {
-        if (role !== journalRole || !stickers[sticker.id]) return;
-        stickers[sticker.id].src = src;
-        if (!editor && isBookOpen()) layout();
-      }).catch(() => {});
-    }
   } catch { notice('手记暂时不可用'); }
 }
+// Only a displayed clipping counts as read. The index and historical mirrors do not.
+const acknowledged = new Map();
+function acknowledgeTopics() {
+  if (!StageHost.visible || document.hidden || !isBookOpen() || view.mirror || view.chapter !== 'topics') return;
+  for (const node of document.querySelectorAll('#book .topic-entry[data-record]')) {
+    const row = all().find(r => r.id === node.dataset.record);
+    if (!row || acknowledged.get(row.id) === row.version) continue;
+    acknowledged.set(row.id, row.version);
+    StageHost.call('journal.seen', {id:row.id, version:row.version}).catch(() => acknowledged.delete(row.id));
+  }
+}
+new MutationObserver(() => requestAnimationFrame(acknowledgeTopics))
+  .observe($('#book'), {subtree:true, childList:true});
 StageHost.on('journal.open', event => guarded(() => {
   setBookOpen(true);
   route(event.chapter);
@@ -80,7 +82,7 @@ StageHost.on('prop.open', event => {
   const open = event.initialState === 'open';
   setBookOpen(open);
   void refreshJournal().then(() => {
-    if (open) void StageTips.trigger('journal.memo');
+    if (open && view.chapter === 'memo') void StageTips.trigger('journal.memo');
   });
 });
 StageHost.on('prop.fold', () => {

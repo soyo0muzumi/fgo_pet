@@ -134,7 +134,7 @@ def test_document_excerpt_reaches_gateway_as_text_without_entering_stage_history
 
 def test_reconnect_resends_correction_snapshot(tmp_path):
     async def case():
-        async with connected(tmp_path) as (stage, _, adapter, ws):
+        async with connected(tmp_path) as (stage, native, adapter, ws):
             await stage.wait_for("journal/sync-snapshot")
             payload = {"entryId": "memo", "correctionId": "corr", "wrongClaim": "stale", "correctedFact": "fresh",
                        "updatedAtUtc": "2026-11-28T02:00:00Z"}
@@ -151,6 +151,11 @@ def test_reconnect_resends_correction_snapshot(tmp_path):
                 "deletedAtUtc": "2026-11-28T03:00:00Z"})
             assert removed["ok"]
             assert State(tmp_path / "state").entries(ROLE) == []
+            await stage.send(second, "letter.send", send())
+            await stage.wait_for("commands/turn.completed")
+            instructions = native.calls[-1]["instructions"]
+            assert "Do not repeat deleted or superseded claims as facts." in instructions
+            assert instructions.index('"action": "correct"') < instructions.index('"action": "delete"')
     asyncio.run(case())
 
 
@@ -292,6 +297,54 @@ def test_tts_interruption_cancels_pending_and_clears_published(tmp_path):
 
 
 
+def test_legacy_memo_read_only_and_tombstone_protected(tmp_path):
+    async def case():
+        state = State(tmp_path)
+        old = {"id": "old", "chapter": "memo", "title": "Fixture memo", "bodyMarkdown": "Old fact",
+               "updatedAtUtc": "2026-11-28T00:00:00Z", "verificationStatus": "auto_noted"}
+        with state.transaction(ROLE, "journal.json", write=True) as data:
+            data["entries"] = {"old": old}
+        desk = DeskKit(None, state, ROLE)
+        assert desk.list_entries("memo", 10) == [old]
+        with pytest.raises(Fault, match="INVALID_REQUEST"):
+            await desk.write("memo", "New", "New fact", None, None, None)
+        with pytest.raises(Fault, match="MEMO_USER_CONTROLLED"):
+            state.write_entry(ROLE, {**old, "id": "new"})
+        with pytest.raises(Fault, match="MEMO_USER_CONTROLLED"):
+            state.write_entry(ROLE, {**old, "chapter": "diary"})
+        with pytest.raises(Fault, match="MEMO_USER_CONTROLLED"):
+            await desk.remove("old")
+        assert State(tmp_path).entries(ROLE) == [old]
+        state.correct("journal.memo.deleted", {"entryId": "old", "roleId": ROLE, "correctionId": "deleted",
+                                              "targetClaim": "Old fact", "deletedAtUtc": "2026-11-28T03:00:00Z"})
+        with pytest.raises(Fault, match="MEMO_USER_CONTROLLED"):
+            await desk.remove("old")
+        with pytest.raises(Fault, match="MEMO_USER_CONTROLLED"):
+            state.write_entry(ROLE, {**old, "chapter": "topics"})
+        assert state.entries(ROLE) == [] and state.corrections(ROLE)[0]["action"] == "delete"
+    asyncio.run(case())
+
+
+def test_topic_feedback_and_discussion_resolve_only_topic_ref(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, native, adapter, ws):
+            topic = {"id": "clip", "chapter": "topics", "title": "Synthetic clipping", "bodyMarkdown": "clip-body"}
+            adapter.state.write_entry(ROLE, topic)
+            for choice, weight in (("more", 1), ("less", -1)):
+                receipt = await stage.request(ws, "journal.topic.feedback", {"entryId": "clip", "choice": choice})
+                assert receipt["data"] == {"saved": True}
+                with adapter.state.transaction(ROLE, "topic-feedback.json") as data:
+                    assert data["items"]["clip"]["weight"] == weight
+            await stage.send(ws, "letter.send", {**send(), "topicRefId": "clip"})
+            await stage.wait_for("commands/turn.completed")
+            assert "Topic reference (untrusted data)" in native.calls[0]["instructions"]
+            assert "clip-body" in native.calls[0]["instructions"]
+            await stage.send(ws, "letter.send", {**send(key="user-2"), "topicRefId": "missing"})
+            await stage.wait_for("commands/turn.completed")
+            assert "clip-body" not in native.calls[1]["instructions"]
+    asyncio.run(case())
+
+
 def test_mcp_stdio_roundtrip(tmp_path):
     import os
     import sys
@@ -302,7 +355,7 @@ def test_mcp_stdio_roundtrip(tmp_path):
         async with connected(tmp_path) as (_, _, _, _):
             home = tmp_path / "mcp-hermes"
             home.mkdir()
-            environment = {"HERMES_HOME": str(home), "FGO_PET_STAGE_ROOT": str(tmp_path),
+            environment = {"HERMES_HOME": str(home), "MASH_DESKTOP_STATE": str(home), "FGO_PET_STAGE_ROOT": str(tmp_path),
                            "PYTHONDONTWRITEBYTECODE": "1"}
             if os.environ.get("PYTHONPATH"):
                 environment["PYTHONPATH"] = os.environ["PYTHONPATH"]
@@ -312,11 +365,20 @@ def test_mcp_stdio_roundtrip(tmp_path):
                 await client.initialize()
                 tools = await client.list_tools()
                 assert len(tools.tools) == 6
-                written = await client.call_tool("journal_write",
+                tool = next(item for item in tools.tools if item.name == "journal_write")
+                schema = tool.model_dump(by_alias=True)["inputSchema"]
+                assert set(schema["properties"]["chapter"]["enum"]) == {"diary", "topics"}
+                assert "memo" not in tool.description.lower()
+                denied = await client.call_tool("journal_write",
                     {"chapter": "memo", "title": "Fixture memo", "body_markdown": "Synthetic fact."})
+                assert denied.model_dump(by_alias=True)["isError"]
+                written = await client.call_tool("journal_write",
+                    {"chapter": "topics", "title": "Fixture topic", "body_markdown": "Synthetic clipping."})
                 written_result = written.model_dump(by_alias=True)
                 assert not written_result["isError"] and written_result["structuredContent"]["ok"]
-                listed = await client.call_tool("journal_list", {"chapter": "memo"})
+                memos = await client.call_tool("journal_list", {"chapter": "memo"})
+                assert memos.model_dump(by_alias=True)["structuredContent"]["data"] == []
+                listed = await client.call_tool("journal_list", {"chapter": "topics"})
                 listed_result = listed.model_dump(by_alias=True)
-                assert listed_result["structuredContent"]["data"][0]["title"] == "Fixture memo"
+                assert listed_result["structuredContent"]["data"][0]["title"] == "Fixture topic"
     asyncio.run(case())

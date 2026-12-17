@@ -50,7 +50,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     {
         [DeskPropKind.Focus] = ("focus-timer-r4", 462, 436),
         [DeskPropKind.Settings] = ("settings-folio-r4", 860, 780),
-        [DeskPropKind.Journal] = ("journal-book-r4", 1060, 730),
+        [DeskPropKind.Journal] = ("journal-diary-v5", 1340, 830),
+        [DeskPropKind.JournalArchive] = ("journal-book-r4", 1060, 730),
         [DeskPropKind.Todo] = ("todo-clipboard-r4", 680, 800),
         [DeskPropKind.Letter] = ("chat-envelope-r4", 1120, 780),
     };
@@ -85,6 +86,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private (string Action, string Emotion, string Mouth, int Priority, string Facing, string? Held) lastFrame;
     private string? lastBubble;
     private (string Role, StageAdapterConnection? Adapter)? lastContext;
+    private readonly Dictionary<DeskPropKind, (string Role, string? Backend)> journalScopes = [];
     private string? topicId;
     private string? topicTitle;
     private bool showConnectionPage;
@@ -238,8 +240,25 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         var assets = Path.Combine(AppContext.BaseDirectory, "Stage", "Web");
         var profile = Path.Combine(paths.StorageRoot, "webview2", "stage-r4");
         TransparentPropWindow window = null!;
-        ValueTask<WebSurfaceCommandResult> Handler(WebSurfaceMessage message, CancellationToken token) =>
-            ExecuteAsync(kind, window, policy, message, token);
+        var journal = kind is DeskPropKind.Journal or DeskPropKind.JournalArchive;
+        var scope = journal ? bridge.DiaryScope() : default;
+        ValueTask<WebSurfaceCommandResult> Handler(WebSurfaceMessage message, CancellationToken token)
+        {
+            if (journal && (window.IsClosed || scope != bridge.DiaryScope()))
+                return ValueTask.FromResult(Fail());
+            if (message.Type == "journal.seen" && journal)
+            {
+                var chapter = kind == DeskPropKind.Journal ? "diary" : "topics";
+                var ok = window.IsVisible && propStates.GetValueOrDefault(kind!.Value) == "open" &&
+                    Field(message.Payload, "id") is { } id &&
+                    message.Payload.TryGetProperty("version", out var stamp) && stamp.ValueKind == JsonValueKind.String &&
+                    stamp.TryGetDateTimeOffset(out var version) && bridge.MarkJournalEntryRead(scope, chapter, id, version);
+                return ValueTask.FromResult(ok ? Ok() : Fail());
+            }
+            if (kind == DeskPropKind.Journal && message.Type.StartsWith("journal.", StringComparison.Ordinal))
+                return DiaryCommandAsync(window, scope, message, token);
+            return ExecuteAsync(kind, window, policy, message, token);
+        }
         var host = kind == DeskPropKind.Settings
             ? SettingsWebRootFactory.CreateStageFolio(policy, assets, profile, Handler, manager!.WebEnvironments)
             : WebView2SurfaceHost.CreateDraggableComposition(policy, assets, profile, Handler,
@@ -251,7 +270,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         {
             DeskPropKind.Focus => "专注怀表",
             DeskPropKind.Settings => "活页档案夹",
-            DeskPropKind.Journal => "角色手记",
+            DeskPropKind.Journal => "玛修的日记",
+            DeskPropKind.JournalArchive => "巡查话题与历史备忘",
             DeskPropKind.Todo => "待办夹本",
             DeskPropKind.Letter => "私人信笺",
             _ => isPet ? "玛修" : "文具匣",
@@ -287,12 +307,14 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             else if (kind is null) Dock();
             else PublishOpen(kind.Value);
         };
+        if (journal) journalScopes[kind!.Value] = scope;
         window.Closed += (_, _) =>
         {
             if (kind is { } prop)
             {
                 if (prop == DeskPropKind.Letter) ClearLetterAttachments();
                 tips.Release(PropName(prop));
+                journalScopes.Remove(prop);
                 open.Remove(prop);
                 propStates.Remove(prop);
             }
@@ -306,6 +328,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     {
         stowQueue.Remove(kind);
         if (fetchingProp == kind) CancelFetch();
+        if (journalScopes.TryGetValue(kind, out var scope) && scope != bridge.DiaryScope())
+            open.GetValueOrDefault(kind)?.Close();
         var window = manager!.GetOrCreate(kind, () => Create(kind, Views[kind]));
         open[kind] = window;
         propStates[kind] = initialState;
@@ -570,7 +594,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private string[] OpenPropNames() =>
         open.Where(kv => kv.Value.IsVisible && !closing.Contains(kv.Key))
             .Select(kv => kv.Key).Concat(new[] { draggingProp, fetchingProp }.OfType<DeskPropKind>())
-            .Distinct().Select(PropName).ToArray();
+            .Where(k => k != DeskPropKind.JournalArchive).Distinct().Select(PropName).ToArray();
 
     private static Point Center(Window window) =>
         TransientSurfacePlacement.TryReadNativeBounds(window, out var bounds)
@@ -612,7 +636,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private void StowProp(DeskPropKind kind)
     {
         if (disposed || fetchingProp == kind || !open.TryGetValue(kind, out var window) || !window.IsVisible) return;
-        if (petStage?.IsVisible != true)
+        if (kind is DeskPropKind.Journal or DeskPropKind.JournalArchive || petStage?.IsVisible != true)
         {
             CloseProp(kind, immediate: true);
             return;
@@ -894,7 +918,11 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     {
         if (!propStates.TryGetValue(kind, out var initialState)) return;
         var host = Host(kind);
-        host?.PostEvent(new { type = "prop.open", initialState, preferences = preferences.Current });
+        if (kind == DeskPropKind.Journal)
+            host?.PostEvent(new { type = "prop.open", initialState, preferences = preferences.Current,
+                doubleClickMs = System.Windows.Forms.SystemInformation.DoubleClickTime });
+        else
+            host?.PostEvent(new { type = "prop.open", initialState, preferences = preferences.Current });
         if (host is { State: WebSurfaceState.Ready })
         {
             host.PostEvent(new { type = "prop.visibility", visible = open.GetValueOrDefault(kind)?.IsVisible == true });
@@ -903,7 +931,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 host.PostEvent(new { type = "settings.openConnection" });
                 showConnectionPage = false;
             }
-            if (kind == DeskPropKind.Journal && pendingJournalChapter is { } chapter)
+            if (kind == DeskPropKind.JournalArchive && pendingJournalChapter is { } chapter)
             {
                 host.PostEvent(new { type = "journal.open", chapter });
                 pendingJournalChapter = null;
@@ -1006,6 +1034,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             var key = (role is null ? "" : $"{role.PackageId}/{role.PackageVersion}/{role.AppearanceId}", bridge.ConnectedAdapter);
             if (lastContext != key)
             {
+                foreach (var (kind, scope) in journalScopes.ToArray())
+                    if (scope != bridge.DiaryScope()) open.GetValueOrDefault(kind)?.Close();
                 if (lastContext?.Role != key.Item1)
                 {
                     topicId = proactiveLetter = null;

@@ -11,7 +11,7 @@ import aiohttp
 
 from .generation import activity, care_text, grounded_context
 from .hermes import gateway_input, prompt_for, semantic_ids, split_sticker_header, sticker_catalog
-from .patrol import cron_now, run_patrol
+from .patrol import cron_now, run_patrol, save_diary
 from .proactive import Policy
 from .speech import Speech, VoiceSessionAdapter
 from .stage import StageClient, Wire, audit, discover, parse_frame
@@ -75,12 +75,12 @@ def tool_receipt(kind, event):
 
 
 class Adapter:
-    def __init__(self, http, root, state, gateway, config, synthesize, memory=None, generator=None):
+    def __init__(self, http, root, state, gateway, config, synthesize, *, generator=None):
         self.http, self.root, self.state, self.gateway = http, root, state, gateway
         self.config = config
-        self.memory = memory
         self.generator = generator
-        self.memory_lock = asyncio.Lock()
+        self.diary_generator = generator if config.get("diary", {}).get("enabled", True) else None
+        self.diary_lock = asyncio.Lock()
         self.policy = Policy(state, config.get("proactive", {}))
         self.speech = Speech(root, synthesize)
         self.voice = VoiceSessionAdapter()
@@ -226,8 +226,6 @@ class Adapter:
             return result
         elif action.startswith("journal.memo.") and action in REQUESTS:
             result = self.state.correct(action, payload)
-            if self.memory:
-                self.spawn(self.sync_native_correction(payload, action))
             self.spawn(self.sync_journal(role))
             return result
         elif action == "journal.topic.feedback":
@@ -261,14 +259,6 @@ class Adapter:
     async def activate_role(self, role):
         await self.sync_journal(role)
         await self.schedule()
-
-    async def sync_native_correction(self, payload, action):
-        async with self.memory_lock:
-            recent = [item for item in self.state.corrections(payload["roleId"])
-                      if item["entryId"] == payload["entryId"]]
-            latest = max(recent, key=lambda item: datetime.fromisoformat(item["updatedAtUtc"]), default=None)
-            if latest and latest["correctionId"] == payload["correctionId"]:
-                await self.memory(payload, action)
 
     async def sync_journal(self, role):
         await self.client.request("POST", "/v1/journal/sync-snapshot",
@@ -412,6 +402,42 @@ class Adapter:
         if self.config.get("tts_mode") == "all_replies":
             self.spawn(self.play_reply(fields["roleId"], final))
         audit("turn", "completed", request_id=request["clientMessageId"])
+
+        role = fields["roleId"]
+        if self.diary_generator and role == self.role:
+            self.spawn(self.supplement_diary(role, self.diary_now()))
+
+    def diary_now(self):
+        return cron_now()
+
+    def diary_allowed(self, role, now):
+        return role == self.role and role == self.config.get("role_id", "official.mash")
+
+    async def supplement_diary(self, role, now):
+        # Only a completed exchange after an automatic page can invite a supplement.
+        # Re-read the page under the writer lock. Concurrent turns share the latest evidence.
+        async with self.diary_lock:
+            if not self.diary_generator or not self.diary_allowed(role, now):
+                return
+            key = "diary_" + now.date().isoformat()
+            with self.state.transaction(role, "journal.json") as journal:
+                page = journal.get("entries", {}).get(key)
+                if not page or page.get("verificationStatus") != "auto_noted":
+                    return
+            client = self.client
+            def current():
+                return client is self.client and self.diary_allowed(role, now)
+            facts = await activity(client, now)
+            if not current():
+                return
+            if await save_diary(self.state, role, now, facts, self.diary_generator,
+                                supplement=True, still_current=current):
+                audit("diary.supplement", "saved", request_id=role + key)
+                if current():
+                    try:
+                        await self.sync_journal(role)
+                    except (Fault, OSError, aiohttp.ClientError):
+                        audit("diary.supplement", "pending", code="SYNC_UNAVAILABLE", request_id=role + key)
 
     async def play_reply(self, role, text):
         speech = await self.speech.prepare(role, text)

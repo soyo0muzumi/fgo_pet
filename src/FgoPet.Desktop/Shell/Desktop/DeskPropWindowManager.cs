@@ -3,7 +3,7 @@ using FgoPet.UiSdk;
 
 namespace FgoPet.App.Windowing;
 
-public enum DeskPropKind { Focus, Todo, Journal, Settings, Letter }
+public enum DeskPropKind { Focus, Todo, Journal, Settings, Letter, JournalArchive }
 
 public sealed class DeskPropWindowManager(Dispatcher dispatcher) : IDisposable
 {

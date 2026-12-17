@@ -1,0 +1,355 @@
+{
+  "version": "5.2-B",
+  "source": "art/Day-Free.blend",
+  "reference": "art/reference.png",
+  "origin": "Day-Free local approved export, prototype/layers and prototype/layout.js",
+  "redistribution": "Local project use. Review rights before external distribution.",
+  "runtime": [
+    {
+      "file": "runtime-export/layout.js",
+      "bytes": 2851,
+      "sha256": "0de9b12f9358dd9f91befece0ac5a12e9abc42b3ef384c0668c0fe1a27083f1a"
+    },
+    {
+      "file": "runtime-export/layers/closed-cover.png",
+      "bytes": 1321540,
+      "sha256": "ac14c187daef97196b97908595a9ed515c408f3c4bb5a7f9880b1a7ab211871e",
+      "size": [
+        1760,
+        1260
+      ]
+    },
+    {
+      "file": "runtime-export/layers/closed-ribbon-index.png",
+      "bytes": 488320,
+      "sha256": "414b16343dcf76085925d62f6a4fdd2363e839f213612b68522b3eebbaa0d444",
+      "size": [
+        1760,
+        1260
+      ]
+    },
+    {
+      "file": "runtime-export/layers/closed-ribbon-reading.png",
+      "bytes": 492923,
+      "sha256": "ff5ea47cd0f47028991892fd36480d4437d3f508162e2a2e3b4f47d165051448",
+      "size": [
+        1760,
+        1260
+      ]
+    },
+    {
+      "file": "runtime-export/layers/open-ribbon-index.png",
+      "bytes": 488943,
+      "sha256": "75d60390bbfe9bb25521f90cc466a0ae66e1396aff074fb9db58ed0db8dcf31e",
+      "size": [
+        1760,
+        1260
+      ]
+    },
+    {
+      "file": "runtime-export/layers/open-ribbon-reading.png",
+      "bytes": 492957,
+      "sha256": "4d190ca01f40270ad39e13f450ff77a9f3c6c91943fa7f3ca4208dbb0c350965",
+      "size": [
+        1760,
+        1260
+      ]
+    },
+    {
+      "file": "runtime-export/layers/open-spread.png",
+      "bytes": 1664434,
+      "sha256": "3530147e9d8c5d807fef97616be73432e3570680fd1173c8ee5d0282ec6e0b17",
+      "size": [
+        1760,
+        1260
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-00.webp",
+      "bytes": 24516,
+      "sha256": "235bbf913d895a12a81088aa5b2532abf38b59a07983749c40e66e290cbfc0ad",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-01.webp",
+      "bytes": 24448,
+      "sha256": "40b98e14c234594e82d7b68f20d7cc2af23afd011a614cbf25500068277676db",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-02.webp",
+      "bytes": 24130,
+      "sha256": "a2e8849b7c659cdd0309deb870eb24f574609d1cafb9165a027b416919b73ad8",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-03.webp",
+      "bytes": 24544,
+      "sha256": "c7fd1cdaf4dd7149d042bafb57967bdd6a5a878dd2225a7a61195c1ef412fe6f",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-04.webp",
+      "bytes": 24588,
+      "sha256": "20a96541a650c05f4eb31fa2b0826facbf326888d2063725916d0142570006c9",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-05.webp",
+      "bytes": 25148,
+      "sha256": "4a62947f3ef520168490d0ca93ed9598f7b9be51a2acc2ba68e068b729f3f001",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-06.webp",
+      "bytes": 24748,
+      "sha256": "507fe07d035ada3b2b3207e8f30a123590833b8cd65fda01eb981cfdfdfc3f97",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-07.webp",
+      "bytes": 25378,
+      "sha256": "419c965c19928beaa44a31dc643cd159f237b94d5652c13e995bc31d7b76eb20",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-08.webp",
+      "bytes": 22642,
+      "sha256": "d9a72dcc57d83c1a70725d4001d93336aba06e95cef27476c16491b0955f2278",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-09.webp",
+      "bytes": 20628,
+      "sha256": "10793631e62451f8d385cca8382b03babb58ed723d6baa28a554fd1d037b4f99",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-10.webp",
+      "bytes": 23844,
+      "sha256": "cd215439f3ad6f6d6bc20c3b1e19d946e8146ff3c081497a6dda6631b3757e75",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-11.webp",
+      "bytes": 23974,
+      "sha256": "a5c0e3003063072d958b926981000c194bc2a9060a79fa575da4cd68bae51fc6",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-12.webp",
+      "bytes": 24348,
+      "sha256": "e54c084b58b5077495ebffb20377b6b39a59b141f6e1118a5962e356e310ab53",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-13.webp",
+      "bytes": 24236,
+      "sha256": "5ea2199a5911ce7081d25443f9dd04523a2b9bbc643862e6a4bfe11d9b5b3f3c",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-14.webp",
+      "bytes": 22490,
+      "sha256": "62d2e681c0b6207872170289d6e68f28f084f63ce8389346651cdcfe9285e5b3",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/open-15.webp",
+      "bytes": 22956,
+      "sha256": "1116dafec00ec03e495f8de26e9e64251c2f5d822ee9aabebffc7685241d0d9c",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-00.webp",
+      "bytes": 23890,
+      "sha256": "9c5ee77d247c56f90e2e6dfc3dc0bb9ace8cd8dcedf678b775383fc08520592c",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-01.webp",
+      "bytes": 24256,
+      "sha256": "7bfdad504a397b05fb14c39ea50e8290e8bcc4d81dc21a1c42c9675a20c7596f",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-02.webp",
+      "bytes": 25244,
+      "sha256": "3902e18ddfd3638c33ddee6a22f71298b431f78cdbc41a234236ceea41702f2b",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-03.webp",
+      "bytes": 25506,
+      "sha256": "fb8a073e2e863985f0d35d7b65c57fe16d29e080a7970500be88ee6ea9826367",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-04.webp",
+      "bytes": 25800,
+      "sha256": "5d006cf4977a035631384ab5ed6260af7f3029c529ceb1a476790629ec40d838",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-05.webp",
+      "bytes": 25206,
+      "sha256": "0b468c2f566a889992aa314f563977bbf611761cfa4db9f1bbb2b47316785fc3",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-06.webp",
+      "bytes": 24764,
+      "sha256": "0b7023de9a8aeb9d7010a1ce7fef32d5688a2493029152179987f029925abe80",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-07.webp",
+      "bytes": 25036,
+      "sha256": "9de677e81c9a99bcfd9c1924ca3e8f1afc206fdeaea8591682337b5dda3a66c1",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-08.webp",
+      "bytes": 24268,
+      "sha256": "d729f7f55ddd0a9db70c3bac7fca99f6624f87131dd98f34a8465bcf65403318",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-09.webp",
+      "bytes": 25296,
+      "sha256": "5139c598fbac815e5eeacbb99038b550882b48d76294d6e2f0c273c474b16c91",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-10.webp",
+      "bytes": 24524,
+      "sha256": "b6f8baa6ce73f286694c156053457bd5169d6f47146f174825f412f2eab9878d",
+      "size": [
+        1100,
+        788
+      ]
+    },
+    {
+      "file": "runtime-export/layers/anim/turn-11.webp",
+      "bytes": 24684,
+      "sha256": "56a57f9def5fb87ab643f41a1e366b79ca370a8e694b9755d60bf9de37dccb50",
+      "size": [
+        1100,
+        788
+      ]
+    }
+  ],
+  "archive": [
+    {
+      "file": "source/Journal-V5.blend",
+      "bytes": 150500,
+      "sha256": "f400b8f4cb0e62c9f95299ffe7346242a8b3c3ef1cf8dd9bfb0b69e91e9281ea"
+    },
+    {
+      "file": "art/Day-Free.blend",
+      "bytes": 22505646,
+      "sha256": "5d1d5f34c70653bbbe2f635f9fe9d87a93b4d853e89881a009bcbdbcba932fad"
+    },
+    {
+      "file": "art/reference.png",
+      "bytes": 2987011,
+      "sha256": "50b5e68a88f53048e059987097c64f858de605c651dcd1e7389f281bf1895cad",
+      "size": [
+        1536,
+        1024
+      ]
+    },
+    {
+      "file": "prototype/manifest.json",
+      "bytes": 15436,
+      "sha256": "86e8e3ba192e09d17a28827a757925ee5cc76628118271ffa7f903d90dacba33"
+    },
+    {
+      "file": "review/keyframes.png",
+      "bytes": 663195,
+      "sha256": "87a0c102ddcfeff3fe4e384724147f21d90f9acc90e5bd67e8ab82bbc0abacb2",
+      "size": [
+        1512,
+        1258
+      ]
+    }
+  ]
+}

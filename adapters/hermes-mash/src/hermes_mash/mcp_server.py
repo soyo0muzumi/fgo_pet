@@ -2,7 +2,7 @@
 
 import asyncio
 from hashlib import sha256
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -48,12 +48,12 @@ class DeskKit:
                                          {key: value for key, value in payload.items() if value is not None})
 
     async def write(self, chapter, title, body_markdown, mood, sticker_id, source_url, *, patrol=False):
-        if chapter not in {"diary", "memo", "topics"} or not title.strip() or not body_markdown.strip():
+        if chapter not in {"diary", "topics"} or not title.strip() or not body_markdown.strip():
             raise Fault("INVALID_REQUEST")
         if len(title) > 200 or len(body_markdown) > 16000:
             raise Fault("PAYLOAD_TOO_LARGE")
-        if sticker_id and self.persona and sticker_id not in semantic_ids(self.persona, "stickers"):
-            raise Fault("INVALID_REQUEST", "Choose a published sticker.")
+        if sticker_id and (chapter == "diary" or sticker_id not in semantic_ids(self.persona, "stickers")):
+            raise Fault("INVALID_REQUEST", "Only clippings may use a published sticker.")
         stamp = utcnow()
         source = None
         if source_url:
@@ -69,6 +69,9 @@ class DeskKit:
             entry["id"] = "top_" + sha256(source_url.encode()).hexdigest()[:32]
             with self.state.transaction(self.role, "journal.json", write=True) as data:
                 entries = data.setdefault("entries", {})
+                if entry["id"] in entries or any(row["entryId"] == entry["id"]
+                                                  for row in data.get("corrections", {}).values()):
+                    return {"stageSync": "duplicate"}
                 if any(row["chapter"] == "topics" and
                        (row["title"].casefold() == title.casefold() or (row.get("source") or {}).get("url") == source_url)
                        for row in entries.values()):
@@ -155,9 +158,9 @@ def make_server(root, state, role, *, patrol=False):
         return await call("express", action_id, emotion, look_at, posture)
 
     @server.tool()
-    async def journal_write(chapter: str, title: str, body_markdown: str, mood: str | None = None,
+    async def journal_write(chapter: Literal["diary", "topics"], title: str, body_markdown: str, mood: str | None = None,
                             sticker_id: str | None = None, source_url: str | None = None) -> ToolResult:
-        """Save an entry in diary, memo or topics."""
+        """Save a diary entry or a topic clipping. Patrol can only save topics."""
         if patrol and (chapter != "topics" or not source_url or mood or sticker_id or len(body_markdown) > 420):
             return {"ok": False, "error": Fault("PATROL_TOOL_DENIED").error}
         return await call("write", chapter, title, body_markdown, mood, sticker_id, source_url, patrol=patrol)
@@ -174,7 +177,7 @@ def make_server(root, state, role, *, patrol=False):
 
     @server.tool()
     async def journal_remove(entry_id: str) -> ToolResult:
-        """Remove an adapter-authored journal entry."""
+        """Remove a diary entry or topic clipping."""
         return await call("remove", entry_id)
 
     @server.tool()

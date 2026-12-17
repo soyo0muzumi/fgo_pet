@@ -12,6 +12,37 @@ public sealed class CompanionStageBridgeTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "fgo-bridge-test-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task Diary_positions_are_scoped_validated_and_survive_a_cold_restart()
+    {
+        var profiles = new JsonCompanionProfileStore(root);
+        var mirrors = new StageOfflineMirrors(root);
+        var bridge = Create(profiles, mirrors);
+        var hermes = new FixtureAdapter((_, _) => StageRpcResult.Success(), "hermes");
+        var dsh = new FixtureAdapter((_, _) => StageRpcResult.Success(), "dsh");
+        var page = JsonSerializer.SerializeToElement(new
+        {
+            roleId = Role, chapter = "diary", id = "diary_2026-12-10", title = "Fixture",
+            bodyMarkdown = "hello", updatedAtUtc = DateTimeOffset.UtcNow
+        });
+        mirrors.ForBackend("hermes").UpdateJournal(Role, page);
+        var mark = new JournalPosition("diary_2026-12-10", 3, null, "2026-12-10", "2026-11");
+        var scope = bridge.DiaryScope();
+        Assert.Equal("hermes", scope.Backend);
+        Assert.False(bridge.SaveDiaryPosition(scope, mark with { Offset = 6 }));
+        Assert.False(bridge.SaveDiaryPosition(scope, mark with { AssetId = "not_present" }));
+        Assert.False(bridge.SaveDiaryPosition(scope, mark with { CalendarMonth = "2026-13" }));
+        Assert.True(bridge.SaveDiaryPosition(scope, mark));
+        Assert.Equal(mark, Create(new JsonCompanionProfileStore(root), new StageOfflineMirrors(root)).ReadDiaryPosition());
+        mirrors.ForBackend("dsh").UpdateJournal(Role, page);
+        await bridge.OnConnectedAsync(dsh, default);
+        Assert.Null(bridge.ReadDiaryPosition());
+        Assert.False(bridge.SaveDiaryPosition(scope, mark));
+        Assert.True(bridge.SaveDiaryPosition(bridge.DiaryScope(), mark with { Offset = 1 }));
+        await bridge.OnConnectedAsync(hermes, default);
+        Assert.Equal(mark, bridge.ReadDiaryPosition());
+    }
+
+    [Fact]
     public void Offline_presentation_reads_the_mirror_and_can_update_the_profile_without_enabling_letter_writes()
     {
         var profiles = new JsonCompanionProfileStore(root);

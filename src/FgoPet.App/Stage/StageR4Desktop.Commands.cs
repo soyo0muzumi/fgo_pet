@@ -13,6 +13,9 @@ internal sealed partial class StageR4Desktop
     private static IEnumerable<string> Commands(DeskPropKind? kind, bool isPet) => isPet
         ? ["window.regions", "character.diagnostic", "character.grab", "character.move", "character.release",
             "proactive.click", "proactive.open", "proactive.dismiss", "report.dismiss", "reminder.open", "reminder.dismiss"]
+        : kind == DeskPropKind.Journal
+        ? ["journal.read", "journal.seen", "journal.position", "journal.image.read", "tips.trigger", "tips.dismiss",
+            "window.regions", "window.close", "window.move", "window.drop", "prop.state", "prop.stow"]
         : new[] { "stage.state", "window.regions", "window.close", "window.move", "window.drop", "tips.trigger", "tips.dismiss" }
         .Concat(kind is null ? [] : new[] { "prop.state", "prop.stow" })
         .Concat(kind switch
@@ -23,8 +26,8 @@ internal sealed partial class StageR4Desktop
             DeskPropKind.Focus => ["focus.state", "focus.command", "prop.sound"],
             DeskPropKind.Settings => ["settings.preferences", "settings.profile", "settings.link", "settings.pack.list",
                 "settings.pack.import", "settings.pack.activate", "settings.profile.export", "drawer.open", "tips.reset", "prop.sound"],
-            DeskPropKind.Journal => ["journal.read", "journal.correct", "journal.source", "journal.discuss",
-                "journal.topic.feedback", "sticker.read", "share.page", "prop.sound"],
+            DeskPropKind.JournalArchive => ["journal.read", "journal.correct", "journal.source", "journal.discuss",
+                "journal.topic.feedback", "journal.seen", "share.page", "prop.sound"],
             DeskPropKind.Todo => ["todo.list", "todo.create", "todo.update", "todo.completion", "todo.delete",
                 "todo.reminder.read", "todo.reminder.set", "drawer.open", "prop.sound"],
             DeskPropKind.Letter => ["letter.draft", "letter.send", "letter.stop", "letter.tear", "letter.auto_seal",
@@ -48,14 +51,14 @@ internal sealed partial class StageR4Desktop
                 {
                     DeskPropKind.Focus => "brass-click.wav",
                     DeskPropKind.Todo => "pencil-stroke.wav",
-                    DeskPropKind.Journal or DeskPropKind.Letter or DeskPropKind.Settings => "paper-turn.wav",
+                    DeskPropKind.JournalArchive or DeskPropKind.Letter or DeskPropKind.Settings => "paper-turn.wav",
                     _ => null,
                 };
                 if (clip is null) return Fail();
                 if (window.IsVisible && drawer?.IsVisible == true)
                     PlayPropSound(clip);
                 return Ok();
-            case "share.page" when kind is DeskPropKind.Letter or DeskPropKind.Journal:
+            case "share.page" when kind is DeskPropKind.Letter or DeskPropKind.JournalArchive:
                 if (Number(data, "entries") is not { } total || total is < 0 or > 9999)
                     return Fail();
                 try
@@ -128,7 +131,7 @@ internal sealed partial class StageR4Desktop
                 AdvanceReminder();
                 return Ok();
             case "drawer.open":
-                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var prop) || !Views.ContainsKey(prop)) return Fail();
+                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var prop) || prop == DeskPropKind.JournalArchive || !Views.ContainsKey(prop)) return Fail();
                 if (kind == DeskPropKind.Todo && (prop != DeskPropKind.Focus || id is not { Length: > 0 and <= 128 } ||
                     !routes.SelectFocusTodo(id))) return Fail("FOCUS_TODO_UNAVAILABLE");
                 if (kind is null && Field(data, "initialState") == "folded" &&
@@ -139,8 +142,12 @@ internal sealed partial class StageR4Desktop
                     Host(prop)?.PostEvent(new { type = "prop.attention" });
                     return Ok();
                 }
-                if (prop == DeskPropKind.Journal)
-                    pendingJournalChapter = Field(data, "chapter") is "diary" or "memo" or "topics" ? Field(data, "chapter") : null;
+                if (prop == DeskPropKind.Journal && Field(data, "chapter") is "memo" or "topics")
+                {
+                    if (kind != DeskPropKind.Settings) return Fail();
+                    pendingJournalChapter = Field(data, "chapter");
+                    prop = DeskPropKind.JournalArchive;
+                }
                 if (prop == DeskPropKind.Todo) pendingTodoId = id;
                 if (kind == DeskPropKind.Letter && prop == DeskPropKind.Settings)
                     showConnectionPage = true;
@@ -163,14 +170,14 @@ internal sealed partial class StageR4Desktop
                 });
                 return Ok();
             case "drawer.drag.start" when kind is null:
-                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var dragKind) || !Views.ContainsKey(dragKind) ||
+                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var dragKind) || dragKind == DeskPropKind.JournalArchive || !Views.ContainsKey(dragKind) ||
                     draggingProp is not null || OpenPropNames().Contains(PropName(dragKind))) return Fail();
                 return StartDrawerDrag(dragKind) ? Ok() : Fail();
             case "drawer.drag.move" when kind is null:
                 MoveDrawerDrag();
                 return Ok();
             case "drawer.drag.end" when kind is null:
-                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var dropKind) || !Views.ContainsKey(dropKind) ||
+                if (!Enum.TryParse<DeskPropKind>(Field(data, "kind"), true, out var dropKind) || dropKind == DeskPropKind.JournalArchive || !Views.ContainsKey(dropKind) ||
                     draggingProp != dropKind) return Fail();
                 var outside = data.TryGetProperty("outside", out var outProp) && outProp.ValueKind == JsonValueKind.True;
                 EndDrawerDrag();
@@ -196,12 +203,11 @@ internal sealed partial class StageR4Desktop
                     "workbench" => bridge.ConnectedAdapter?.WorkbenchUrl?.AbsoluteUri,
                     _ => null,
                 });
-            case "journal.read":
-                if (Field(data, "backend") is null && propStates.GetValueOrDefault(DeskPropKind.Journal) == "open")
-                    bridge.MarkJournalRead();
-                return Field(data, "backend") is "hermes" or "dsh" or "legacy"
-                    ? Ok(bridge.ReadJournalMirror(Field(data, "backend")!))
-                    : Ok(bridge.ReadJournal());
+            case "journal.read" when kind == DeskPropKind.JournalArchive:
+                var archive = Field(data, "backend") is "hermes" or "dsh" or "legacy"
+                    ? bridge.ReadJournalMirror(Field(data, "backend")!)
+                    : bridge.ReadJournal();
+                return Ok(archive.Where(row => Field(row, "chapter") is "memo" or "topics").ToArray());
             case "journal.correct" when id is { Length: > 0 and <= 128 }:
                 var fact = Field(data, "correctedFact");
                 if (!data.TryGetProperty("correctedFact", out var correction) ||
@@ -209,8 +215,8 @@ internal sealed partial class StageR4Desktop
                     fact is not null && (fact.Length is < 1 or > 500 || string.IsNullOrWhiteSpace(fact))) return Fail();
                 try { await bridge.CorrectMemoAsync(id, fact, token); }
                 catch (KeyNotFoundException) { return Fail("MEMO_NOT_FOUND"); }
-                return Ok(bridge.ReadJournal());
-            case "journal.topic.feedback" when kind == DeskPropKind.Journal && id is { Length: > 0 and <= 128 } &&
+                return Ok(bridge.ReadJournal().Where(row => Field(row, "chapter") is "memo" or "topics").ToArray());
+            case "journal.topic.feedback" when kind == DeskPropKind.JournalArchive && id is { Length: > 0 and <= 128 } &&
                 Field(data, "choice") is { } choice:
                 return await bridge.RecordTopicFeedbackAsync(id, choice, token) ? Ok() : Fail("TOPIC_FEEDBACK_UNAVAILABLE");
             case "journal.source":

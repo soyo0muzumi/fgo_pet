@@ -12,6 +12,7 @@ internal static class StageR4Tips
         "todo.undo",
         "letter.compose",
         "letter.tear",
+        "journal.reader",
         "journal.memo",
     ];
 
