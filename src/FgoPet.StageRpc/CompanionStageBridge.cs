@@ -349,7 +349,7 @@ public sealed class CompanionStageBridge(
     private async Task<StageRpcResult> LetterAsync(string action, JsonElement payload, IStageRpcAdapterChannel? channel,
         CancellationToken cancellationToken)
     {
-        if (action is not ("letter.history.list" or "letter.history.get" or "letter.history.continue" or
+        if (action is not ("letter.attachment.resolve" or "letter.history.list" or "letter.history.get" or "letter.history.continue" or
             "letter.history.delete" or "letter.tear") || payload.ValueKind != JsonValueKind.Object)
             return StageRpcResult.Invalid();
         var role = identityProvider();
@@ -359,6 +359,13 @@ public sealed class CompanionStageBridge(
             return action is "letter.history.list" or "letter.history.get"
                 ? ReadOfflineLetter(CurrentMirror(role.RoleId), role.RoleId, action, payload)
                 : channel is null ? StageRpcResult.Offline() : StageRpcResult.Unsupported();
+        if (action == "letter.attachment.resolve")
+        {
+            if (channel.Adapter is not { HarnessKind: "hermes", Capabilities.ManagedAttachments: true } ||
+                !StageProtocol.ValidId(Field(payload, "letterId")) || !StageProtocol.ValidId(Field(payload, "turnId")) ||
+                !StageProtocol.ValidId(Field(payload, "attachmentId"))) return StageRpcResult.Invalid();
+            return await channel.RequestAsync(action, payload, cancellationToken).ConfigureAwait(false);
+        }
         if (action == "letter.history.continue")
         {
             var fields = JsonNode.Parse(payload.GetRawText())!.AsObject();

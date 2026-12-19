@@ -93,6 +93,34 @@ public sealed class StageRpcHostTests : IDisposable
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DialogueAttachments_ResolveOnlyAfterNegotiation(bool enabled)
+    {
+        await using var host = await StageRpcHost.StartAsync(root, new Application(), timeout.Token);
+        using var http = await CreateClientAsync(host);
+        using var hello = await http.PostAsJsonAsync("v1/adapter/hello", Hello("L3", true, true, managed: enabled), timeout.Token);
+        hello.EnsureSuccessStatusCode();
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Authorization", http.DefaultRequestHeaders.Authorization!.ToString());
+        await socket.ConnectAsync(host.EventsUri, timeout.Token);
+        while (host.ConnectedAdapter is null) await Task.Delay(10, timeout.Token);
+        Assert.Equal(enabled, host.ConnectedAdapter.Capabilities.OrderedAttachments);
+        Assert.Equal(enabled, host.ConnectedAdapter.Capabilities.ManagedAttachments);
+        const string action = "letter.attachment.resolve";
+        var pending = host.RequestAdapterAsync(action, new { letterId = "ltr", turnId = "msg", attachmentId = "ref" }, timeout.Token);
+        if (enabled)
+        {
+            var frame = await ReceiveAsync(socket);
+            Assert.Equal(action, frame.GetProperty("type").GetString());
+            await SendReceiptAsync(socket, frame.GetProperty("id").GetString()!, action, 1, "resolved");
+            Assert.True((await pending).Ok);
+        }
+        else Assert.Equal("CAPABILITY_NOT_SUPPORTED", (await pending).Error?.Code);
+        await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
+    }
+
     [Fact]
     public async Task Adapter_receipt_matches_both_id_and_type_and_disconnect_releases_a_waiter()
     {
@@ -161,12 +189,13 @@ public sealed class StageRpcHostTests : IDisposable
         await socket.SendAsync(body.AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
     }
 
-    private static object Hello(string tier, bool streaming = false, bool l3 = false, string version = "1.0") => new
+    private static object Hello(string tier, bool streaming = false, bool l3 = false, string version = "1.0", bool managed = false) => new
     {
-        adapterId = "fixture", adapterName = "Fixture", adapterVersion = "1.0.0", harnessKind = "fixture",
+        adapterId = "fixture", adapterName = "Fixture", adapterVersion = "1.0.0", harnessKind = managed ? "hermes" : "fixture",
         supportedProtocolVersions = new[] { version }, adapterTier = tier,
         capabilities = new
         {
+            orderedAttachments = managed, managedAttachments = managed,
             stageControl = true, streamingChat = streaming, attachments = streaming, approvalBridge = streaming,
             tearCompaction = l3, letterHistory = new { search = l3, @continue = l3 },
             relationshipProfileSync = l3, memoCorrection = l3, proactiveSchedule = l3,

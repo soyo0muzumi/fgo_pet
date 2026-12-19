@@ -38,7 +38,7 @@ class Gateway:
         except (aiohttp.ClientError, ValueError, TimeoutError) as error:
             raise Fault("HERMES_GATEWAY_UNAVAILABLE", retryable=True) from error
 
-    async def run(self, *, body, request_id, attached, session_key):
+    async def run(self, *, body, request_id, attached, session_key, require_session=None):
         # Complete admission even if Stop arrives while the server is accepting the request.
         admission = asyncio.create_task(self.json("POST", "/v1/runs", body,
                                                  headers={"Idempotency-Key": request_id,
@@ -71,7 +71,10 @@ class Gateway:
                                 with suppress(Fault):
                                     state = await self.json("GET", f"/v1/runs/{run_id}")
                                     event["session_id"] = state.get("session_id")
-                                event["session_id"] = event.get("session_id") or body.get("session_id") or run_id
+                                if require_session is None:
+                                    event["session_id"] = event.get("session_id") or body.get("session_id") or run_id
+                            if require_session is not None and event.get("session_id") != require_session:
+                                raise Fault("HERMES_BRIEF_SESSION_MISMATCH")
                         yield kind, event
                         if kind in {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}:
                             return
@@ -160,7 +163,7 @@ def prompt_for(persona, profile, durable, context=None, topic=None):
     return "\n\n".join(sections)
 
 
-def gateway_input(text, attachments, root):
+def gateway_input(text, attachments, root, *, selected_images=None):
     content = [{"type": "text", "text": text}]
     if len(attachments) > 8:
         raise Fault("INVALID_ATTACHMENT")
@@ -193,6 +196,9 @@ def gateway_input(text, attachments, root):
         signatures = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "image/webp": b"RIFF"}
         if not binary.startswith(signatures[mime]) or (mime == "image/webp" and binary[8:12] != b"WEBP"):
             raise Fault("INVALID_ATTACHMENT", "Attachment format does not match.")
+        if (selected_images is not None and kind == "image" and "offset" in item and
+                mime in {"image/png", "image/jpeg"}):
+            selected_images.append((identifier(item.get("id")), ".png" if mime == "image/png" else ".jpg", binary))
         url = f"data:{mime};base64," + base64.b64encode(binary).decode("ascii")
         content.append({"type": "image_url", "image_url": {"url": url}})
     # Native /v1/runs passes content to the provider as chat messages.

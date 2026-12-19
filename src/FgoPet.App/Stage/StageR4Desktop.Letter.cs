@@ -12,6 +12,9 @@ namespace FgoPet.App.Stage;
 
 internal sealed partial class StageR4Desktop
 {
+    internal static bool ValidAttachmentOffset(string text, int offset) =>
+        offset >= 0 && offset <= text.Length && (offset == text.Length || !char.IsLowSurrogate(text[offset]));
+
     private StagePendingInteraction? pending;
     private NativeApprovalDialog? approval;
     private string? run;
@@ -29,6 +32,12 @@ internal sealed partial class StageR4Desktop
         var letter = state.ActiveLetterId;
         switch (action)
         {
+            case "letter.attachment.cancel":
+                if (!Guid.TryParseExact(Field(data, "view"), "D", out var view)) return Fail();
+                CancelAttachmentPreviews(view);
+                return Ok();
+            case "letter.attachment.access":
+                return await AccessAttachmentAsync(window, state, data, token);
             case "letter.attachment.state" when Field(data, "letterId") == letter:
                 return Ok(LetterAttachments(state));
             case "letter.image.choose" when Field(data, "letterId") == letter:
@@ -42,7 +51,12 @@ internal sealed partial class StageR4Desktop
             case "letter.context.remove" when Field(data, "letterId") == letter &&
                 Field(data, "kind") is "window" or "file":
                 letterImageRevision++;
-                letterContexts.Remove(Field(data, "kind")!);
+                var removeKind = Field(data, "kind");
+                var remove = Field(data, "contextId") ?? letterContexts.Values.FirstOrDefault(x => x.Kind == removeKind)?.Id;
+                if (remove is null || !letterContexts.TryGetValue(removeKind == "window" ? "window" : remove, out var target) ||
+                    target.Id != remove || target.Kind != removeKind || !target.Matches(state, bridge.ConnectedAdapter))
+                    return Fail("LETTER_IMAGE_STALE");
+                letterContexts.Remove(removeKind == "window" ? "window" : remove);
                 return Ok(LetterAttachments(state));
             case "letter.draft":
                 if (Field(data, "text") is not { Length: <= 16000 } draft || Field(data, "letterId") != letter) return Fail();
@@ -52,7 +66,7 @@ internal sealed partial class StageR4Desktop
                 var sealedNow = await TryAutoSealIfNeededAsync(state, token);
                 return Ok(new { autoSealed = sealedNow, activeLetterId = bridge.GetViewState().ActiveLetterId });
             case "letter.send":
-                if (Field(data, "text") is not { Length: > 0 and <= 16000 } text || string.IsNullOrWhiteSpace(text) ||
+                if (Field(data, "text") is not { Length: <= 16000 } text ||
                     Field(data, "letterId") != letter || !state.CanSendLetter) return Fail("LETTER_UNAVAILABLE");
                 var selected = Field(data, "attachmentId");
                 var attached = selected is null ? null : letterImage;
@@ -62,7 +76,7 @@ internal sealed partial class StageR4Desktop
                 var contexts = new List<LetterContext>();
                 if (data.TryGetProperty("contextIds", out var contextIds))
                 {
-                    if (contextIds.ValueKind != JsonValueKind.Array || contextIds.GetArrayLength() > 2) return Fail();
+                    if (contextIds.ValueKind != JsonValueKind.Array || contextIds.GetArrayLength() > (adapter?.Capabilities.OrderedAttachments == true ? 8 : 2)) return Fail();
                     foreach (var value in contextIds.EnumerateArray())
                     {
                         if (value.ValueKind != JsonValueKind.String ||
@@ -72,8 +86,34 @@ internal sealed partial class StageR4Desktop
                         contexts.Add(context);
                     }
                 }
+                var ordered = adapter?.Capabilities.OrderedAttachments == true;
+                var acceptDeliveries = ordered && adapter?.Capabilities.ManagedAttachments == true;
+                if (contexts.Count + (attached is null ? 0 : 1) > 8) return Fail("LETTER_ATTACHMENT_LIMIT");
+                if (string.IsNullOrWhiteSpace(text) && (!ordered || (attached is null && !contexts.Any(x => x.Kind == "file"))))
+                    return Fail("LETTER_UNAVAILABLE");
+                var positions = new Dictionary<string, (int Offset, int Index)>();
+                if (ordered && data.TryGetProperty("positions", out var positionsJson))
+                {
+                    if (positionsJson.ValueKind != JsonValueKind.Array || positionsJson.GetArrayLength() > 8) return Fail();
+                    foreach (var point in positionsJson.EnumerateArray())
+                    {
+                        if (point.ValueKind != JsonValueKind.Object || Field(point, "id") is not { } key ||
+                            Number(point, "offset") is not long offset || offset is < 0 or > 16000 ||
+                            !ValidAttachmentOffset(text, (int)offset) ||
+                            !positions.TryAdd(key, ((int)offset, positions.Count))) return Fail();
+                    }
+                    if (positions.Count != contexts.Count + (attached is null ? 0 : 1) ||
+                        contexts.Any(x => !positions.ContainsKey(x.Id)) ||
+                        (attached is not null && !positions.ContainsKey(attached.Id))) return Fail();
+                }
+                var followupId = Field(data, "followupId");
+                var followupTurn = Field(data, "followupTurn");
+                if ((followupId is not null || followupTurn is not null) &&
+                    (adapter?.Capabilities.ManagedAttachments != true || followupId is not { Length: > 0 and <= 64 } ||
+                    followupTurn is not { Length: > 0 and <= 128 } || contexts.Count != 0 || selected is not null))
+                    return Fail("LETTER_IMAGE_STALE");
                 var autoSealedOnSend = false;
-                if (selected is null && contexts.Count == 0 && await TryAutoSealIfNeededAsync(state, token))
+                if (followupId is null && selected is null && contexts.Count == 0 && await TryAutoSealIfNeededAsync(state, token))
                 {
                     autoSealedOnSend = true;
                     state = bridge.GetViewState();
@@ -90,7 +130,18 @@ internal sealed partial class StageR4Desktop
                     sentLetterAttachments.Any(item => item.LetterId == letter && item.RoleId == state.RoleId))
                     return Fail("LETTER_IMAGE_STALE");
                 var clientMessageId = $"msg_{Guid.NewGuid():N}";
-                var attachments = new List<object>();
+                var parts = new List<(string Id, object Value)>();
+                void AddPart(string key, object value)
+                {
+                    if (ordered)
+                    {
+                        var fields = System.Text.Json.JsonSerializer.SerializeToNode(value, Json)!.AsObject();
+                        fields["id"] = key;
+                        fields["offset"] = positions.TryGetValue(key, out var pos) ? pos.Offset : text.Length;
+                        value = fields;
+                    }
+                    parts.Add((key, value));
+                }
                 var staged = new List<string>();
                 try
                 {
@@ -99,7 +150,7 @@ internal sealed partial class StageR4Desktop
                         var name = "letter-image-" + attached.Id + (attached.Mime == "image/png" ? ".png" : ".jpg");
                         var file = StageLetterAttachment(name, attached.Bytes);
                         staged.Add(file);
-                        attachments.Add(new { kind = "image", mime = attached.Mime, localPath = file });
+                        AddPart(attached.Id, new { kind = "image", mime = attached.Mime, localPath = file });
                     }
                     foreach (var context in contexts)
                     {
@@ -107,9 +158,13 @@ internal sealed partial class StageR4Desktop
                         {
                             var file = StageLetterAttachment($"letter-file-{context.Id}.{context.FileType}", bytes);
                             staged.Add(file);
-                            attachments.Add(new { kind = "file", mime = context.Mime, localPath = file, title = context.Title });
+                            AddPart(context.Id, context.Mime == "text/plain"
+                                ? new { kind = "file", mime = context.Mime, localPath = file, title = context.Title, fileType = context.FileType }
+                                : new { kind = "file", mime = context.Mime, localPath = file, title = context.Title });
                         }
-                        else attachments.Add(new { kind = context.Kind, mime = "text/plain", textExcerpt = context.Text });
+                        else AddPart(context.Id, ordered && context.Kind == "file"
+                            ? new { kind = context.Kind, mime = "text/plain", textExcerpt = context.Text, title = context.Title }
+                            : new { kind = context.Kind, mime = "text/plain", textExcerpt = context.Text });
                     }
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -117,12 +172,14 @@ internal sealed partial class StageR4Desktop
                     foreach (var file in staged) DeleteStagedLetterAttachment(file);
                     return Fail("LETTER_ATTACHMENT_STAGING_FAILED");
                 }
+                var attachments = parts.OrderBy(part => positions.GetValueOrDefault(part.Id))
+                    .Select(part => part.Value).ToList();
                 if (attachments.Count > 0)
                 {
                     if (!bridge.TrySendLetter(new
                         {
                             state.RoleId, state.MainChannelId, letterId = letter, clientMessageId, modality = "text", text,
-                            topicRefId = topicId, attachments,
+                            topicRefId = topicId, attachments, acceptDeliveries,
                         }, adapter!))
                     {
                         foreach (var file in staged) DeleteStagedLetterAttachment(file);
@@ -130,16 +187,24 @@ internal sealed partial class StageR4Desktop
                     }
                     foreach (var file in staged)
                         sentLetterAttachments.Add(new(state.RoleId, letter, adapter!, file, DateTimeOffset.UtcNow.AddMinutes(20)));
-                    if (staged.Count > 0)
+                    if (staged.Count > 0 || ordered && contexts.Any(x => x.Kind == "file"))
                         fileDeliveryDraft = new(state.RoleId, letter, adapter!, text, attached, contexts.ToArray());
                     if (attached is not null) ClearLetterImage();
-                    foreach (var context in contexts) letterContexts.Remove(context.Kind);
+                    foreach (var context in contexts) letterContexts.Remove(context.Kind == "window" ? "window" : context.Id);
                     LogStage("letter.attachment.dispatch", "LETTER_ATTACHMENT_SENT");
+                }
+                else if (followupId is not null)
+                {
+                    if (!bridge.TrySendLetter(new
+                    {
+                        state.RoleId, state.MainChannelId, letterId = letter, clientMessageId,
+                        modality = "text", text, topicRefId = topicId, followupTurn, followupId, acceptDeliveries,
+                    }, adapter!)) return Fail("STAGE_OFFLINE");
                 }
                 else if (!bridge.TrySendLetter(new
                     {
                         state.RoleId, state.MainChannelId, letterId = letter, clientMessageId,
-                        modality = "text", text, topicRefId = topicId,
+                        modality = "text", text, topicRefId = topicId, acceptDeliveries,
                     })) return Fail("STAGE_OFFLINE");
                 performance.StopSpeech(FgoPet.Core.Speech.StageSpeechInterruption.NewTurn);
                 bridge.SaveDraft(state.RoleId, letter, "");
@@ -260,7 +325,7 @@ internal sealed partial class StageR4Desktop
                 {
                     letterImageRevision++;
                     letterImage = saved.Image;
-                    foreach (var context in saved.Contexts) letterContexts[context.Kind] = context;
+                    foreach (var context in saved.Contexts) AddLetterContext(context);
                     bridge.SaveDraft(saved.RoleId, saved.LetterId, saved.Text);
                     retryReady = true;
                 }
@@ -375,7 +440,9 @@ internal sealed partial class StageR4Desktop
             ReleaseSentLetterAttachments(item => item.Expires <= now || item.RoleId != current.RoleId ||
                 item.LetterId != current.ActiveLetterId || !ReferenceEquals(item.Adapter, bridge.ConnectedAdapter));
         }
-        if (fileDeliveryDraft is not null && sentLetterAttachments.Count == 0)
+        if (fileDeliveryDraft is { } draft && sentLetterAttachments.Count == 0 &&
+            (draft.Image is not null || draft.Contexts.Any(x => x.Bytes is not null) ||
+             !ReferenceEquals(draft.Adapter, bridge.ConnectedAdapter) || draft.LetterId != bridge.GetViewState().ActiveLetterId))
             fileDeliveryDraft = null;
         if (letterImage is { } attachment && !attachment.Matches(bridge.GetViewState(), bridge.ConnectedAdapter))
             ClearLetterImage();

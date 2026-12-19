@@ -12,6 +12,7 @@ const messageOf = error => ({
   LETTER_IMAGE_UNAVAILABLE: '当前连接无法添加图片',
   LETTER_IMAGE_INVALID: '请选择可读取的 PNG 或 JPEG 图片（发送上限 4 MiB）',
   LETTER_IMAGE_STALE: '图片已失效，请重新选择',
+  LETTER_ATTACHMENT_LIMIT: '当前连接不能再添加文件，请先撤下一份',
   LETTER_ATTACHMENT_STAGING_FAILED: '附件暂时无法寄出，仍保留在草稿中',
   LETTER_WINDOW_NO_TEXT: '选定窗口没有可读取的文字',
   LETTER_DOCUMENT_NO_TEXT: '文档没有可提取文字，扫描页暂不支持',
@@ -45,6 +46,17 @@ function renderImageTray() {
     $('#chooseLetter' + suffix).disabled = changingImage || working() || pending();
     $('#removeLetter' + suffix).disabled = changingImage || working();
   }
+  const extra = $('#additionalLetterFiles');
+  extra.replaceChildren();
+  for (const item of selectedContexts.filter(x => x.kind === 'file').slice(1)) {
+    const remove = el('button', 'carrier-remove', '撕下');
+    remove.type = 'button';
+    remove.disabled = changingImage || working();
+    remove.onclick = () => changeContext('file', true, item.id);
+    const row = el('div', 'pinned-head');
+    row.append(el('strong', '', item.title), remove);
+    extra.append(row);
+  }
   const cover = $('#documentTypePreview'), stamp = $('#documentTypeStamp');
   const type = selectedContexts.find(item => item.kind === 'file')?.fileType;
   const code = { pdf: 'PDF', docx: 'DOCX', md: 'MD', txt: 'TXT', csv: 'CSV' }[type];
@@ -54,9 +66,18 @@ function renderImageTray() {
   else cover.removeAttribute('aria-label');
 }
 
+function attachmentPositions() {
+  const book = current();
+  if (!book) return [];
+  const points = book.attachmentPoints;
+  const ids = new Set([...selectedContexts, selectedImage].filter(Boolean).map(x => x.id));
+  for (const id of ids) if (!points.has(id)) points.set(id, Math.min(field.selectionStart, book.draft.length));
+  return [...points].filter(([id]) => ids.has(id)).map(([id, offset]) => ({ id, offset }));
+}
 function applyAttachments(data) {
   selectedImage = data?.image || null;
   selectedContexts = data?.contexts || [];
+  attachmentPositions();
 }
 
 async function refreshAttachments() {
@@ -70,14 +91,14 @@ async function refreshAttachments() {
   } catch { /* A renegotiated letter is refreshed by stage.state. */ }
 }
 
-async function changeContext(kind, remove = false) {
+async function changeContext(kind, remove = false, contextId = selectedContexts.find(x => x.kind === kind)?.id) {
   if (changingImage || working() || state.viewing || !state.caps.canAttachLetterImage || (!remove && pending())) return;
   const roleId = state.roleId, letterId = state.id;
   ++attachmentRefresh;
   changingImage = true;
   draw();
   try {
-    const data = await StageHost.call(remove ? 'letter.context.remove' : 'letter.context.choose', { letterId, kind },
+    const data = await StageHost.call(remove ? 'letter.context.remove' : 'letter.context.choose', { letterId, kind, contextId },
       remove ? undefined : null);
     if (roleId === state.roleId && letterId === state.id && state.caps.canAttachLetterImage) {
       ++attachmentRefresh;
@@ -105,6 +126,7 @@ async function changeImage(remove = false) {
       ++attachmentRefresh;
       if (remove) selectedImage = null;
       else if (image?.id && image.preview?.startsWith('data:image/png;base64,')) selectedImage = image;
+      attachmentPositions();
     }
   } catch (error) { notify(messageOf(error)); }
   finally { changingImage = false; draw(); }
@@ -321,6 +343,13 @@ function attachmentProgressLabel(delivery) {
 }
 function renderAttachmentProgress(book) {
   const status = $('#fileDeliveryStatus');
+  if (book.followup && !state.viewing) {
+    const cancel = el('button', 'carrier-remove', '取消追问');
+    cancel.onclick = () => { book.followup = null; renderAttachmentProgress(book); };
+    status.hidden = false;
+    status.replaceChildren(document.createTextNode('追问 · ' + book.followup.title), cancel);
+    return;
+  }
   const label = attachmentProgressLabel(book.fileDelivery) ||
     (selectedImage || selectedContexts.some(x => x.kind === 'file') ? '已收下附件，寄信后交给 Hermes。' : '');
   status.hidden = !label || !!state.viewing;
@@ -329,11 +358,14 @@ function renderAttachmentProgress(book) {
 let sendWatchdog;
 async function send() {
   if (!state.caps.canSendLetter || state.viewing || pending() || working() || changingImage) return;
-  const book = current(), text = book?.draft.trim();
-  if (!text) return;
+  const book = current(), ordered = state.caps.adapter?.capabilities?.orderedAttachments;
+  const positions = attachmentPositions();
+  if (book.followup && positions.length) { notify('请先撤下新附件或取消追问'); return; }
+  const text = ordered && positions.length ? book.draft : book.draft.trim();
+  if (!text.trim() && !(ordered && (selectedImage || selectedContexts.some(x => x.kind === 'file')))) return;
   const turn = { id: 'local-' + crypto.randomUUID(), role: 'user', text };
   const files = selectedImage || selectedContexts.some(x => x.kind === 'file');
-  const delivery = files ? { phase: 'sending', turn, text, runId: null } : null;
+  const delivery = files || book.followup ? { phase: 'sending', turn, text, runId: null, followup: book.followup } : null;
   book.fileDelivery = delivery;
   state.sending = true;
   void StageTips?.complete?.('letter.compose');
@@ -342,8 +374,9 @@ async function send() {
   draw({ stream: true });
   try {
     const result = await StageHost.call('letter.send', {
+      followupId: book.followup?.id, followupTurn: book.followup?.turn,
       letterId: book.id, text, attachmentId: selectedImage?.id,
-      contextIds: selectedContexts.map(item => item.id)
+      contextIds: selectedContexts.map(item => item.id), positions: ordered ? positions : undefined
     });
     if (delivery && ['retry','failed','stopped','offline'].includes(delivery.phase)) return;
     if (current() === book) {
@@ -351,6 +384,7 @@ async function send() {
       selectedImage = null;
       selectedContexts = [];
     }
+    book.followup = null;
     book.draft = '';
     state.topic = null;
     state.topicTitle = '';
@@ -449,6 +483,9 @@ function renderEvent(type, event) {
       else turn.toolReceipts[index] = data;
     } else {
       if (typeof data.finalText === 'string') turn.text = data.finalText;
+      if (Array.isArray(data.blocks) && Array.isArray(data.attachments) && orderedFiles({ ...data, text: turn.text })) {
+        Object.assign(turn, { turnId: data.messageId, attachments: data.attachments, blocks: data.blocks });
+      }
       if (typeof data.stickerId === 'string') turn.stickerId = data.stickerId;
     }
   }
@@ -475,7 +512,25 @@ function renderEvent(type, event) {
     if (delivery?.runId === data.runId) {
       delivery.phase = type === 'turn.completed' ? 'done'
         : data.retryReady ? 'retry' : data.errorCode === 'TURN_CANCELLED' ? 'stopped' : 'failed';
-      if (data.retryReady) {
+      if (type === 'turn.completed' && state.caps.adapter?.capabilities?.orderedAttachments) {
+        book.attachmentPoints.clear();
+        const owner = state.roleId;
+        StageHost.call('letter.history.get', { id: book.id }).then(record => {
+          if (owner !== state.roleId || state.books.get(book.id) !== book) return;
+          const index = record.turns?.findIndex(t => t.turnId === data.messageId);
+          if (!(index > 0)) return;
+          const saved = record.turns[index - 1];
+          if (saved.role === 'user') Object.assign(delivery.turn, saved, { id: saved.turnId });
+          if (shown() === book) draw();
+        }).catch(() => notify('附件将在重新打开信件时更新'));
+      }
+      if (type === 'turn.failed' && delivery.followup) {
+        delivery.phase = 'retry';
+        book.followup = delivery.followup;
+        book.draft = delivery.text;
+        book.turns = book.turns.filter(item => item !== delivery.turn && item.runId !== data.runId);
+        notify('追问未完成，已保留原附件和问题');
+      } else if (data.retryReady) {
         book.draft = delivery.text;
         book.turns = book.turns.filter(item => item !== delivery.turn && item.runId !== data.runId);
         changingImage = true;

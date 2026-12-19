@@ -11,11 +11,215 @@ function normalizeReceiptSummary(receipt) {
   return receipt.summary;
 }
 
+function orderedFiles(turn) {
+  if (!Array.isArray(turn.blocks) || !Array.isArray(turn.attachments) ||
+      turn.blocks.length > 17 || turn.attachments.length > 8) return null;
+  const files = new Map(turn.attachments.map(a => [a?.id, a]));
+  const seen = new Set();
+  let text = '';
+  for (const b of turn.blocks) {
+    if (b?.type === 'text' && typeof b.text === 'string') text += b.text;
+    else if (b?.type === 'file' && typeof b.ref === 'string' && files.has(b.ref) && !seen.has(b.ref)) seen.add(b.ref);
+    else return null;
+  }
+  return text === turn.text && seen.size === turn.attachments.length ? files : null;
+}
+
+// Keep the following prose on the stationery's ruled baseline, including after
+// an image decodes. Margin is outside the observed border box and cannot resize it.
+const attachmentLines = new ResizeObserver(entries => {
+  for (const { target, borderBoxSize } of entries) {
+    const height = borderBoxSize[0]?.blockSize;
+    if (!height || !target.isConnected) continue;
+    const line = parseFloat(getComputedStyle(target).getPropertyValue('--lh')) || 30;
+    const gap = Math.ceil((height + 2) / line) * line - height;
+    target.style.marginBottom = gap + 'px';
+  }
+});
+
+// Keep one preview session per visible letter. A stream redraw reuses its existing
+// nodes, but a navigation, reconnect or history reload must resolve references anew.
+let previewSession;
+function selectPreviewSession(book) {
+  const adapter = state.caps.adapter;
+  if (previewSession?.book === book && previewSession?.adapter === adapter &&
+      previewSession?.role === state.roleId) return previewSession;
+  if (previewSession) {
+    if (previewSession.active) {
+      StageHost.call('letter.attachment.cancel', { view: previewSession.id }).catch(() => {});
+    }
+    for (const job of previewSession.queue.splice(0)) job.resolve(null);
+    if ($('#zoomModalBody')?.dataset.attachment) closeZoom();
+  }
+  previewSession = { id: crypto.randomUUID(), role: state.roleId, book, adapter,
+    active: 0, queue: [], pending: new WeakMap(), nodes: new WeakMap() };
+  return previewSession;
+}
+function pumpPreviews(session) {
+  while (session === previewSession && session.active < 2 && session.queue.length) {
+    const job = session.queue.shift();
+    session.active++;
+    job.access('preview').then(job.resolve, job.reject).finally(() => {
+      session.active--;
+      pumpPreviews(session);
+    });
+  }
+}
+function inlineAttachment(book, turn, item, stream = false) {
+  const button = el('button', 'letter-file-link', item.title);
+  button.type = 'button';
+  button.title = item.title;
+  button.setAttribute('aria-label', '打开 ' + item.title);
+  const adapter = state.caps.adapter;
+  if (!item.managed || !adapter?.capabilities?.managedAttachments || book.backend) {
+    button.onclick = () => openZoom(item);
+    return button;
+  }
+  const session = selectPreviewSession(book);
+  const last = session.nodes.get(item);
+  if (stream && last?.turn === turn && last.button.isConnected) return last.button;
+  session.nodes.set(item, { turn, button });
+  const access = operation => StageHost.call('letter.attachment.access', {
+    letterId: book.id, turnId: turn.turnId, attachmentId: item.id, operation, view: session.id
+  }, operation === 'save' ? null : 12000);
+  const source = /\.(?:py|js|cs)$/i.test(item.title);
+  const currentFile = () => session === previewSession && button.isConnected && shown() === book && state.caps.adapter === adapter;
+  function failed(error) {
+    if (!currentFile()) return;
+    if (error.message === 'ATTACHMENT_EXPIRED') {
+      const article = button.closest('article');
+      button.replaceChildren(document.createTextNode(item.title + ' · 文件已失效'));
+      attachmentLines.unobserve(button);
+      button.style.removeProperty('margin-bottom');
+      button.className = 'letter-file-link';
+      button.disabled = true;
+      arrangeSheets(article);
+    } else notify('暂时无法读取附件');
+  }
+  function show(detail) {
+    if (!currentFile()) return;
+    openZoom({ title: item.title, detail: detail?.excerpt ? (source ? '源码摘录 · 仅以纯文本另存\n' : '摘录\n') + detail.excerpt : detail?.photo ? '随信图片' : detail?.image ? '第 1 页' : '' });
+    const body = $('#zoomModalBody'), footer = body.lastElementChild;
+    body.dataset.attachment = book.id;
+    footer.className = 'attachment-actions';
+    if (/^data:image\/(png|jpeg);base64,/.test(detail?.image || '')) {
+      const img = el('img', 'letter-page-preview');
+      img.alt = item.title;
+      img.src = detail.image;
+      const toggle = el('button', 'slip-btn', '放大');
+      toggle.onclick = img.onclick = () => {
+        const enlarged = img.classList.toggle('is-enlarged');
+        toggle.textContent = enlarged ? (detail.photo ? '适应窗口' : '适合页宽') : '放大';
+      };
+      footer.prepend(toggle);
+      const viewer = el('div', detail.photo ? 'attachment-viewer' : 'attachment-viewer pdf');
+      viewer.append(img);
+      body.insertBefore(viewer, footer);
+      StageHost.refreshRegions?.();
+    }
+    if (book === current() && !working()) {
+      const ask = el('button', 'slip-btn', '就此追问');
+      ask.onclick = () => {
+        book.followup = { turn: turn.turnId, id: item.id, title: item.title };
+        closeZoom();
+        renderAttachmentProgress(book);
+        field.focus();
+      };
+      footer.prepend(ask);
+    }
+    for (const [op, label] of [['save', '另存为'], ['locate', '定位']]) {
+      const control = el('button', 'slip-btn', label);
+      control.onclick = () => {
+        control.disabled = true;
+        access(op).then(result => {
+          if (currentFile() && result?.saved) notify('已另存文件');
+        }).catch(error => {
+          if (!currentFile()) return;
+          if (error.message === 'ATTACHMENT_EXPIRED') { closeZoom(); failed(error); }
+          else notify(op === 'save' ? '未能另存，请选择新的文件名或位置' : '暂时无法定位附件');
+        }).finally(() => { control.disabled = false; });
+      };
+      footer.prepend(control);
+    }
+  }
+  button.onclick = () => access('open').then(show).catch(error => {
+    if (error.message === 'ATTACHMENT_EXPIRED') failed(error);
+    else show(null);
+  });
+  button.oncontextmenu = event => { event.preventDefault(); show(null); };
+  if (source || /\.csv$/i.test(item.title)) return button;
+  if (!session.pending.has(item)) {
+    const pending = new Promise((resolve, reject) => session.queue.push({ access, resolve, reject }));
+    session.pending.set(item, pending.finally(() => session.pending.delete(item)));
+    pumpPreviews(session);
+  }
+  session.pending.get(item).then(data => {
+    if (!currentFile() || (!data?.image && !data?.excerpt)) return;
+    if (data.photo && data.image?.startsWith('data:image/png;base64,')) {
+      const photo = el('img', 'letter-page-preview');
+      photo.alt = item.title;
+      photo.src = data.image;
+      button.className = 'letter-inline-photo';
+      const frame = el('span', 'letter-plate-frame');
+      frame.append(photo);
+      const hint = (item.tag || '') + ' ' + item.title;
+      const print = /chart|graph|diagram|screenshot|screen[-_ ]?shot|图表|统计|截图|截屏|示意图/i.test(hint);
+      const keepsake = /(?:^|[\s._-])(?:photo|portrait|illustration|artwork|dsc)[\d\s._-]|照片|相片|肖像|插画|插图/i.test(hint);
+      const multiple = turn.attachments?.filter(a => a.kind === 'polaroid').length > 1;
+      if (!print && keepsake && !multiple) button.classList.add('keepsake');
+      button.replaceChildren(frame, el('span', 'letter-sheet-title', item.title));
+      attachmentLines.observe(button, { box: 'border-box' });
+      StageHost.refreshRegions?.();
+      return;
+    }
+    const page = el('span', 'letter-sheet-page');
+    if (data.image?.startsWith('data:image/png;base64,')) {
+      const img = el('img', 'letter-page-preview');
+      img.src = data.image;
+      img.alt = '第 1 页';
+      page.append(img);
+    } else page.append(el('span', 'letter-sheet-text', '摘录\n' + data.excerpt));
+    page.append(el('span', 'letter-sheet-fold'));
+    button.className = 'letter-sheet';
+    button.replaceChildren(page, el('span', 'letter-sheet-title', item.title));
+    const article = button.closest('article');
+    arrangeSheets(article);
+    attachmentLines.observe(button, { box: 'border-box' });
+    StageHost.refreshRegions?.();
+  }).catch(error => { if (error.message === 'ATTACHMENT_EXPIRED') failed(error); });
+  return button;
+}
+
+function arrangeSheets(article) {
+  if (!article) return;
+  for (const [index, sheet] of $$('.letter-sheet', article).entries()) {
+    const follow = index > 0;
+    if (sheet.dataset.position === String(index)) continue;
+    sheet.dataset.position = String(index);
+    sheet.classList.toggle('follow', follow);
+    for (const old of $$('.letter-sheet-card, .letter-sheet-gold', sheet)) old.remove();
+    for (const theme of follow ? ['enclosed'] : ['day', 'night']) {
+      const art = el('img', follow ? 'letter-sheet-gold' : 'letter-sheet-card ' + theme);
+      art.alt = '';
+      // Only the printed pass and seal should intercept input over the letter.
+      if (!follow) art.classList.add('pass-hit');
+      art.onerror = () => {
+        art.remove();
+        if (!$('.letter-sheet-card', sheet)) sheet.classList.add('follow');
+      };
+      art.src = 'attachments/' + (follow ? 'enclosed.svg' : 'pass-' + theme + '.png');
+      sheet.append(art);
+    }
+  }
+}
+
 function collectPocketAttachments(book) {
   const items = [];
   if (!book) return items;
   for (const turn of book.turns || []) {
-    const turnAtts = Array.isArray(turn.attachments) ? turn.attachments : [];
+    const ordered = orderedFiles(turn);
+    const turnAtts = Array.isArray(turn.attachments)
+      ? turn.attachments.filter(a => !ordered || a.kind === 'polaroid' && !a.managed) : [];
     for (const [idx, att] of turnAtts.entries()) {
       if (!att || typeof att !== 'object') continue;
       items.push({
@@ -51,7 +255,7 @@ function wireHighlightRef(node, item) {
   });
 }
 
-function buildLetterNodes(book) {
+function buildLetterNodes(book, options = {}) {
   const nodes = [];
   if (!book) return nodes;
 
@@ -115,7 +319,24 @@ function buildLetterNodes(book) {
       if (marginStack && marginStack.childNodes.length) article.append(marginStack);
     }
 
-    const parts = text ? text.split(/\n\s*\n/) : (isUser ? [] : ['']);
+    const files = orderedFiles(turn);
+    if (files) {
+      const p = el('p', isUser ? 'turn-body user-line' : 'turn-body reply-p');
+      p.dataset.prose = '1';
+      p.dataset.turn = key;
+      for (const [i, block] of turn.blocks.entries()) {
+        if (block.type === 'text') {
+          // The block elements already separate adjacent paragraphs. Keep the stored text intact.
+          let prose = block.text;
+          if (files.get(turn.blocks[i - 1]?.ref)?.managed) prose = prose.replace(/^([ \t]*\r?\n)+/, '');
+          if (files.get(turn.blocks[i + 1]?.ref)?.managed) prose = prose.replace(/(\r?\n[ \t]*)+$/, '');
+          p.append(document.createTextNode(prose));
+        }
+        else if (files.get(block.ref).kind !== 'polaroid' || files.get(block.ref).managed) p.append(inlineAttachment(book, turn, files.get(block.ref), options.stream));
+      }
+      article.append(p);
+    }
+    const parts = files ? [] : text ? text.split(/\n\s*\n/) : (isUser ? [] : ['']);
     for (const part of parts) {
       const p = el('p', isUser ? 'turn-body user-line' : 'turn-body reply-p', part);
       p.dataset.prose = '1';

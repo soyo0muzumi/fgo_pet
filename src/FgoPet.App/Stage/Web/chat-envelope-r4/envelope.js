@@ -45,6 +45,7 @@ function autoSizeDraft() {
 
 function draw(options = {}) {
   const book = shown();
+  selectPreviewSession(book);
   if (!book) return;
 
   $('#letterTitle').textContent = book.title || '私人信笺';
@@ -62,6 +63,8 @@ function draw(options = {}) {
     : '') + (isOffline() ? ' · 离线' : '');
 
   const nearBottom = pageEl.scrollHeight - pageEl.scrollTop - pageEl.clientHeight < 64;
+  const viewed = $('#zoomModalBody').dataset.attachment;
+  if (viewed && (viewed !== book.id || !state.caps.adapter?.capabilities?.managedAttachments)) closeZoom();
   $('#letterBody').replaceChildren(...buildLetterNodes(book, options));
   if (options.reset) pageEl.scrollTop = 0;
   else if (options.stream || nearBottom) pageEl.scrollTop = pageEl.scrollHeight;
@@ -111,7 +114,8 @@ function updateComposerState() {
   const sendButton = $('#send');
   if (!active || !sendButton) return;
   const writing = working();
-  sendButton.disabled = !state.caps.canSendLetter || (writing ? !state.runId : !field.value.trim() || pending() || changingImage);
+  sendButton.disabled = !state.caps.canSendLetter || (writing ? !state.runId : (!field.value.trim() && !(state.caps.adapter?.capabilities?.orderedAttachments &&
+    (selectedImage || selectedContexts.some(x => x.kind === 'file')))) || pending() || changingImage);
 }
 
 function letterStack() {
@@ -200,6 +204,8 @@ function openZoom(att) {
 
 function closeZoom() {
   $('#zoomOverlay').classList.remove('is-open');
+  delete $('#zoomModalBody').dataset.attachment;
+  $('#zoomModalBody').replaceChildren();
   StageHost.refreshRegions?.();
 }
 
@@ -260,6 +266,16 @@ $('#zoomOverlay').addEventListener('click', event => {
 field.oninput = () => {
   const book = current();
   if (!book) return;
+  const before = book.draft, after = field.value;
+  let start = 0, tail = 0;
+  while (start < Math.min(before.length, after.length) && before[start] === after[start]) start++;
+  while (tail < Math.min(before.length, after.length) - start && before.at(-1-tail) === after.at(-1-tail)) tail++;
+  for (const [id, point] of book.attachmentPoints) {
+    let next = point;
+    if (point > start) next = point >= before.length - tail ? point + after.length - before.length : start;
+    if (/[\uDC00-\uDFFF]/.test(after[next] || '')) next--;
+    book.attachmentPoints.set(id, next);
+  }
   book.draft = field.value;
   autoSizeDraft();
   updateComposerState();

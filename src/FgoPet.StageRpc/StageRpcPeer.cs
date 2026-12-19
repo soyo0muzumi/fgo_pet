@@ -66,6 +66,7 @@ internal sealed class StageRpcPeer : IStageRpcAdapterChannel, IDisposable
     }
 
     private bool CanPublish(string action) => StageProtocol.IsOutboundEvent(action) &&
+        (action != "letter.attachment.resolve" || Adapter.Capabilities.ManagedAttachments) &&
         StageProtocol.RequiredTier(action) is { } tier && Adapter.Tier >= tier;
 
     private bool TrySend(string action, object payload, string? id = null)

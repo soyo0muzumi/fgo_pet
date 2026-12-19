@@ -74,6 +74,42 @@ def test_wire_branch_receipts_retry_and_tool_projection(tmp_path):
     asyncio.run(case())
 
 
+def test_reopen_preserves_hermes_session_and_does_not_override_native_history(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, native, adapter, ws):
+            await stage.send(ws, "letter.send", send())
+            await stage.wait_for("commands/turn.completed")
+            original = adapter.state.active(ROLE, CHANNEL, LETTER)["sessionId"]
+            assert original
+            torn = await stage.request(ws, "letter.tear", {"mainChannelId": CHANNEL, "letterId": LETTER})
+            assert torn["ok"]
+            reopened = await stage.request(ws, "letter.history.continue",
+                                           {"mainChannelId": CHANNEL, "letterId": LETTER, "mode": "reopen"})
+            assert reopened["ok"] and reopened["data"]["activeLetter"]["letterId"] == LETTER
+            adapter.state = State(adapter.state.root)
+            await stage.send(ws, "letter.send", send(LETTER, "user-after-reopen"))
+            await stage.wait_for("commands/turn.completed")
+            assert native.calls[-1]["session_id"] == original
+            assert "conversation_history" not in native.calls[-1]
+    asyncio.run(case())
+
+
+def test_legacy_reopen_still_supplies_local_context_without_native_session(tmp_path):
+    async def case():
+        async with connected(tmp_path) as (stage, native, adapter, ws):
+            adapter.state.record_turn({"roleId": ROLE, "letterId": LETTER}, "legacy-user",
+                                      "Legacy question.", "Legacy reply.", [])
+            await stage.request(ws, "letter.tear", {"mainChannelId": CHANNEL, "letterId": LETTER})
+            reopened = await stage.request(ws, "letter.history.continue",
+                                           {"mainChannelId": CHANNEL, "letterId": LETTER, "mode": "reopen"})
+            assert reopened["ok"]
+            await stage.send(ws, "letter.send", send(LETTER, "user-after-legacy-reopen"))
+            await stage.wait_for("commands/turn.completed")
+            assert native.calls[-1]["session_id"].startswith("mash_")
+            assert native.calls[-1]["conversation_history"][-1]["content"] == "Legacy reply."
+    asyncio.run(case())
+
+
 def test_sticker_header_is_not_streamed_and_allowlist_and_cooldown_are_durable(tmp_path):
     async def case():
         async with connected(tmp_path) as (stage, native, _, ws):
@@ -342,6 +378,65 @@ def test_topic_feedback_and_discussion_resolve_only_topic_ref(tmp_path):
             await stage.send(ws, "letter.send", {**send(key="user-2"), "topicRefId": "missing"})
             await stage.wait_for("commands/turn.completed")
             assert "clip-body" not in native.calls[1]["instructions"]
+    asyncio.run(case())
+
+
+def test_personal_delivery_stdio_and_restart(tmp_path):
+    import os
+    import sys
+    from mcp.client.session import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+    from hermes_mash.personal import PersonalAdapter, PersonalState
+
+    async def case():
+        role = "fixture.pack.alternate"
+        req = dict(roleId=role, mainChannelId="main", letterId="one", clientMessageId="msg",
+                   text="test", acceptDeliveries=True)
+        run = dict(id="run_" + "a"*32, role=role, letter="one")
+        environment = dict(HERMES_HOME=str(tmp_path), MASH_DESKTOP_STATE=str(tmp_path),
+                           FGO_PET_STAGE_ROOT=str(tmp_path), PYTHONDONTWRITEBYTECODE="1",
+                           PYTHONPATH=os.environ.get("PYTHONPATH", ""))
+        params = StdioServerParameters(command=sys.executable, args=["-m", "hermes_mash.mcp_server"], env=environment)
+        async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as client:
+            await client.initialize()
+            assert "deliver_file" in [t.name for t in (await client.list_tools()).tools]
+
+            class Native:
+                async def run(self, **kwargs):
+                    kwargs["attached"]("gateway-run")
+                    response = await client.call_tool("deliver_file", {
+                        "run": run["id"], "name": "result.md", "content": "synthetic report"})
+                    marker = response.content[0].text
+                    assert marker.startswith("[[file:")
+                    yield "tool.completed", dict(tool="mcp_mash_desk_kit_deliver_file",
+                        error=False, preview=marker, run_id="gateway-run", tool_call_id="call")
+                    yield "run.completed", dict(output="甲" + marker + "乙", session_id="isolated")
+
+            class Sink:
+                events = {}
+                async def command(self, name, payload):
+                    self.events[name] = payload
+
+            state = PersonalState(tmp_path / "mash-data")
+            state.bootstrap(role, "main", "one")
+            adapter = PersonalAdapter(None, tmp_path, state, Native(), {}, None)
+            adapter.role, adapter.client = role, Sink()
+            adapter.runs[role] = run
+            await adapter.turn(run, req, state.active(role, "main", "one"))
+            terminal = adapter.client.events["turn.completed"]
+            reopened = PersonalState(tmp_path / "mash-data")
+            turn = reopened.letter("letter.history.get", req)["turns"][-1]
+            assert turn["text"] == terminal["finalText"] == "甲乙"
+            assert turn["blocks"] == terminal["blocks"]
+            assert [b["type"] for b in turn["blocks"]] == ["text", "file", "text"]
+            ref = dict(req, turnId=turn["turnId"], attachmentId=turn["blocks"][1]["ref"])
+            binding = reopened.letter("letter.attachment.resolve", ref)
+            obj = tmp_path / "hermes-inbox" / binding["scope"] / binding["object"]
+            assert obj.read_bytes() == b"synthetic report"
+            reopened.letter("letter.history.delete", req, "delete")
+            assert not obj.exists()
+            with pytest.raises(Fault):
+                reopened.letter("letter.attachment.resolve", ref)
     asyncio.run(case())
 
 

@@ -15,9 +15,9 @@ from .patrol import cron_now, run_patrol, save_diary
 from .proactive import Policy
 from .speech import Speech, VoiceSessionAdapter
 from .stage import StageClient, Wire, audit, discover, parse_frame
-from .state import Fault, bounded_text, identifier, new_id
+from .state import Fault, bounded_text, identifier, new_id, ordered_blocks
 
-REQUESTS = {"letter.tear", "letter.history.list", "letter.history.get", "letter.history.continue",
+REQUESTS = {"letter.attachment.resolve", "letter.tear", "letter.history.list", "letter.history.get", "letter.history.continue",
             "letter.history.delete", "journal.memo.corrected", "journal.memo.deleted", "journal.topic.feedback"}
 INTERNAL = {"memory", "session_search", "skill_view", "skill_manage", "clarify", "todo",
             "read_file", "list_files", "search_files", "session_context"}
@@ -75,7 +75,8 @@ def tool_receipt(kind, event):
 
 
 class Adapter:
-    def __init__(self, http, root, state, gateway, config, synthesize, *, generator=None):
+    def __init__(self, http, root, state, gateway, config, synthesize, *, generator=None, brief_route=None):
+        self.brief_route = brief_route
         self.http, self.root, self.state, self.gateway = http, root, state, gateway
         self.config = config
         self.generator = generator
@@ -98,7 +99,7 @@ class Adapter:
             "harnessKind": "hermes", "supportedProtocolVersions": ["1.0"], "adapterTier": "L3",
             "settingsUrl": self.config.get("settings_url"), "workbenchUrl": self.config.get("workbench_url"),
             "capabilities": {
-                "stageControl": True, "streamingChat": True, "attachments": True, "tearCompaction": True,
+                "stageControl": True, "streamingChat": True, "attachments": True, "orderedAttachments": True, "tearCompaction": True,
                 "letterHistory": {"search": True, "continue": True}, "relationshipProfileSync": True,
                 "memoCorrection": True, "proactiveSchedule": True, "approvalBridge": True,
                 "voice": {"tts": self.config.get("tts_mode", "off") != "off",
@@ -218,7 +219,7 @@ class Adapter:
                 run["task"].cancel()
             self.speech.interrupt(role)
         elif action.startswith("letter.") and action in REQUESTS:
-            if role in self.runs and action not in {"letter.history.get", "letter.history.list"}:
+            if role in self.runs and action not in {"letter.history.get", "letter.history.list", "letter.attachment.resolve"}:
                 raise Fault("ROLE_SWITCH_BLOCKED", "Stop the active turn before changing letters.")
             result = self.state.letter(action, payload, request_id)
             if action in {"letter.tear", "letter.history.continue"} or "newActiveLetter" in result:
@@ -278,6 +279,10 @@ class Adapter:
         text = payload.get("text")
         if not isinstance(text, str) or len(text) > 24000 or payload.get("modality", "text") != "text":
             raise Fault("INVALID_REQUEST")
+        items = payload.get("attachments") or []
+        if not isinstance(items, list) or len(items) > 8 or any(not isinstance(i, dict) for i in items):
+            raise Fault("INVALID_ATTACHMENT")
+        ordered_blocks(text, items)
         run = {"id": new_id("run"), "letter": letter, "role": role}
         self.speech.interrupt(role)
         self.runs[role] = run
@@ -288,8 +293,14 @@ class Adapter:
         if self.runs.get(role) is run:
             self.runs.pop(role, None)
 
+    def managed_ids(self, payload):
+        return ()
+
     def prepare_input(self, payload, letter):
         return gateway_input(payload["text"], payload.get("attachments") or [], self.root)
+
+    def route_for_brief(self, role, letter):
+        return self.brief_route
 
     async def turn(self, run, payload, letter):
         role, letter_id = run["role"], run["letter"]
@@ -305,22 +316,56 @@ class Adapter:
                       if entry["id"] == payload.get("topicRefId") and entry["chapter"] == "topics"), None)
         try:
             await self.client.command("turn.started", {**fields, "mainChannelId": payload["mainChannelId"]})
-            context = letter.get("context")
-            body = {
-                "input": await asyncio.to_thread(self.prepare_input, payload, letter),
-                "instructions": prompt_for(self.persona, self.profile, self.state.corrections(role), context, topic),
-            }
-            if context and context["recent"]:
-                body["conversation_history"] = context["recent"]
+            route = self.route_for_brief(role, letter)
+            pinned = letter.get("briefTopicId")
+            requested = payload.get("topicRefId")
+            linked = pinned is not None or (route is not None and role == route.role and requested == route.topic)
+            gateway = self.gateway
+            if linked:
+                if (route is None or role != route.role or pinned not in {None, route.topic}
+                        or requested not in {None, route.topic}):
+                    raise Fault("HERMES_BRIEF_SESSION_MISMATCH")
+                if pinned is None and (not topic or letter["turns"] or letter.get("sessionId")):
+                    raise Fault("HERMES_BRIEF_NEEDS_NEW_LETTER")
+                if pinned is not None and letter.get("sessionId") != route.session:
+                    raise Fault("HERMES_BRIEF_SESSION_MISMATCH")
+                if payload.get("attachments"):
+                    raise Fault("HERMES_BRIEF_TEXT_ONLY")
+                await route.verify()
+                self.state.bind_brief(role, payload["mainChannelId"], letter_id, route.topic, route.session)
+                gateway = route.gateway
+            run["gateway"] = gateway
             channel_key = sha256(payload["mainChannelId"].encode()).hexdigest()
             turn_key = sha256(f"{channel_key}/{letter_id}/{message}".encode()).hexdigest()
-            # An explicit fresh session overrides the stable Honcho affinity key on branch/tear.
-            body["session_id"] = letter.get("sessionId") or "mash_" + sha256(
-                f"{channel_key}/{letter_id}/{letter['updatedAtUtc']}".encode()).hexdigest()[:32]
-            async with aclosing(self.gateway.run(body=body, request_id=turn_key, session_key="mash-" + channel_key,
-                                                attached=lambda key: run.update(native=key))) as events:
+            if linked:
+                body = {"input": payload["text"], "session_id": route.session}
+                delivery = None
+            else:
+                context = letter.get("context")
+                body = {
+                    "input": await asyncio.to_thread(self.prepare_input, payload, letter),
+                    "instructions": prompt_for(self.persona, self.profile, self.state.corrections(role), context, topic),
+                }
+                delivery = run.get("delivery")
+                if delivery:
+                    body["instructions"] += ("\nOnly if the user requests a generated file and deliver_file is available, "
+                        "call deliver_file sequentially for each result with run=" + run["id"] + ". "
+                        "For .txt/.md/.csv/.py/.js/.cs pass a basename and new text content. Source is saved as plain text. For .pdf/.png generate a new file in "
+                        + delivery.outbox.as_posix() + " (temporary, cleared after this turn), then pass only run and "
+                        "name (basename), omitting content. Never copy private or existing files. "
+                        "Place each returned marker in your answer. Never expose local paths.")
+                # Native history may contain a brief or follow-up from another Hermes entry point.
+                if not letter.get("sessionId") and context and context["recent"]:
+                    body["conversation_history"] = context["recent"]
+                # An explicit fresh session overrides the stable Honcho affinity key on branch/tear.
+                body["session_id"] = letter.get("sessionId") or "mash_" + sha256(
+                    f"{channel_key}/{letter_id}/{letter['updatedAtUtc']}".encode()).hexdigest()[:32]
+            affinity = ("brief-" if linked else "mash-") + channel_key
+            async with aclosing(gateway.run(body=body, request_id=turn_key, session_key=affinity,
+                                                attached=lambda key: run.update(native=key),
+                                                require_session=route.session if linked else None)) as events:
                 async for kind, event in events:
-                    if kind == "message.delta" and isinstance(event.get("delta"), str) and event["delta"]:
+                    if not linked and kind == "message.delta" and isinstance(event.get("delta"), str) and event["delta"]:
                         delta = event["delta"]
                         streamed.append(delta)
                         if first_line is not None:
@@ -332,6 +377,8 @@ class Adapter:
                         if delta:
                             await self.client.command("turn.delta", {**fields, "channel": "text", "delta": delta})
                             sent_text = True
+                    if delivery:
+                        delivery.observe(kind, event)
                     receipt = tool_receipt(kind, event)
                     if receipt:
                         display[receipt["toolCallId"]] = receipt
@@ -339,19 +386,24 @@ class Adapter:
                     elif kind in {"approval.request", "clarify.request"}:
                         await self.control(kind, fields, run, event)
                     elif kind == "run.completed":
+                        if linked and event.get("session_id") != route.session:
+                            raise Fault("HERMES_BRIEF_SESSION_MISMATCH")
                         final = event.get("output") or "".join(streamed)
                         if not isinstance(final, str):
                             raise Fault("HERMES_EMPTY_REPLY")
                         sticker, final = split_sticker_header(final) if mash_reply else (None, final)
-                        if not final.strip():
+                        reply_files = []
+                        if delivery:
+                            final, reply_files = await asyncio.to_thread(delivery.finish, final, fields["messageId"])
+                        if not final.strip() and not reply_files:
                             raise Fault("HERMES_EMPTY_REPLY")
-                        if not sent_text:
+                        if not sent_text and final:
                             await self.client.command("turn.delta", {**fields, "channel": "text", "delta": final})
                         tools = [{**row, "status": "failed",
                                   "summary": row["summary"].removesuffix("进行中") + "（未确认完成）"}
                                  if row["status"] == "running" else row for row in display.values()]
                         await self.complete(payload, fields, final, tools, event.get("session_id") or body["session_id"],
-                                            sticker if sticker in stickers else None)
+                                            sticker if sticker in stickers else None, reply_files)
                         return
                     elif kind in {"run.cancelled", "run.failed", "run.interrupted"}:
                         raise Fault("HERMES_RUN_FAILED", retryable=True)
@@ -389,17 +441,29 @@ class Adapter:
             elif kind == "window":
                 excerpt = bounded_text(item.get("textExcerpt"), 120) or "已选取桌面窗口文字摘录"
                 meta.append({"id": f"att-win-{idx}", "kind": "file", "tag": "窗口摘录", "title": "桌面窗口摘录", "detail": excerpt})
+            if "offset" in item:
+                if kind not in {"file", "image", "window"}:
+                    raise Fault("INVALID_ATTACHMENT")
+                meta[-1].update(id=identifier(item["id"]), offset=item["offset"])
         return meta
 
-    async def complete(self, request, fields, final, tools, session, sticker=None):
+    async def complete(self, request, fields, final, tools, session, sticker=None, reply_files=None):
         attachments_meta = self._sanitize_attachments(request.get("attachments"))
+        managed = self.managed_ids(request) if attachments_meta else ()
+        for item in attachments_meta:
+            if item["id"] in managed:
+                item.update(managed=True, detail="已保存在本信中")
         sticker = self.state.record_turn(request, request["clientMessageId"], request["text"], final, tools, session,
-                                         sticker=sticker, reply_id=fields["messageId"], attachments=attachments_meta)
+                                         sticker=sticker, reply_id=fields["messageId"], attachments=attachments_meta,
+                                         reply_attachments=reply_files)
         result = {**fields, "finalText": final, "modality": "text"}
+        if reply_files:
+            from .state import attachment_fields
+            result.update(attachment_fields(final, reply_files))
         if sticker:
             result["stickerId"] = sticker
         await self.client.command("turn.completed", result)
-        if self.config.get("tts_mode") == "all_replies":
+        if final and self.config.get("tts_mode") == "all_replies":
             self.spawn(self.play_reply(fields["roleId"], final))
         audit("turn", "completed", request_id=request["clientMessageId"])
 
@@ -469,7 +533,7 @@ class Adapter:
         if approval:
             frozen = event.get("command") or event.get("frozenCommandOrArgs") or event.get("description")
             if not frozen:
-                await self.gateway.respond(run["native"], action, prompt_id, event.get("execution_generation"), "deny")
+                await run.get("gateway", self.gateway).respond(run["native"], action, prompt_id, event.get("execution_generation"), "deny")
                 return
             message.update(description=event.get("description") or "", frozenCommandOrArgs=frozen)
         else:
@@ -487,7 +551,7 @@ class Adapter:
         finally:
             self.pending.pop(key, None)
             with suppress(Fault):
-                await self.gateway.respond(run["native"], action, prompt_id, event.get("execution_generation"), value)
+                await run.get("gateway", self.gateway).respond(run["native"], action, prompt_id, event.get("execution_generation"), value)
 
     def answer(self, action, payload):
         key = (payload.get("runId"), payload.get("requestId"))

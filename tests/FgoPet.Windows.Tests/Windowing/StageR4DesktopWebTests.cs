@@ -30,6 +30,404 @@ namespace FgoPet.Windows.Tests.Windowing;
 
 public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void DialogueAttachments_RejectForgedOrSplitInsertionPoints()
+    {
+        Assert.True(StageR4Desktop.ValidAttachmentOffset("📄文", 2));
+        Assert.False(StageR4Desktop.ValidAttachmentOffset("📄文", 1));
+        Assert.False(StageR4Desktop.ValidAttachmentOffset("", 1));
+        Assert.True(StageR4Desktop.ValidAttachmentOffset("", 0));
+    }
+
+    [Fact]
+    public void DialogueAttachments_OnlyKnownContentObjectsAreResolvable()
+    {
+        Assert.Equal("74e3215c659dad713bd8ae2e", StageR4Desktop.InboxScope("official.mash", "letter"));
+        Assert.NotEqual(StageR4Desktop.InboxScope("official.mash", "letter"), StageR4Desktop.InboxScope("other", "letter"));
+        var digest = new string('a', 64);
+        Assert.True(StageR4Desktop.ValidInboxObject(digest + ".pdf"));
+        foreach (var name in new[] { "../" + digest + ".pdf", digest + ".exe", digest + ".pdf:extra", digest + ".pdf\\n" })
+            Assert.False(StageR4Desktop.ValidInboxObject(name));
+    }
+
+    [Fact]
+    public async Task DialogueAttachments_SaveCopyCommitsOnlyToNewAuthorizedDestination()
+    {
+        using var state = new TestState();
+        var destination = Path.Combine(state.Root, "copy.txt");
+        var bytes = "inert text"u8.ToArray();
+        Task Save(string name, bool allowed = true) =>
+            StageR4Desktop.SaveAttachmentCopyAsync(name, ".txt", bytes, () => allowed, default);
+        await Assert.ThrowsAsync<InvalidDataException>(() => Save(Path.ChangeExtension(destination, ".js")));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Save(destination, false));
+        Assert.Empty(Directory.EnumerateFiles(state.Root));
+        await Save(destination);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(destination));
+        await File.WriteAllTextAsync(destination, "existing");
+        await Assert.ThrowsAsync<IOException>(() => Save(destination));
+        Assert.Equal("existing", await File.ReadAllTextAsync(destination));
+        Assert.Single(Directory.EnumerateFiles(state.Root));
+    }
+
+    [Fact]
+    public async Task DialogueAttachments_PdfFirstPagePreservesLandscapeRatio()
+    {
+        var pdf = new System.Text.StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        foreach (var obj in new[] { "/Type /Catalog /Pages 2 0 R", "/Type /Pages /Kids [3 0 R] /Count 1",
+            "/Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << >>" })
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append($"{offsets.Count} 0 obj\n<< {obj} >>\nendobj\n");
+        }
+        int start = pdf.Length;
+        pdf.Append("xref\n0 4\n0000000000 65535 f \n");
+        foreach (int offset in offsets) pdf.Append($"{offset:D10} 00000 n \n");
+        pdf.Append($"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var result = await StageR4Desktop.AttachmentPreviewAsync(System.Text.Encoding.ASCII.GetBytes(pdf.ToString()), ".pdf", timeout.Token);
+        var image = JsonSerializer.SerializeToElement(result).GetProperty("image").GetString()!;
+        var bytes = Convert.FromBase64String(image.Split(',')[1]);
+        Assert.Equal(800, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16)));
+        Assert.Equal(400, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20)));
+    }
+
+    private sealed class AttachmentChannel : IStageRpcAdapterChannel
+    {
+        public StageAdapterConnection Adapter { get; } = new("fixture", "Fixture", "1", "hermes", StageAdapterTier.L3,
+            new(true, true, true, true, new(true, true), true, true, true, true, null, true, true), null, null);
+        public bool IsConnected => true;
+        public JsonElement Sent { get; private set; }
+        public JsonElement Binding { get; set; }
+        public bool TryPublish(string action, object payload)
+        {
+            if (action == "letter.send") Sent = (JsonElement)payload;
+            return true;
+        }
+        public Task<StageRpcResult> RequestAsync(string action, object payload, CancellationToken cancellationToken = default)
+            => Task.FromResult(StageRpcResult.Success(action == "letter.attachment.resolve" ? Binding :
+                JsonSerializer.SerializeToElement(new { turns = Array.Empty<object>() })));
+    }
+
+    [Fact]
+    public Task DialogueAttachments_WebViewSendsTwoSameNameFilesWithoutText() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new(Role, "casual", "1.0.0", "mash_kyrielight"));
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowPortrait();
+        var channel = new AttachmentChannel();
+        var bridge = provider.GetRequiredService<CompanionStageBridge>();
+        await bridge.OnConnectedAsync(channel, default);
+        var files = new[] { "first", "second" }.Select(folder =>
+            Path.Combine(Directory.CreateDirectory(Path.Combine(state.Root, folder)).FullName, "sample.md")).ToArray();
+        await File.WriteAllTextAsync(files[0], "first");
+        await File.WriteAllTextAsync(files[1], "second");
+        Assert.True(await desktop.ReceiveDroppedAttachmentAsync(files[0]));
+        var web = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
+        await Until(() => Bool(web, "selectedContexts.length === 1"), "first attachment");
+        var letterId = bridge.GetViewState().ActiveLetterId;
+        var scope = StageR4Desktop.InboxScope(Role, letterId);
+        var original = System.Text.Encoding.UTF8.GetBytes("synthetic excerpt");
+        var name = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original)).ToLowerInvariant() + ".md";
+        var managed = Path.Combine(Directory.CreateDirectory(Path.Combine(state.Root, "hermes-inbox", scope)).FullName, name);
+        await File.WriteAllBytesAsync(managed, original);
+        channel.Binding = JsonSerializer.SerializeToElement(new { scope, @object = name });
+        var preview = await Command(web, "letter.attachment.access", new
+            { letterId, turnId = "turn1", attachmentId = "file1", operation = "preview" });
+        Assert.Equal("synthetic excerpt", preview.GetProperty("excerpt").GetString());
+        Assert.False(preview.TryGetProperty("localPath", out _));
+        await File.WriteAllTextAsync(managed, "tampered");
+        await Js(web, """
+            StageHost.call('letter.attachment.access', {letterId:state.id,turnId:'turn1',attachmentId:'file1',operation:'open'})
+                .catch(e=>window.staleAttachment=e.message)
+            """);
+        await Until(() => Bool(web, "window.staleAttachment === 'ATTACHMENT_EXPIRED'"), "tamper check");
+        desktop.PickLetterDocument = _ => files[1];
+        await Js(web, "document.querySelector('#chooseLetterFile').click()");
+        await Until(() => Bool(web, "selectedContexts.length === 2 && document.querySelector('#additionalLetterFiles button')"), "second attachment");
+        await Js(web, "document.querySelector('#additionalLetterFiles button').click()");
+        await Until(() => Bool(web, "selectedContexts.length === 1 && selectedContexts[0].text === 'first' && !changingImage"), "remove one");
+        await Js(web, "document.querySelector('#chooseLetterFile').click()");
+        await Until(() => Bool(web, "selectedContexts.length === 2 && !changingImage && !document.querySelector('#send').disabled"), "ready");
+        await Js(web, "send()");
+        await Until(() => Task.FromResult(channel.Sent.ValueKind == JsonValueKind.Object), "ordered letter.send");
+        Assert.Equal("", channel.Sent.GetProperty("text").GetString());
+        var items = channel.Sent.GetProperty("attachments").EnumerateArray().ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.NotEqual(items[0].GetProperty("id").GetString(), items[1].GetProperty("id").GetString());
+        Assert.Equal(new[] { "first", "second" }, items.Select(x => File.ReadAllText(x.GetProperty("localPath").GetString()!)));
+        Assert.All(items, item => Assert.Equal(0, item.GetProperty("offset").GetInt32()));
+    }, TimeSpan.FromSeconds(45));
+
+    [Fact]
+    public Task DialogueAttachments_InlinePreviewsKeepCaptionAndZoomActions() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new(Role, "casual", "1.0.0", "mash_kyrielight"));
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowPortrait();
+        await provider.GetRequiredService<CompanionStageBridge>().OnConnectedAsync(new AttachmentChannel(), default);
+        var file = Path.Combine(state.Root, "sample.md");
+        await File.WriteAllTextAsync(file, "fixture");
+        Assert.True(await desktop.ReceiveDroppedAttachmentAsync(file));
+        var web = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
+        await Until(() => Bool(web, "current() && state.caps.adapter?.capabilities?.managedAttachments"), "adapter");
+        await Js(web, """
+            (() => {
+              const canvas = document.createElement('canvas');
+              canvas.width = 800; canvas.height = 320;
+              const chart = canvas.toDataURL();
+              canvas.height = 1132;
+              const report = canvas.toDataURL();
+              const call = StageHost.call;
+              StageHost.call = (name, data, limit) => {
+                if (name !== 'letter.attachment.access') return call(name, data, limit);
+                window.lastAccess = data;
+                const photo = data.attachmentId !== 'report';
+                return Promise.resolve({image:photo ? chart : report,photo});
+              };
+              const article = document.createElement('article');
+              article.id = 'previewFixture';
+              article.style.cssText = 'position:fixed;top:0;width:440px';
+              document.body.append(article);
+              for (const id of ['report','chart']) article.append(inlineAttachment(current(), {turnId:'one'},
+                {id,managed:true,title:id === 'chart' ? 'chart.png' : 'report.pdf'}));
+            })()
+            """);
+        await Until(() => Bool(web, "document.querySelector('#previewFixture .letter-inline-photo img')?.naturalWidth === 800"), "photo");
+        Assert.True(await Bool(web, """
+            (() => {
+              const photo = document.querySelector('#previewFixture .letter-inline-photo');
+              const img = photo.querySelector('img');
+              const frame = img.parentElement;
+              const style = getComputedStyle(frame);
+              const caption = photo.querySelector('.letter-sheet-title');
+              return style.paddingLeft === '7px' && style.borderLeftWidth === '0px' && style.transform === 'none' &&
+                getComputedStyle(frame, '::before').content !== 'none' && caption.getBoundingClientRect().left === frame.getBoundingClientRect().left &&
+                caption.getBoundingClientRect().top >= frame.getBoundingClientRect().bottom &&
+                photo.offsetHeight - img.offsetHeight < 50 && img.offsetWidth <= 440 &&
+                photo.innerText.includes('chart.png') && document.querySelector('#previewFixture .letter-sheet-title').textContent === 'report.pdf';
+            })()
+            """));
+        Assert.True(await Bool(web, """
+            (() => {
+              const sheet = document.querySelector('#previewFixture .letter-sheet');
+              const page = sheet.querySelector('.letter-sheet-page');
+              const pdf = page.querySelector('img');
+              if (pdf.offsetWidth < page.clientWidth * .98 || pdf.offsetHeight <= page.clientHeight ||
+                  Math.abs(pdf.offsetHeight / pdf.offsetWidth - 1132/800) > .01) return false;
+              const grain = getComputedStyle(page, '::before').backgroundImage;
+              const seam = getComputedStyle(page, '::after').backgroundImage;
+              return grain.includes('grain.svg') && seam.includes('linear-gradient') &&
+                page.querySelector('.letter-sheet-fold') && Math.abs(page.offsetWidth/sheet.offsetWidth - .675) < .01 &&
+                !document.querySelector('#previewFixture .letter-plate-tag');
+            })()
+            """));
+        await Js(web, """
+            (() => {
+              const article = document.querySelector('#previewFixture');
+              const items = ['photo_1.png', 'screenshot.png'].map((title, index) =>
+                ({id:'extra' + index, title, kind:'polaroid', managed:true}));
+              for (const item of items) article.append(inlineAttachment(current(), {turnId:'two',attachments:items}, item));
+              article.append(inlineAttachment(current(), {turnId:'three',attachments:[items[0]]}, items[0]));
+            })()
+            """);
+        await Until(() => Bool(web, "document.querySelectorAll('#previewFixture .letter-inline-photo img').length === 4"), "multi-photo");
+        Assert.True(await Bool(web, """
+            (() => {
+              const [,a,b,c] = document.querySelectorAll('#previewFixture .letter-plate-frame');
+              const first = a.getBoundingClientRect(), second = b.getBoundingClientRect();
+              return first.left === second.left && first.bottom < second.top &&
+                getComputedStyle(a).transform === 'none' && getComputedStyle(b).transform === 'none' &&
+                getComputedStyle(c).transform !== 'none';
+            })()
+            """));
+        await Js(web, "document.querySelector('#previewFixture .letter-inline-photo img').click()");
+        await Until(() => Bool(web, "document.querySelector('.attachment-viewer:not(.pdf) img')?.naturalWidth === 800"), "open photo");
+        Assert.True(await Bool(web, "lastAccess.operation === 'open' && lastAccess.attachmentId === 'chart'"));
+        await Js(web, "closeZoom(); document.querySelector('#previewFixture .letter-sheet').click()");
+        await Until(() => Bool(web, "document.querySelector('.attachment-viewer img')?.naturalWidth === 800"), "viewer");
+        Assert.True(await Bool(web, """
+            (() => {
+              const view = document.querySelector('.attachment-viewer');
+              const img = view.querySelector('img');
+              return img.offsetWidth === view.clientWidth && view.scrollHeight > view.clientHeight &&
+                view.scrollWidth === view.clientWidth && Math.abs(img.offsetHeight / img.offsetWidth - 1132/800) < .01;
+            })()
+            """));
+        await Js(web, "document.querySelector('.attachment-viewer img').click()");
+        Assert.True(await Bool(web, "document.querySelector('.attachment-viewer').scrollWidth > document.querySelector('.attachment-viewer').clientWidth"));
+        await Js(web, "Array.from(document.querySelectorAll('.attachment-actions button')).find(b=>b.textContent==='另存为').click()");
+        Assert.True(await Bool(web, "lastAccess.operation === 'save' && lastAccess.attachmentId === 'report'"));
+        await Js(web, """
+            (() => {
+              closeZoom();
+              const article = document.getElementById('previewFixture');
+              const book = current(), turn = { turnId:'queued' };
+              window.previewRequests = [];
+              window.previewFinish = [];
+              const call = StageHost.call;
+              StageHost.call = (name, data, timeout) => {
+                if (name === 'letter.attachment.cancel') {
+                  window.cancelledView = data.view;
+                  return Promise.resolve();
+                }
+                if (name !== 'letter.attachment.access') return call(name, data, timeout);
+                previewRequests.push(data);
+                return new Promise(resolve => previewFinish.push(resolve));
+              };
+              const source = inlineAttachment(book, turn, {id:'code',managed:true,title:'render.js'});
+              article.replaceChildren(source);
+              for (const id of ['a','b','c']) {
+                const item = {id,managed:true,title:id+'.pdf'};
+                const file = inlineAttachment(book, turn, item);
+                article.append(file);
+                if (inlineAttachment(book, turn, item, true) !== file) throw Error('stream redraw');
+              }
+              window.beforeSwitch = previewRequests.length;
+              selectPreviewSession(makeBook('other'));
+              previewFinish.forEach(resolve => resolve({excerpt:'stale'}));
+            })()
+            """);
+        Assert.True(await Bool(web, """
+            beforeSwitch === 2 && previewRequests.length === 2 && cancelledView === previewRequests[0].view &&
+            previewRequests.every(x => x.attachmentId !== 'code') &&
+            document.querySelectorAll('#previewFixture .letter-file-link').length === 4 &&
+            !document.querySelector('#previewFixture .letter-sheet')
+            """));
+        await Js(web, """
+            (() => {
+              const book = current();
+              const article = document.getElementById('previewFixture');
+              const count = previewRequests.length;
+              const previous = state.caps.adapter;
+              state.caps.adapter = null;
+              selectPreviewSession(book);
+              const attachment = {id:'old',kind:'file',managed:true,title:'old.pdf'};
+              const link = inlineAttachment(book, {turnId:'archived'}, attachment);
+              article.replaceChildren(link);
+              link.click();
+              window.rollbackVerified = previewRequests.length === count &&
+                link.textContent === 'old.pdf' && !document.querySelector('.attachment-actions') &&
+                document.querySelector('#zoomModalBody h3').textContent === 'old.pdf';
+              closeZoom();
+              state.caps.adapter = previous;
+              selectPreviewSession(book);
+              book.fileDelivery = {phase:'processing',runId:'retry-run',followup:{turn:'archived',id:'old',title:'old.pdf'},
+                text:'retry the same question'};
+              state.runId = 'retry-run';
+              renderEvent('turn.failed', {data:{roleId:state.roleId,letterId:state.id,runId:'retry-run'}});
+            })()
+            """);
+        Assert.True(await Bool(web, "rollbackVerified && current().followup.id === 'old' && current().draft === 'retry the same question'"));
+    }, TimeSpan.FromSeconds(45));
+
+    [Fact]
+    public Task DialogueAttachments_ReadingMatrix() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new(Role, "casual", "1.0.0", "mash_kyrielight"));
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowPortrait();
+        await provider.GetRequiredService<CompanionStageBridge>().OnConnectedAsync(new AttachmentChannel(), default);
+        var file = Path.Combine(state.Root, "sample.md");
+        await File.WriteAllTextAsync(file, "fixture");
+        Assert.True(await desktop.ReceiveDroppedAttachmentAsync(file));
+        var web = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
+        await Until(() => Bool(web, "current() && !changingImage && envelope.dataset.state === 'open' && selectedContexts.length === 1"), "open");
+        var window = desktop.PropWindow(DeskPropKind.Letter)!;
+        var folder = Environment.GetEnvironmentVariable("FGOPET_DIALOGUE_CAPTURE");
+        await Js(web, """
+            (() => {
+              const call = StageHost.call;
+              StageHost.call = (name, data, timeout) => {
+                if (name !== 'letter.attachment.access') return call(name, data, timeout);
+                if (data.attachmentId === 'missing') return Promise.reject(Error('ATTACHMENT_EXPIRED'));
+                if (data.attachmentId === 'fallback') return Promise.reject(Error('PREVIEW_UNAVAILABLE'));
+                const canvas = document.createElement('canvas');
+                canvas.width = 800;
+                canvas.height = data.attachmentId === 'portrait' ? 1132 : 380;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#fff'; ctx.fillRect(0,0,800,canvas.height);
+                ctx.fillStyle = '#50382f'; ctx.font = '32px Georgia'; ctx.fillText('Reading report',90,80);
+                ['#a25951','#568475','#4f6784'].forEach((color,i)=>{
+                  ctx.fillStyle=color;ctx.fillRect(90,135+i*60,560-i*90,34);
+                });
+                return Promise.resolve({image:canvas.toDataURL(),photo:data.attachmentId==='photo'});
+              };
+              const blocks = [], attachments = [];
+              function line(text) { blocks.push({type:'text',text}); }
+              function attach(id,title) {
+                attachments.push({id,title,kind:id==='photo'?'polaroid':'file',managed:true});
+                blocks.push({type:'file',ref:id});
+              }
+              line('第一段。源码见 '); attach('code','render.js'); line('，下方是报告。');
+              attach('portrait','report.pdf');
+              line('第二段。横向报告如下。');
+              attach('wide','long-'.repeat(11)+'file.pdf');
+              line('第三段。下方是图表。');
+              attach('photo','chart.png');
+              line('第四段。预览不可用时请查看 '); attach('fallback','fallback.pdf');
+              line('，失效的附件为 '); attach('missing','missing.pdf'); line('。');
+              StageTips?.hideLocal?.();
+              selectedContexts = [];
+              current().turns = [{id:'proof',turnId:'proof',role:'assistant',attachments,blocks,
+                text:blocks.map(b=>b.text||'').join('')}];
+              draw({reset:true});
+            })()
+            """);
+        await Until(() => Bool(web, """
+            document.querySelectorAll('#letterBody .letter-sheet').length === 2 &&
+            document.querySelector('#letterBody .letter-inline-photo img')?.naturalWidth === 800 &&
+            document.querySelector('#letterBody .letter-file-link:disabled')
+            """), "preview fallback");
+        foreach (var (width,height) in new[] { (1120,780), (860,640), (680,540) })
+        foreach (var theme in new[] { "light", "dark" })
+        {
+            window.Width = width;
+            window.Height = height;
+            await Js(web, $"document.documentElement.dataset.theme='{theme}';pageEl.scrollTop=0");
+            await Until(() => Bool(web, $"Math.abs(innerWidth-{width})<=1 && Math.abs(innerHeight-{height})<=1"), "size");
+            await Task.Delay(120);
+            var metrics = await Js(web, """
+                (() => {
+                  const body = document.querySelector('#letterBody .turn-body');
+                  const lines = Array.from(body.childNodes).filter(x=>x.nodeType===3 && /第.段/.test(x.data));
+                  const ys = lines.map(node=>{const r=document.createRange();r.selectNodeContents(node);return r.getBoundingClientRect().top;});
+                  const drift = ys.map(y=>Math.abs((y-ys[0])/scale-Math.round((y-ys[0])/scale/30)*30));
+                  const fallback = Array.from(body.querySelectorAll('.letter-file-link')).find(x=>x.textContent==='fallback.pdf');
+                  const sheet=body.querySelector('.letter-sheet'), rect=sheet.getBoundingClientRect();
+                  const hit=(x,y)=>document.elementFromPoint(rect.left+rect.width*x,rect.top+rect.height*y)?.closest('.letter-sheet')===sheet;
+                  return {font:parseFloat(getComputedStyle(body).fontSize)*scale,drift,
+                    hit:hit(.65,.45)&&!hit(.05,.8), fallback:!!fallback&&!fallback.disabled,
+                    overflow:pageEl.scrollWidth-pageEl.clientWidth};
+                })()
+                """);
+            output.WriteLine($"{width}x{height} {theme} {metrics}");
+            using var doc = JsonDocument.Parse(metrics);
+            var m = doc.RootElement;
+            Assert.True(m.GetProperty("fallback").GetBoolean());
+            Assert.True(m.GetProperty("hit").GetBoolean());
+            Assert.Equal(0, m.GetProperty("overflow").GetInt32());
+            Assert.Equal(4, m.GetProperty("drift").GetArrayLength());
+            Assert.All(m.GetProperty("drift").EnumerateArray(), value => Assert.InRange(value.GetDouble(), 0, .5));
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                foreach (var side in new[] { "top", "bottom" })
+                {
+                    if (side == "bottom") await Js(web, "pageEl.scrollTop=pageEl.scrollHeight");
+                    await Task.Delay(150);
+                    await using var png = File.Open(Path.Combine(folder, $"{width}-{theme}-{side}.png"), FileMode.CreateNew);
+                    await web.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, png);
+                }
+            }
+        }
+    }, TimeSpan.FromSeconds(60));
+
     private const string Role = "official.mash";
     private const string Channel = "main:official.mash";
 

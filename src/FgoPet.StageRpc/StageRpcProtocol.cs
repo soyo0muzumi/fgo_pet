@@ -18,7 +18,9 @@ public sealed record StageAdapterCapabilities(
     bool MemoCorrection,
     bool ProactiveSchedule,
     bool ApprovalBridge,
-    StageVoiceCapabilities? Voice);
+    StageVoiceCapabilities? Voice,
+    bool OrderedAttachments = false,
+    bool ManagedAttachments = false);
 
 public sealed record StageAdapterConnection(
     string AdapterId,
@@ -100,7 +102,9 @@ internal sealed record StageHello(string AdapterId, string AdapterName, string A
         bool companion = tier == StageAdapterTier.L3;
         var effective = new StageAdapterCapabilities(true, chat, chat, companion,
             new(companion, companion), companion, companion, companion, chat,
-            new(chat && Capabilities.Voice?.Tts == true, false, false, false));
+            new(chat && Capabilities.Voice?.Tts == true, false, false, false),
+            companion && HarnessKind == "hermes" && Capabilities.OrderedAttachments,
+            companion && HarnessKind == "hermes" && Capabilities.OrderedAttachments && Capabilities.ManagedAttachments);
         return new(AdapterId, AdapterName, AdapterVersion, HarnessKind, tier, effective, settings, workbench);
     }
 
@@ -143,7 +147,7 @@ internal static class StageProtocol
             or "turn.ask" or "turn.approval" or "turn.completed" or "turn.failed"
             or "interaction.answer_ask" or "interaction.decide_approval" or "speech.interrupted"
             => StageAdapterTier.L2,
-        "persona.sync" or "profile.sync" or "letter.tear" or "letter.history.list" or "letter.history.get"
+        "letter.attachment.resolve" or "persona.sync" or "profile.sync" or "letter.tear" or "letter.history.list" or "letter.history.get"
             or "letter.history.continue" or "letter.history.delete" or "journal.list" or "journal.upsert"
             or "journal.remove" or "journal.sync-snapshot" or "journal.memo.corrected" or "journal.memo.deleted" or "journal.topic.feedback"
             => StageAdapterTier.L3,
@@ -153,7 +157,7 @@ internal static class StageProtocol
     internal static bool IsInboundEvent(string action) => action is "turn.started" or "turn.delta" or "turn.tool"
         or "turn.ask" or "turn.approval" or "turn.completed" or "turn.failed";
 
-    internal static bool IsOutboundEvent(string action) => action is "letter.send" or "letter.stop" or "letter.tear"
+    internal static bool IsOutboundEvent(string action) => action is "letter.attachment.resolve" or "letter.send" or "letter.stop" or "letter.tear"
         or "letter.history.list" or "letter.history.get" or "letter.history.continue" or "letter.history.delete"
         or "persona.sync" or "profile.sync" or "ambient.pulse" or "ambient.proactive_ack"
         or "interaction.answer_ask" or "interaction.decide_approval" or "speech.interrupted"

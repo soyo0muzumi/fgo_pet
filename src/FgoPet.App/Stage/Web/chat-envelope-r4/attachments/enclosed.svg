@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2=".9" y2=".65"><stop stop-color="#995108"/><stop offset=".27" stop-color="#e9a539"/><stop offset=".49" stop-color="#9f560d"/><stop offset=".78" stop-color="#efb147"/><stop offset="1" stop-color="#8f450d"/></linearGradient>
+<path id="top" d="M19 80A61 61 0 0 1 141 80"/><path id="bottom" d="M10 80A70 70 0 0 0 150 80"/>
+<g id="sprig" fill="url(#g)"><path d="M34 126Q15 111 15 84Q18 109 34 126M17 103Q7 99 10 90ZM20 111Q10 107 12 101ZM25 118Q15 116 15 110ZM20 105Q17 97 23 93ZM24 114Q21 105 27 103ZM30 120Q25 112 30 111Z"/></g>
+</defs>
+<circle cx="80" cy="80" r="76" fill="#ffdf93" fill-opacity=".21" stroke="url(#g)" stroke-width="3"/>
+<circle cx="80" cy="80" r="55" fill="none" stroke="url(#g)" stroke-width="2"/>
+<g font-family="Georgia,serif" fill="url(#g)" font-weight="bold" text-anchor="middle"><text font-size="15.5"><textPath href="#top" startOffset="50%">CHALDEA ARCHIVE</textPath></text><text font-size="16.5" letter-spacing=".6"><textPath href="#bottom" startOffset="50%">ENCLOSED</textPath></text></g>
+<use href="#sprig"/><use href="#sprig" transform="translate(160 0) scale(-1 1)"/>
+<path fill="url(#g)" fill-rule="evenodd" d="M80 30L95 75 125 80 95 86 80 130 65 86 35 80 65 75Z M80 44 69 80 80 115 91 80Z"/>
+<path fill="url(#g)" d="M80 61L84 76 97 80 84 84 80 99 76 84 63 80 76 76Z"/>
+</svg>

@@ -85,6 +85,59 @@ def safe_path(path):
     return path
 
 
+def ordered_blocks(text, attachments):
+    if not any("offset" in item for item in attachments):
+        return None
+    encoded = text.encode("utf-16-le")
+    blocks, seen, cursor = [], set(), 0
+    for item in attachments:
+        offset = item.get("offset")
+        ref = identifier(item.get("id"))
+        if type(offset) is not int or not cursor <= offset <= len(encoded) // 2 or len(ref) > 64 or ref in seen:
+            raise Fault("INVALID_ATTACHMENT")
+        seen.add(ref)
+        try:
+            part = encoded[cursor * 2:offset * 2].decode("utf-16-le")
+        except UnicodeDecodeError as error:
+            raise Fault("INVALID_ATTACHMENT") from error
+        if part:
+            blocks.append({"type": "text", "text": part})
+        blocks.append({"type": "file", "ref": ref})
+        cursor = offset
+    if cursor * 2 < len(encoded):
+        blocks.append({"type": "text", "text": encoded[cursor * 2:].decode("utf-16-le")})
+    return blocks
+
+
+def attachment_fields(text, attachments):
+    if not attachments:
+        return {}
+    if len(attachments) > 8:
+        raise Fault("INVALID_ATTACHMENT")
+    sanitized_attachments = []
+    for item in attachments:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind")
+        if kind not in {"polaroid", "file", "receipt"}:
+            continue
+        sanitized_attachments.append({
+            "id": identifier(item.get("id")) if "offset" in item else bounded_text(item.get("id") or new_id("att"), 64),
+            "kind": kind,
+            **({"offset": item["offset"]} if "offset" in item else {}),
+            **({"managed": True} if item.get("managed") is True else {}),
+            "title": bounded_text(item.get("title"), 80) or "随信附物",
+            "detail": bounded_text(item.get("detail"), 160),
+            **({"tag": bounded_text(item.get("tag"), 36)} if item.get("tag") else {}),
+        })
+    if not sanitized_attachments:
+        return {}
+    fields = {"attachments": sanitized_attachments}
+    if blocks := ordered_blocks(text, sanitized_attachments):
+        fields["blocks"] = blocks
+    return fields
+
+
 class State:
     def __init__(self, root):
         self.root = Path(root).absolute()
@@ -146,9 +199,40 @@ class State:
             item = data["letters"][letter]
             return dict(item)
 
+    def bind_brief(self, role, channel, letter, topic, session):
+        with self.transaction(role, "letters.json", write=True) as data:
+            if data.get("mainChannelId") != channel or data.get("active") != letter:
+                raise Fault("LETTER_STALE")
+            item = data["letters"][letter]
+            if item.get("briefTopicId") == topic and item.get("sessionId") == session:
+                return
+            if item["turns"] or item.get("sessionId") or item.get("briefTopicId"):
+                raise Fault("HERMES_BRIEF_NEEDS_NEW_LETTER")
+            item.update(briefTopicId=topic, sessionId=session)
+            item.pop("context", None)
+            item.pop("contextSource", None)
+
+    def seen_cron_brief(self, role, topic):
+        with self.transaction(role, "letters.json") as data:
+            return topic in data.get("letters", {}) or topic in data.get("dismissedCronBriefs", {})
+
+    def import_cron_brief(self, brief):
+        route = brief.route
+        with self.transaction(route.role, "letters.json", write=True) as data:
+            if not data or route.topic in data["letters"] or route.topic in data.get("dismissedCronBriefs", {}):
+                return
+            data["letters"][route.topic] = self._new_letter(
+                route.topic, title="AI 工具更新", preview=" ".join(brief.text.split())[:260],
+                status="sealed", updatedAtUtc=brief.stamp, turnCount=1, isCronBrief=True,
+                briefTopicId=route.topic, sessionId=route.session,
+                cronBriefProof={"message": route.message, "digest": route.digest},
+                turns=[{"turnId": route.topic + "_body", "role": "assistant", "text": brief.text,
+                        "modality": "text", "createdAtUtc": brief.stamp}])
+            data["indexRevision"] += 1
+
     @staticmethod
     def _index(item):
-        return {key: value for key, value in item.items() if key not in {"turns", "context", "contextSource", "sessionId"}}
+        return {key: value for key, value in item.items() if key not in {"turns", "context", "contextSource", "sessionId", "briefTopicId", "cronBriefProof"}}
 
     @staticmethod
     def _continuity(item):
@@ -206,6 +290,11 @@ class State:
             active = letters[data["active"]]
             if action == "letter.history.delete":
                 del letters[letter_id]
+                if item.get("cronBriefProof"):
+                    dismissed = data.setdefault("dismissedCronBriefs", {})
+                    dismissed[letter_id] = utcnow()
+                    if len(dismissed) > 120:
+                        del dismissed[min(dismissed, key=dismissed.get)]
                 result = {"deletedLetterId": letter_id}
                 if item is active:
                     replacement = self._new_letter()
@@ -220,6 +309,8 @@ class State:
                 receipts.clear()
             else:
                 mode = request.get("mode") or "branch_new"
+                if action == "letter.history.continue" and item.get("cronBriefProof") and mode == "branch_new":
+                    mode = "reopen"  # Existing Continue button: this letter already has an original session.
                 reason = request.get("reason")
                 if action == "letter.tear" and reason not in {None, "user_tear", "idle_timeout", "day_rollover"}:
                     raise Fault("INVALID_REQUEST")
@@ -230,7 +321,7 @@ class State:
                 if action == "letter.history.continue" and item is active:
                     raise Fault("LETTER_STALE", "Choose a sealed source letter.")
                 result = {"mainChannelId": channel}
-                if active["turns"] or action == "letter.tear":
+                if active["turns"] or action == "letter.tear" or item.get("cronBriefProof"):
                     active["status"] = "sealed"
                     active["updatedAtUtc"] = utcnow()
                     result["sealedLetter" if action == "letter.tear" else "previouslySealedLetter"] = {
@@ -238,14 +329,21 @@ class State:
                     }
                 else:
                     del letters[active["letterId"]]
-                context = self._continuity(item)
+                # Archive and ordinary branches do not inherit a default-profile transcript.
+                context = {} if item.get("briefTopicId") else self._continuity(item)
                 recap_fields = {"recap": context["recap"]} if context.get("recap") else {}
                 if action == "letter.tear":
                     replacement = self._new_letter(context=context, contextSource=letter_id, **recap_fields)
                 elif mode == "reopen":
                     replacement = item
-                    replacement.update(status="active", updatedAtUtc=utcnow(), context=context, contextSource=letter_id)
-                    replacement.pop("sessionId", None)
+                    replacement.update(status="active", updatedAtUtc=utcnow())
+                    if replacement.get("sessionId"):
+                        # Hermes owns history for an existing session, including turns added outside Mash.
+                        replacement.pop("context", None)
+                        replacement.pop("contextSource", None)
+                    else:
+                        # Legacy letters without a native session still need their local bootstrap.
+                        replacement.update(context=context, contextSource=letter_id)
                 else:
                     replacement = self._new_letter(resumedFromLetterId=letter_id,
                                                    resumedFromTitle=item["title"], context=context, contextSource=letter_id,
@@ -269,13 +367,13 @@ class State:
             return result
 
     def record_turn(self, request, message_id, user, reply, tools, session_id=None, *, sticker=None, reply_id=None,
-                    attachments=None):
+                    attachments=None, reply_attachments=None):
         role = request["roleId"]
         with self.transaction(role, "letters.json", write=True) as data:
             if data["active"] != request["letterId"]:
                 raise Fault("LETTER_STALE")
             letter = data["letters"][data["active"]]
-            if any(turn["turnId"] == message_id for turn in letter["turns"]):
+            if any(turn["turnId"] in (message_id, reply_id) for turn in letter["turns"]):
                 return
             if sticker:
                 recent = nlargest(10, (turn for item in data["letters"].values() for turn in item["turns"]
@@ -285,26 +383,12 @@ class State:
                 ):
                     sticker = None
             timestamp = utcnow()
-            sanitized_attachments = []
-            for item in (attachments or [])[:8]:
-                if not isinstance(item, dict):
-                    continue
-                kind = item.get("kind")
-                if kind not in {"polaroid", "file", "receipt"}:
-                    continue
-                sanitized_attachments.append({
-                    "id": bounded_text(item.get("id") or new_id("att"), 64),
-                    "kind": kind,
-                    "title": bounded_text(item.get("title"), 80) or "随信附物",
-                    "detail": bounded_text(item.get("detail"), 160),
-                    **({"tag": bounded_text(item.get("tag"), 36)} if item.get("tag") else {}),
-                })
             user_turn = {"turnId": message_id, "role": "user", "text": user, "modality": "text", "createdAtUtc": timestamp}
-            if sanitized_attachments:
-                user_turn["attachments"] = sanitized_attachments
+            user_turn.update(attachment_fields(user, attachments))
             letter["turns"].extend([
                 user_turn,
                 {"turnId": reply_id or new_id("msg"), "role": "assistant", "text": reply, "modality": "text",
+                 **attachment_fields(reply, reply_attachments),
                  "toolReceipts": tools, "createdAtUtc": timestamp, **({"stickerId": sticker} if sticker else {})},
             ])
             if session_id:

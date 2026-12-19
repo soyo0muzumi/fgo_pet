@@ -2,6 +2,25 @@ from datetime import datetime, timezone
 
 import pytest
 
+
+def test_ordered_blocks_roundtrip(tmp_path):
+    state = State(tmp_path)
+    state.bootstrap("role", "main", "one")
+    request = dict(roleId="role", letterId="one")
+    files = [dict(id="file1", kind="file", title="a.pdf", offset=2),
+             dict(id="file2", kind="file", title="a.pdf", offset=3)]
+    state.record_turn(request, "msg", "📄文", "MEDIA: fake.pdf", [], "session", attachments=files)
+    turns = State(tmp_path).letter("letter.history.get", request)["turns"]
+    assert [b.get("text", b.get("ref")) for b in turns[0]["blocks"]] == ["📄", "file1", "文", "file2"]
+    assert "attachments" not in turns[1]
+    ref = "12345678901234567890abcd12345678"
+    state.record_turn(request, "msg2", "", "", [], "session", reply_id="reply2",
+                      reply_attachments=[dict(id=ref, offset=0, kind="file", title="report.md", managed=True)])
+    assert state.letter("letter.history.get", request)["turns"][-1]["blocks"] == [{"type": "file", "ref": ref}]
+    with pytest.raises(Fault):
+        state.record_turn(request, "bad", "📄", "ok", [], "session", attachments=[dict(files[0], offset=1)])
+
+
 from hermes_mash.state import State, Fault
 from hermes_mash.proactive import eligible_slot, Policy
 

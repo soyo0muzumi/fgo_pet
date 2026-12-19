@@ -6,6 +6,13 @@ namespace FgoPet.StageRpc.Tests;
 
 public sealed class CompanionStageBridgeTests : IDisposable
 {
+    [Fact]
+    public void OrderedAttachmentsRequireExplicitOptIn()
+    {
+        Assert.False(JsonSerializer.Deserialize<StageAdapterCapabilities>("{}", WireJson)!.OrderedAttachments);
+        Assert.True(JsonSerializer.Deserialize<StageAdapterCapabilities>("""{"orderedAttachments":true}""", WireJson)!.OrderedAttachments);
+    }
+
     private const string Role = "official.mash";
     private const string MainChannel = "main:official.mash";
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);

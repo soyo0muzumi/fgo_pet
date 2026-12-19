@@ -133,7 +133,7 @@ class DeskKit:
         raise Fault("INVALID_REQUEST")
 
 
-def make_server(root, state, role, *, patrol=False):
+def make_server(root, state, role, *, patrol=False, personal=False):
     server = MCPServer("mash-desk-kit")
 
     async def call(operation, *args, **kwargs):
@@ -148,6 +148,16 @@ def make_server(root, state, role, *, patrol=False):
             return {"ok": False, "data": getattr(error, "data", None), "error": error.error}
         except (OSError, ValueError, KeyError):
             return {"ok": False, "data": None, "error": Fault("STAGE_OFFLINE", retryable=True).error}
+
+    if personal and not patrol:
+        @server.tool()
+        async def deliver_file(run: str, name: str, content: str = "") -> str:
+            """Deliver .txt/.md/.csv/.js/.py/.cs with new text content (source stored as .txt) or generated .pdf/.png from this run’s outbox by basename only. Omit binary content. Echo each marker inline. Never pass paths or credentials."""
+            from .delivery import register
+            try:
+                return await asyncio.to_thread(register, root, run, name, content)
+            except (Fault, ValueError, OSError):
+                return "DELIVERY_REJECTED"
 
     @server.tool()
     async def stage_express(action_id: str | None = None, emotion: str | None = None,
@@ -214,9 +224,11 @@ def make_server(root, state, role, *, patrol=False):
 
 def main():
     from .settings import data_root, settings
+    import os
     config = settings()
-    make_server(stage_root(), State(data_root()),
-                config.get("role_id", "official.mash")).run(transport="stdio")
+    root = stage_root()
+    make_server(root, State(data_root()), config.get("role_id", "official.mash"),
+                personal=bool(os.environ.get("MASH_DESKTOP_STATE")) and data_root().parent == root).run(transport="stdio")
 
 
 if __name__ == "__main__":

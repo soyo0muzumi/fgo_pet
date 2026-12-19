@@ -784,7 +784,100 @@ html, body { height: 100%; overflow: hidden; }
 }
 .overlay-backdrop.is-open { display: flex; }
 
+#additionalLetterFiles { max-height: 90px; overflow-y: auto; }
+.letter-inline-photo {
+  display: flex; flex-direction: column; align-items: flex-start; width: fit-content; max-width: calc(100% - 10px);
+  margin: 0; padding: 14px 0 0; cursor: zoom-in; text-align: left; color: var(--ink-mash);
+}
+.letter-inline-photo:hover { background: transparent; }
+.letter-plate-frame {
+  display: block; position: relative; max-width: 100%; padding: 7px; line-height: 0;
+  background: #fffcf3; box-shadow: inset 0 0 0 1px #795c3510, 0 1px 2px #39261221;
+}
+.letter-plate-frame::before {
+  content: ""; position: absolute; left: 10px; top: -5px; width: min(46px, 35%); height: 12px;
+  transform: rotate(-7deg); pointer-events: none;
+  background: linear-gradient(104deg, #d2bd8666, #e6d4a482 55%, #ccb27d66);
+  clip-path: polygon(0 0,100% 0,98% 30%,100% 60%,98% 100%,0 100%,2% 68%,0 40%,2% 20%);
+}
+.letter-inline-photo.keepsake .letter-plate-frame { transform: rotate(-.9deg); transform-origin: bottom left; }
+.letter-plate-frame img { display: block; width: auto; height: auto; max-width: 100%; max-height: 220px; object-fit: contain; }
+.letter-inline-photo .letter-sheet-title {
+  max-width: 100%; margin-top: 5px; font: 400 11px/1.4 var(--sans); color: var(--pencil); overflow-wrap: anywhere;
+}
+.letter-file-link { padding: 0; vertical-align: baseline; color: inherit; text-decoration: underline; overflow-wrap: anywhere; max-width: 100%; font: inherit; }
+.letter-sheet {
+  display: block; position: relative; width: min(100%,440px); aspect-ratio: 1090/570; container-type: inline-size;
+  margin: 0; padding: 0; border-top: 10px solid transparent; box-sizing: content-box; isolation: isolate; pointer-events: none; color: #492f28;
+  filter: drop-shadow(1px 3px 2.4px #39180640); background: transparent;
+}
+.letter-sheet-page {
+  position: absolute; left: 31%; top: 4.08%; width: 67.5%; height: 81.63%; background: #794837;
+  clip-path: polygon(1% 0,49% 1.85%,86% 0,100% 18%,99.2% 100%,49% 98.6%,0 99%);
+  transform: rotate(1.8deg); pointer-events: auto; cursor: pointer;
+}
+.letter-sheet-page::before, .letter-sheet-page::after, .letter-sheet-fold {
+  position: absolute; content: ""; inset: .85px; clip-path: inherit; pointer-events: none;
+}
+.letter-sheet-page::before {
+  background: linear-gradient(101deg,#d6ab7f52,transparent 29%,#fff8ec55 68%,#d4996240),url("art/grain.svg"),#fff1d9;
+}
+:root[data-theme=dark] .letter-sheet-page::before {
+  background: linear-gradient(105deg,#a35f3040,transparent 30%,#fff3d833 68%,#ad754840),url("art/grain.svg"),#eed1aa;
+}
+.letter-sheet-page::after {
+  background: linear-gradient(90deg,#94522610,transparent 14%,#c9884010 42%,#9a592819 48.7%,#fff6da88 49.1%,#88482122 49.6%,transparent 53%,transparent 92%,#a0623026);
+}
+.letter-sheet-fold {
+  inset: 0 0 auto auto; width: 14.5%; height: 19%; z-index: 2;
+  background: linear-gradient(36deg,#b67e4f,#ffefd6 39%,#fff9e9 56%,#cc9e74); clip-path: polygon(0 0,100% 100%,17% 84%);
+}
+.letter-sheet-page .letter-page-preview {
+  position: absolute; width: 99%; height: auto; top: .5%; left: .5%; mix-blend-mode: multiply;
+  object-fit: contain; max-width: none; pointer-events: none;
+}
+.letter-sheet-text {
+  position: absolute; inset: 10% 9% 8% 24%; overflow: hidden; text-align: left; font: 13px/1.55 serif;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.letter-sheet-card.pass-hit {
+  pointer-events: auto;
+  clip-path: polygon(1% 17%,83% 0,89% 46%,96% 52%,100% 65%,100% 84%,93% 96%,81% 100%,71% 94%,66% 80%,6% 93%);
+}
+.letter-sheet-card.night.pass-hit {
+  clip-path: polygon(2% 20%,80% 0,85% 47%,91% 54%,96% 66%,95% 83%,88% 94%,75% 97%,68% 89%,64% 77%,9% 89%);
+}
+.letter-sheet-card {
+  position: absolute; left: 0; top: 0; width: 48.0734%; height: auto;
+  filter: drop-shadow(.5px 2px 1.5px #381b1540);
+}
+/* Leave the page heading clear while the seal straddles the paper edge. */
+.letter-sheet:has(.letter-page-preview) .letter-sheet-card { width: 36%; top: 3%; }
+.letter-sheet.follow:has(.letter-page-preview) .letter-sheet-gold { left: 7%; }
+:root[data-theme=dark] .letter-sheet-card.day, :root:not([data-theme=dark]) .letter-sheet-card.night { display: none; }
+.letter-sheet .letter-sheet-title {
+  position: absolute; top: 91.6%; right: 2%; max-width: 96%; font: 600 clamp(11px,2.85cqw,13px)/1.4 Georgia,STKaiti,serif;
+  letter-spacing: .03em; color: var(--ink-mash); pointer-events: auto; cursor: pointer;
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.letter-sheet.follow .letter-sheet-page { left: 18%; transform: rotate(-1.35deg); }
+.letter-sheet.follow .letter-sheet-title { right: 15%; }
+.letter-sheet-gold {
+  position: absolute; left: 11%; top: 26.3%; width: 15.6%; transform: rotate(-8deg);
+  pointer-events: auto; clip-path: circle(48%); cursor: pointer; filter: drop-shadow(0 1px 1px #79410e47);
+}
+.letter-sheet:hover .letter-sheet-title, .letter-inline-photo:hover .letter-sheet-title { text-decoration: underline; }
+.letter-sheet:focus-visible, .letter-inline-photo:focus-visible { outline: 2px solid var(--wax); }
+.zoom-modal[data-attachment] { width: min(840px, 94vw); padding: 14px 18px; }
+.attachment-viewer { max-height: 54vh; overflow: auto; }
+.zoom-modal[data-attachment] .letter-page-preview { display: block; width: 100%; height: auto; max-height: 54vh; object-fit: contain; cursor: zoom-in; }
+.zoom-modal[data-attachment] .attachment-viewer.pdf .letter-page-preview { max-height: none; }
+.zoom-modal[data-attachment] .letter-page-preview.is-enlarged { width: 160%; max-width: none; max-height: none; cursor: zoom-out; }
+.zoom-modal[data-attachment] .attachment-actions { position: sticky; bottom: -14px; padding: 10px 0; background: var(--paper); display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
 .zoom-modal {
+  max-height: 86vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
   background: var(--paper);
   background-image: var(--grain);
   border: 1px solid var(--stroke);

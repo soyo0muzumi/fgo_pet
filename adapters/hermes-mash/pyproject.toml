@@ -10,7 +10,8 @@ dependencies = ["aiohttp>=3.11,<4", "croniter>=3,<7", "mcp>=2.3,<3", "pydantic>=
 
 [project.optional-dependencies]
 pdf = ["pypdf>=6,<8"]
-test = ["pytest>=8,<10"]
+images = ["Pillow>=10"]
+test = ["pytest>=8,<10", "Pillow>=10", "pypdf>=6,<8"]
 
 [project.scripts]
 hermes-mash = "hermes_mash.__main__:main"

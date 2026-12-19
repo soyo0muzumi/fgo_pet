@@ -33,7 +33,7 @@ internal sealed partial class StageR4Desktop
             DeskPropKind.Letter => ["letter.draft", "letter.send", "letter.stop", "letter.tear", "letter.auto_seal",
                 "letter.topic.clear", "letter.history.list", "letter.history.get", "letter.history.delete",
                 "letter.history.continue", "letter.approval", "letter.answer", "sticker.read", "drawer.open",
-                "letter.image.choose", "letter.image.remove", "letter.attachment.state", "letter.context.choose",
+                "letter.image.choose", "letter.image.remove", "letter.attachment.state", "letter.attachment.access", "letter.attachment.cancel", "letter.context.choose",
                 "letter.context.remove", "share.page", "prop.sound"],
             _ => [],
         });

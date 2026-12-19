@@ -19,6 +19,20 @@ internal sealed partial class StageR4Desktop
     private Rect[] petAttachmentRegions = [];
     private readonly Dictionary<string, LetterContext> letterContexts = new(StringComparer.Ordinal);
 
+    private bool AddLetterContext(LetterContext context)
+    {
+        if (context.Kind == "window")
+        {
+            if (letterContexts.Count >= 8 && !letterContexts.ContainsKey("window")) return false;
+            letterContexts["window"] = context;
+            return true;
+        }
+        if (letterContexts.Count >= 8 || (!context.Adapter.Capabilities.OrderedAttachments &&
+            letterContexts.Values.Any(item => item.Kind == "file"))) return false;
+        letterContexts.Add(context.Id, context);
+        return true;
+    }
+
     internal Func<Window, IReadOnlyList<WindowTextCandidate>, WindowTextCandidate?> PickLetterWindow { get; set; } =
         ShowWindowPicker;
     internal Func<Window, string?> PickLetterDocument { get; set; } = owner =>
@@ -117,7 +131,7 @@ internal sealed partial class StageR4Desktop
     {
         var state = bridge.GetViewState();
         if (!CanReceiveAttachmentDrop() || bridge.ConnectedAdapter is not { } adapter) return;
-        letterContexts["window"] = LetterContext.Create(state, adapter, "window", "拖入的文字", text, false);
+        if (!AddLetterContext(LetterContext.Create(state, adapter, "window", "拖入的文字", text, false))) return;
         Open(DeskPropKind.Letter);
         Host(DeskPropKind.Letter)?.PostEvent(new { type = "letter.attachment.received", state.RoleId, letterId = state.ActiveLetterId });
         LogStage("letter.attachment.receive", "LETTER_ATTACHMENT_READY");
@@ -168,7 +182,7 @@ internal sealed partial class StageR4Desktop
             await Task.Delay(850, token);
             if (!AttachmentScopeMatches(state, adapter, revision)) return false;
             if (image is not null) letterImage = image;
-            else if (context is not null) letterContexts["file"] = context;
+            else if (context is not null && !AddLetterContext(context)) return false;
             Open(DeskPropKind.Letter);
             Host(DeskPropKind.Letter)?.PostEvent(new
                 { type = "letter.attachment.received", state.RoleId, letterId = state.ActiveLetterId });
@@ -236,7 +250,7 @@ internal sealed partial class StageR4Desktop
                 context = await ReadLetterDocumentAsync(path, state, adapter, token);
             }
             if (!owner.IsVisible || !AttachmentScopeMatches(state, adapter, revision)) return Fail("LETTER_IMAGE_STALE");
-            letterContexts[kind] = context;
+            if (!AddLetterContext(context)) return Fail("LETTER_ATTACHMENT_LIMIT");
             return Ok(LetterAttachments(state));
         }
         catch (Exception error) when (IsAttachmentReadFailure(error))
@@ -278,7 +292,9 @@ internal sealed partial class StageR4Desktop
         if (string.IsNullOrWhiteSpace(text)) throw new EmptyLetterDocumentException();
         if (text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
             throw new InvalidDataException("Unsupported text control character.");
-        return LetterContext.Create(state, adapter, "file", title, text, false);
+        var context = LetterContext.Create(state, adapter, "file", title, text, false, extension[1..]);
+        return adapter.Capabilities is { OrderedAttachments: true, ManagedAttachments: true }
+            ? context with { Bytes = bytes, Mime = "text/plain" } : context;
     }
 
     private sealed class EmptyLetterDocumentException() : IOException("The document has no readable text.");

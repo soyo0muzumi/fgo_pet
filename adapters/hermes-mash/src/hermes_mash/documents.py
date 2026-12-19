@@ -21,7 +21,12 @@ WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
 def read_document(item, root):
-    extension, signature = DOCUMENTS[item["mime"]]
+    if item.get("mime") == "text/plain" and item.get("fileType") in ("md", "txt", "csv"):
+        extension, signature = "." + item["fileType"], b""
+    elif item.get("mime") in DOCUMENTS:
+        extension, signature = DOCUMENTS[item["mime"]]
+    else:
+        raise Fault("INVALID_ATTACHMENT")
     value = item.get("localPath")
     if not isinstance(value, str) or not value:
         raise Fault("INVALID_ATTACHMENT")
@@ -40,6 +45,13 @@ def read_document(item, root):
         raise Fault("INVALID_ATTACHMENT", "Document could not be read safely.") from error
     if len(payload) > MAX_SOURCE or not payload.startswith(signature):
         raise Fault("INVALID_ATTACHMENT", "Document format does not match.")
+    if not signature:
+        try:
+            text = payload.decode("utf-8-sig")
+        except UnicodeError as error:
+            raise Fault("INVALID_ATTACHMENT") from error
+        if not text.strip() or any(ord(c) < 32 and c not in "\r\n\t" for c in text):
+            raise Fault("INVALID_ATTACHMENT")
     return extension, payload
 
 
