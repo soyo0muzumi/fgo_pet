@@ -58,6 +58,9 @@ def install(config):
         else:
             save_config(config, merge_existing=True)
     install_cron(hermes_home(), settings(config))
+    with suppress(ImportError):
+        from hermes_mash.soul import ensure_soul_file
+        ensure_soul_file(hermes_home())
 
 
 def reserve_port(exclude):

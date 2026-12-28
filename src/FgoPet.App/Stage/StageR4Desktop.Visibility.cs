@@ -54,12 +54,13 @@ internal sealed partial class StageR4Desktop
     private void SuspendStage()
     {
         if (drawer is null || !drawer.IsVisible) return;
-        propSound?.Close();
+        StopPropSound();
         stowQueue.Clear();
         CancelFetch();
         EndDrawerDrag();
         ReleasePet();
         approval?.Close();
+        SilenceReactions();
         proactive.SetPrivacyHidden(true);
         performance.SetPrivacyHidden(true);
         hiddenProps.Clear();

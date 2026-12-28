@@ -58,6 +58,8 @@ function fixture() {
       ready() {}
     }
   });
+  ctx.window = ctx;
+  vm.runInContext(load('pet-interaction.js'), ctx);
   vm.runInContext(runtime, ctx);
   vm.runInContext(stage, ctx);
   const segment = (start_frame, end_frame, playback) => ({ start_frame, end_frame, playback });
@@ -301,12 +303,19 @@ test('paladin drag-land plays lift, locks facing during directional inertia drag
   assert.equal(capture().facing, 'right');
 
   f.setNow(600);
-  assert.equal(f.paint(600), 'drag-land:11');
+  // The controller starts a new hold clock when drag inertia ends. Check
+  // all four hold frames at 12 fps before releasing the pointer.
+  assert.equal(f.paint(600), 'drag-land:8');
+  assert.equal(capture().segment, 'hold');
+  assert.equal(f.paint(685), 'drag-land:9');
+  assert.equal(f.paint(770), 'drag-land:10');
+  f.setNow(855);
+  assert.equal(f.paint(855), 'drag-land:11');
   assert.equal(capture().segment, 'hold');
 
   f.elements.get('#pet').onpointerup({ type: 'pointerup', screenX: 80, screenY: 100 });
-  f.send('land', 650);
-  assert.equal(f.paint(650), 'drag-land:12');
+  f.send('land', 900);
+  assert.equal(f.paint(900), 'drag-land:12');
   assert.equal(capture().segment, 'land');
 
   f.send('react_touch', 2000);

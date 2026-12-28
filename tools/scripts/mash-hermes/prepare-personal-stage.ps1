@@ -17,6 +17,25 @@ function Update-StageSource([string]$Name, [System.Collections.IDictionary]$Chan
 }
 
 Update-StageSource 'stage.js' ([ordered]@{
+    # Confirm the actual first draw, including when the pinned renderer substitutes a standing pose.
+    "let requestedAction = action;" = "let requestedAction = action, pendingExpression = null, lastExpression = null;"
+    "function fallback() {" = "function fallback() {
+  pendingExpression = null;"
+    "StageHost.call('character.diagnostic', { id })" = "StageHost.call('character.diagnostic',
+  id === 'STAGE_CHIBI_READY' ? { id, thinkingClip: clips.thinking[0] === 'thinking' } : { id })"
+    "StageHost.on('character.frame', e => {" = "StageHost.on('character.frame', e => {
+  pendingExpression = e.expressionId && e.expressionId !== lastExpression ? e.expressionId : null;"
+    "player.render({ clip, segment, frameIndex," = "const observe = pendingExpression !== null && !loading;
+    const painted = player.render({ clip, segment, frameIndex, observe,"
+    "const scaleValue = pet.style" = "if (observe && painted) {
+      const id = pendingExpression;
+      lastExpression = id;
+      pendingExpression = null;
+      const expected = requestedAction === 'thinking' ? 'thinking' : clips[requestedAction]?.[0];
+      call('character.expression', { id, body: painted.sourceClip === expected,
+        face: painted.face === emotions[emotion], symbol: painted.symbol && face === emotions[emotion] });
+    }
+    const scaleValue = pet.style"
     # The Paladin pack's historical 'sit' clip is its standing rest frame.
     # Keep the activity names for effects, but never request a seated image.
     "sleep: ['sleep', 'loop']" = "sleep: ['sit', 'loop']"
@@ -40,6 +59,15 @@ Update-StageSource 'stage.js' ([ordered]@{
 })
 
 Update-StageSource 'chibi-runtime.js' ([ordered]@{
+    "if (this._lastRenderKey === renderKey) return;" = "if (!snapshot.observe && this._lastRenderKey === renderKey) return;
+    let paintedFace = null;"
+    "ctx.drawImage(patch.img, x0 + ox, y0 + oy);" = "ctx.drawImage(patch.img, x0 + ox, y0 + oy);
+        if (snapshot.observe && this.assets.images.facePatches[patch.id] === patch.img)
+          paintedFace = patch.id.split('_')[0];"
+    "ctx.fillText(snapshot.effect, x, y);" = "ctx.fillText(snapshot.effect, x, y);
+    }
+    if (snapshot.observe) {
+      return { sourceClip: resolved.sourceClip, face: paintedFace, symbol: Boolean(snapshot.effect && frame.head_anchor) };"
     'this.drawSocketProps(ctx, snapshot, frame, dy, nowMs);' = "this.drawSocketProps(ctx, snapshot, frame, dy, nowMs);
     if (snapshot.clip === 'pending_cue') drawInvitation(ctx, dy);"
 })

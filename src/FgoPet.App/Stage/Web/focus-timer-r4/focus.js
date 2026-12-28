@@ -307,6 +307,7 @@ async function command(action, extra = {}) {
     const payload = action === 'start' ? { command: action, minutes, ...extra } : { command: action, ...extra };
     const next = await StageHost.call('focus.command', payload);
     render(next, action === 'stop');
+    if (['start','pause','resume','stop'].includes(action)) StageHost.propSound('button');
   } catch {
     failed = true;
     showNotice('无法切换专注状态');

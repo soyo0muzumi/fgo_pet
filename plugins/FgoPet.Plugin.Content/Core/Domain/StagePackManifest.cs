@@ -32,6 +32,9 @@ public sealed record StagePackManifest
     [JsonPropertyName("chibi")]
     public StagePackFile? Chibi { get; init; }
 
+    [JsonPropertyName("handoff")]
+    public StageHandoffPack? Handoff { get; init; }
+
     internal void Validate(IReadOnlyList<string> files)
     {
         if (Actions is not { Count: <= 64 } || Emotions is not { Count: <= 64 } || Stickers is not { Count: <= 64 } ||
@@ -45,6 +48,8 @@ public sealed record StagePackManifest
             Stickers.Select(sticker => sticker.Id).Distinct(StringComparer.Ordinal).Count() != Stickers.Count)
             throw new PackFailureException(new PackFailure(PackErrorCode.ManifestMalformed, "Invalid stage asset declaration."));
 
+        Handoff?.Validate(files);
+
         bool ValidFile(StagePackFile? asset, string extension) =>
             asset?.Path is { Length: > 0 and <= 240 } path && path.EndsWith(extension, StringComparison.OrdinalIgnoreCase) &&
             files.Contains(path, StringComparer.Ordinal) &&
@@ -57,7 +62,10 @@ public sealed record StagePackManifest
     private static bool Label(string? value) => value is { Length: > 0 and <= 240 } && !value.Any(char.IsControl);
 }
 
-public sealed record StageClipSlice(long Offset, int Length, byte[] Sha256, string? RelativePath = null);
+public sealed record StageClipSlice(long Offset, int Length, byte[] Sha256, string? RelativePath = null)
+{
+    internal StageClipSlice? Tail { get; init; }
+}
 
 public sealed record StageChibiIndex(byte[] IndexUtf8, double RunSpeedDip, IReadOnlyDictionary<string, StageClipSlice> Clips);
 
@@ -66,13 +74,21 @@ public static class StagePackAssets
     private const string PngPrefix = "data:image/png;base64,";
     private const string WebpPrefix = "data:image/webp;base64,";
     private const int MaxShardBytes = 16 * 1024 * 1024;
+    private static readonly Dictionary<string, (int Frames, string Segment)> RestCycle = new(StringComparer.Ordinal)
+    {
+        ["tired_enter"] = (84,"once"), ["tired_hold"] = (96,"loop"), ["tired_exit"] = (60,"once"),
+        ["rest_lower"] = (96,"once"), ["rest_seat"] = (48,"loop"), ["rest_recline"] = (82,"once"),
+        ["rest_sleep"] = (50,"loop"), ["rest_wake"] = (36,"once"),
+        ["rest_rise"] = (84,"once"), ["rest_stand"] = (84,"once")
+    };
     private static readonly string[] CoreClips = ["sit", "write", "sleep", "greeting", "run", "walk-drawer", "drag-land"];
     private static readonly string[] ExtraClips = [
-        "holding_letter", "pending_cue", "catch", "react_touch", "thinking",
+        "holding_letter", "letter_enter", "letter_exit", "pending_cue", "catch", "react_touch", "thinking",
         "nod", "peek_side", "stretch_yawn",
         "ankle-drag", "drag_collar", "drag_head", "drag_torso", "drag_hand", "drag_leg",
         "head_pat", "poke_cheek", "react_touch_alt", "react_hand", "react_leg",
-        "idle_tidy", "idle_shift", "land_dizzy"
+        "idle_tidy", "idle_shift", "land_dizzy", "focus_enter", "focus_work", "focus_exit",
+        .. RestCycle.Keys
     ];
 
     public static byte[] ReadVerified(string root, StagePackFile asset, int maxBytes)
@@ -255,7 +271,15 @@ public static class StagePackAssets
         input.ReadExactly(bytes);
         if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), slice.Sha256))
             throw new InvalidDataException("Stage clip slice hash mismatch.");
-        return bytes;
+        if (slice.Tail is not { } tail) return bytes;
+        // Both maps were independently parsed with disjoint, contiguous indices.
+        // Recheck both identities on every load before joining the object interiors.
+        var remaining = ReadVerifiedClipSlice(root, asset, tail);
+        var combined = new byte[bytes.Length + remaining.Length - 1];
+        bytes.AsSpan(0, bytes.Length - 1).CopyTo(combined);
+        combined[bytes.Length - 1] = (byte)',';
+        remaining.AsSpan(1).CopyTo(combined.AsSpan(bytes.Length));
+        return combined;
     }
 
     public static JsonElement ReadChibi(string root, StagePackFile asset)
@@ -302,13 +326,14 @@ public static class StagePackAssets
             long sliceStart = reader.TokenStartIndex;
             int renderedCount = 0;
             int maxFrameIndex = 0;
+            var frameIndices = new HashSet<int>();
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject) break;
                 if (reader.TokenType != JsonTokenType.PropertyName)
                     throw new InvalidDataException("Invalid stage frame map.");
                 var frameName = reader.GetString();
-                if (!int.TryParse(frameName, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) || index < 1)
+                if (!TryAddFrame(frameName, frameIndices, out var index))
                     throw new InvalidDataException("Invalid stage frame index.");
                 if (index > maxFrameIndex) maxFrameIndex = index;
                 renderedCount++;
@@ -370,9 +395,10 @@ public static class StagePackAssets
             if (entry.Value.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("Invalid stage clip map.");
             int count = 0, max = 0;
+            var frameIndices = new HashSet<int>();
             foreach (var frame in entry.Value.EnumerateObject())
             {
-                if (!int.TryParse(frame.Name, out int index) || index < 1)
+                if (!TryAddFrame(frame.Name, frameIndices, out var index))
                     throw new InvalidDataException("Invalid stage frame index.");
                 if (index > max) max = index;
                 count++;
@@ -398,6 +424,9 @@ public static class StagePackAssets
         var entries = clipFiles.EnumerateObject().ToArray();
         if (entries.Length is < 1 or > 64)
             throw new InvalidDataException("Invalid stage clipFiles count.");
+        var split = entries.Any(e => e.NameEquals("thinking_tail"));
+        if (split && !entries.Any(e => e.NameEquals("thinking")))
+            throw new InvalidDataException("Missing first thought shard.");
 
         foreach (var entry in entries)
         {
@@ -420,13 +449,14 @@ public static class StagePackAssets
 
             int renderedCount = 0;
             int maxFrameIndex = 0;
+            var frameIndices = new HashSet<int>();
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject) break;
                 if (reader.TokenType != JsonTokenType.PropertyName)
                     throw new InvalidDataException("Invalid stage frame map.");
                 var frameName = reader.GetString();
-                if (!int.TryParse(frameName, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) || index < 1)
+                if (!TryAddFrame(frameName, frameIndices, out var index))
                     throw new InvalidDataException("Invalid stage frame index.");
                 if (index > maxFrameIndex) maxFrameIndex = index;
                 renderedCount++;
@@ -445,8 +475,22 @@ public static class StagePackAssets
             }
             if (renderedCount == 0 || reader.Read())
                 throw new InvalidDataException("Invalid stage clip shard.");
+            if (split && clip is "thinking" or "thinking_tail")
+            {
+                var first = clip == "thinking" ? 1 : 97;
+                if (shardBytes[0] != '{' || shardBytes[^1] != '}' || renderedCount != 96 ||
+                    !frameIndices.SetEquals(Enumerable.Range(first, 96)))
+                    throw new InvalidDataException("Invalid thought shard range.");
+            }
 
             clipSlices.Add(clip, (new StageClipSlice(0, shardBytes.Length, Convert.FromHexString(sha256), path), renderedCount, maxFrameIndex));
+        }
+        if (split)
+        {
+            var first = clipSlices["thinking"].Slice;
+            var second = clipSlices["thinking_tail"].Slice;
+            clipSlices.Remove("thinking_tail");
+            clipSlices["thinking"] = (first with { Tail = second }, 192, 192);
         }
     }
 
@@ -645,6 +689,52 @@ public static class StagePackAssets
 
     private static bool IsDragZoneId(string? id) => id is "head" or "collar" or "torso" or "hand" or "leg";
     private static bool IsAnyZoneId(string? id) => IsDragZoneId(id) || id is "cheek";
+    private static bool TryAddFrame(string? key, HashSet<int> seen, out int index) =>
+        int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out index) && index is >= 1 and <= 240 &&
+        key == index.ToString(CultureInfo.InvariantCulture) && seen.Add(index);
+
+    private static void CheckUvData(JsonElement parent, string key, int length)
+    {
+        if (!parent.TryGetProperty(key, out var value) || value.ValueKind != JsonValueKind.String ||
+            value.GetString()!.Length > 2 * length + 128 || !value.TryGetBytesFromBase64(out var raw))
+            throw new InvalidDataException("Invalid stage face data.");
+        using var input = new MemoryStream(raw, false);
+        using var stream = new System.IO.Compression.ZLibStream(input, System.IO.Compression.CompressionMode.Decompress);
+        Span<byte> scratch = stackalloc byte[4096];
+        while (length > 0)
+        {
+            var n = stream.Read(scratch[..Math.Min(length, scratch.Length)]);
+            if (n == 0) throw new InvalidDataException("Truncated stage face data.");
+            length -= n;
+        }
+        if (stream.ReadByte() != -1) throw new InvalidDataException("Oversized stage face data.");
+    }
+
+    private static void CheckFace(JsonElement face)
+    {
+        int w = Int(face, "width"), h = Int(face, "height");
+        if (w is < 1 or > 256 || h is < 1 or > 256 ||
+            !face.TryGetProperty("box", out var box) || box.ValueKind != JsonValueKind.Array ||
+            box.GetArrayLength() != 4 || box.EnumerateArray().Any(x => !FiniteDouble(x, out var v) || v is < 0 or > 512) ||
+            box[2].GetDouble() <= box[0].GetDouble() || box[3].GetDouble() <= box[1].GetDouble())
+            throw new InvalidDataException("Invalid stage UV bounds.");
+        foreach (var item in Object(face, "pose").EnumerateObject())
+        {
+            var v = item.Value;
+            var valid = item.Name switch
+            {
+                "lips" or "cheeks" => v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 3 &&
+                    v.EnumerateArray().All(x => FiniteDouble(x, out var amount) && amount is >= 0 and <= 1),
+                "x" or "y" or "breathe" or "slant" or "spin" or "light" => FiniteDouble(v, out var f) && Math.Abs(f) <= 256,
+                "joy" or "shy" or "surprise" or "blink" or "press" or "calm" or "squeeze" or "dizzy" or "stern"
+                    => FiniteDouble(v, out var level) && level is >= 0 and <= 1,
+                _ => false
+            };
+            if (!valid) throw new InvalidDataException("Invalid stage face pose.");
+        }
+        CheckUvData(face, "uv", w*h*5);
+    }
+
     private static bool IsAllowedClipId(string? id) => id is not null &&
         (CoreClips.Contains(id, StringComparer.Ordinal) || ExtraClips.Contains(id, StringComparer.Ordinal));
     private static bool FiniteDouble(JsonElement value, out double number)
@@ -677,17 +767,47 @@ public static class StagePackAssets
             clipIds.Any(id => !CoreClips.Contains(id, StringComparer.Ordinal) && !ExtraClips.Contains(id, StringComparer.Ordinal)) ||
             renderedClips.Count != clipIds.Length)
             throw new InvalidDataException("Unexpected stage clip.");
+        var focus = clipIds.Count(id => id.StartsWith("focus_", StringComparison.Ordinal));
+        if (focus is not (0 or 3)) throw new InvalidDataException("Incomplete focus cycle.");
+        string[] letterCycle = ["letter_enter", "holding_letter", "letter_exit"];
+        var letter = clips.TryGetProperty("letter_enter", out _) || clips.TryGetProperty("letter_exit", out _) ||
+            clips.TryGetProperty("holding_letter", out var hold) && String(hold, "schema") == "chibi-clip/3";
+        if (letter && letterCycle.Any(id => !clips.TryGetProperty(id, out var part) || String(part, "schema") != "chibi-clip/3"))
+            throw new InvalidDataException("Incomplete letter cycle.");
+        if (clipIds.Any(RestCycle.ContainsKey) && RestCycle.Keys.Any(id =>
+            !clips.TryGetProperty(id, out var part) || String(part, "schema") != "chibi-clip/3"))
+            throw new InvalidDataException("Incomplete rest cycle.");
+        if (atlas.TryGetProperty("uv_palette", out _)) CheckUvData(atlas, "uv_palette", 3 * 256 * 320 * 4);
         foreach (var clip in clipIds)
         {
             var document = Object(clips, clip);
-            if (String(document, "schema") != "chibi-clip/2" || String(document, "clip") != clip ||
+            var projected = String(document, "schema") == "chibi-clip/3";
+            if ((!projected && String(document, "schema") != "chibi-clip/2") || String(document, "clip") != clip ||
                 !document.TryGetProperty("frames", out var frames) || frames.ValueKind != JsonValueKind.Array ||
                 frames.GetArrayLength() is < 1 or > 240)
                 throw new InvalidDataException("Invalid stage clip.");
             var output = Object(document, "output");
-            if (Int(output, "fps") != 12 || Int(output, "frame_count") != frames.GetArrayLength())
+            var daily = projected && clip is "thinking" or "nod" or "peek_side" or "idle_shift" or "stretch_yawn" or "idle_tidy";
+            var letterPart = letter && letterCycle.Contains(clip, StringComparer.Ordinal);
+            var restPart = RestCycle.TryGetValue(clip, out var rest);
+            var wave = projected && clip == "greeting";
+            var timed = daily || letterPart || restPart || clip is "sit" or "sleep" or "write" or "focus_enter" or "focus_work" or "focus_exit";
+            if (Int(output, "fps") != (projected && timed ? 24 : 12) || Int(output, "frame_count") != frames.GetArrayLength())
                 throw new InvalidDataException("Invalid stage frame timing.");
             var overlay = Object(document, "face_overlay");
+            if (clip.StartsWith("focus_", StringComparison.Ordinal) && (!projected ||
+                frames.GetArrayLength() != (clip == "focus_work" ? 96 : 72)))
+                throw new InvalidDataException("Invalid focus segment.");
+            var interactionFrames = clip switch
+            {
+                "run" or "walk-drawer" => 17, "react_touch" => 31, "land_dizzy" => 23,
+                "drag_head" => 55, "drag_hand" => 110, "drag_collar" or "drag-land" => 151,
+                "drag_leg" => 133, _ => 0
+            };
+            if (projected && ((!timed && !wave && interactionFrames == 0 && clip is not ("head_pat" or "poke_cheek")) ||
+                !atlas.TryGetProperty("uv_palette", out _) || String(overlay, "mode") != "uv/1" ||
+                !overlay.TryGetProperty("enabled", out var on) || on.ValueKind != JsonValueKind.True))
+                throw new InvalidDataException("Invalid projected face.");
             if (!overlay.TryGetProperty("eligible_segments", out var eligible) || eligible.ValueKind != JsonValueKind.Array ||
                 eligible.GetArrayLength() > 16 || eligible.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.String))
                 throw new InvalidDataException("Invalid stage face overlay.");
@@ -697,8 +817,62 @@ public static class StagePackAssets
                 if (Int(frame, "index") != ++indexInClip ||
                     frame.TryGetProperty("head_anchor", out var head) && head.ValueKind != JsonValueKind.Null && !Pair(head, "center_px"))
                     throw new InvalidDataException("Invalid stage frame.");
+                if (projected) CheckFace(Object(frame, "face"));
+                if (frame.TryGetProperty("approved_fx", out var fx))
+                {
+                    if (clip != "drag_leg" || String(fx, "id") != "anger_fx" || !Pair(fx, "origin_px") ||
+                        !fx.TryGetProperty("size_px", out var size) || !FiniteDouble(size, out var dimension) ||
+                        dimension is <=0 or >64 || !props.TryGetProperty("anger_fx", out _))
+                        throw new InvalidDataException("Invalid approved stage effect.");
+                    var point = fx.GetProperty("origin_px");
+                    if (point.EnumerateArray().Any(v => v.GetDouble() < 0 || v.GetDouble()+dimension > 512))
+                        throw new InvalidDataException("Stage effect outside canvas.");
+                }
             }
+            if (document.TryGetProperty("authored_drag", out var authoredDrag))
+                ValidateAuthoredGrab(authoredDrag, frames);
             var segments = Object(document, "segments");
+            if (projected && interactionFrames != 0)
+            {
+                var names = segments.EnumerateObject().Select(p => p.Name).ToArray();
+                var grab = clip.StartsWith("drag", StringComparison.Ordinal);
+                if (frames.GetArrayLength() != interactionFrames || names.Length == 0 ||
+                    names.Distinct(StringComparer.Ordinal).Count() != names.Length ||
+                    eligible.GetArrayLength() != names.Length ||
+                    names.Any(n => !eligible.EnumerateArray().Any(v => v.ValueEquals(n))) ||
+                    grab != document.TryGetProperty("authored_drag", out _) ||
+                    grab && !new[] { "lift", "hold", "land" }.All(names.Contains))
+                    throw new InvalidDataException("Incomplete projected interaction.");
+            }
+            if (daily || letterPart || wave || restPart)
+            {
+                bool Range(string name, int first, int last)
+                {
+                    var range = Object(segments, name);
+                    return Int(range, "start_frame") == first && Int(range, "end_frame") == last &&
+                        String(range, "playback") == (name == "loop" ? "loop" : "once");
+                }
+                var count = frames.GetArrayLength();
+                var parts = segments.EnumerateObject().Count();
+                var valid = clip switch
+                {
+                    _ when restPart => parts == 1 && count == rest.Frames && Range(rest.Segment, 1, count),
+                    "thinking" => count == 192 && parts == 3 && Range("entry", 1, 54) &&
+                        Range("loop", 55, 150) && Range("exit", 151, 192),
+                    "greeting" => count == 64 && parts == 4 && Range("entry", 1, 10) &&
+                        Range("loop", 11, 24) && Range("ack", 25, 44) && Range("exit", 45, 64),
+                    "letter_enter" => count == 86 && parts == 1 && Range("once", 1, 86),
+                    "holding_letter" => count == 72 && parts == 1 && Range("loop", 1, 72),
+                    "letter_exit" => count == 82 && parts == 1 && Range("once", 1, 82),
+                    _ => count == (clip is "stretch_yawn" or "idle_tidy" ? 120 : 96) &&
+                        parts == 1 && Range("once", 1, count)
+                };
+                if ((letterPart || wave || restPart) && (eligible.GetArrayLength() != parts ||
+                    segments.EnumerateObject().Any(s => !eligible.EnumerateArray().Any(e => e.ValueEquals(s.Name)))))
+                    throw new InvalidDataException("Incomplete expression coverage.");
+                if (!valid || !document.TryGetProperty("runtime_timing", out var timing) || timing.ValueKind != JsonValueKind.True)
+                    throw new InvalidDataException("Invalid daily motion timing.");
+            }
             foreach (var segment in segments.EnumerateObject())
             {
                 int start = Int(segment.Value, "start_frame"), end = Int(segment.Value, "end_frame");
@@ -706,6 +880,7 @@ public static class StagePackAssets
                     throw new InvalidDataException("Invalid stage clip segment.");
             }
             if (!renderedClips.TryGetValue(clip, out var rendered) || rendered.Count is 0 ||
+                projected && rendered.Count != frames.GetArrayLength() ||
                 rendered.Count > frames.GetArrayLength() || rendered.MaxFrameIndex > frames.GetArrayLength())
                 throw new InvalidDataException("Invalid stage frame index.");
         }
@@ -722,6 +897,63 @@ public static class StagePackAssets
         if (facePatches.ValueKind != JsonValueKind.Object || !facePatches.TryGetProperty("ordinary_closed", out _))
             throw new InvalidDataException("Missing stage face images.");
         Png(mask);
+    }
+
+    private static void ValidateAuthoredGrab(JsonElement data, JsonElement frames)
+    {
+        if (data.ValueKind != JsonValueKind.Object || String(data, "schema") != "stage-grab/1" ||
+            String(data, "kind") is not ("head" or "collar" or "wrist" or "ankle"))
+            throw new InvalidDataException("Invalid authored grab schema.");
+        var tracks = Object(data, "tracks");
+        var pairs = tracks.EnumerateObject().ToArray();
+        var n = frames.GetArrayLength();
+        if (pairs.Length is < 1 or > 4 || String(data, "default_track") is not { } defaultTrack ||
+            !tracks.TryGetProperty(defaultTrack, out _))
+            throw new InvalidDataException("Invalid authored grab tracks.");
+        var ranges = new Dictionary<string, (int HoldStart, int HoldEnd, int LandStart)>(StringComparer.Ordinal);
+        foreach (var item in pairs)
+        {
+            if (item.Name is not ("main" or "left" or "right" or "up" or "down"))
+                throw new InvalidDataException("Invalid authored grab track.");
+            var t = item.Value;
+            var first = Int(t, "first"); var lift = Int(t, "lift_end");
+            var hs = Int(t, "hold_start"); var he = Int(t, "hold_end");
+            var land = Int(t, "land_start"); var last = Int(t, "last");
+            if (!(1 <= first && first <= lift && lift <= hs && hs <= he && he < land && land <= last && last <= n) ||
+                !ranges.TryAdd(item.Name, (hs, he, land)))
+                throw new InvalidDataException("Invalid authored grab range.");
+        }
+        var alternate = data.TryGetProperty("alternate_ankle", out var alt) && alt.ValueKind == JsonValueKind.True;
+        static bool Coordinates(JsonElement f, string name, int count) =>
+            f.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array && a.GetArrayLength() == count &&
+            a.EnumerateArray().All(x => x.ValueKind == JsonValueKind.Number && x.TryGetDouble(out var v) &&
+                double.IsFinite(v) && v is >= 0 and <= 512);
+        foreach (var f in frames.EnumerateArray())
+        {
+            if (!Coordinates(f, "grab_anchor_px", 2) || !Coordinates(f, "alpha_bounds_px", 4) ||
+                alternate && !Coordinates(f, "grab_alt_px", 2))
+                throw new InvalidDataException("Invalid authored grab geometry.");
+        }
+        var matches = Object(data, "matches");
+        var rows = matches.EnumerateObject().ToArray();
+        if (rows.Length != n) throw new InvalidDataException("Missing authored grab match.");
+        var seen = new HashSet<int>();
+        foreach (var row in rows)
+        {
+            if (!int.TryParse(row.Name, out var index) || index < 1 || index > n || !seen.Add(index) ||
+                row.Value.ValueKind != JsonValueKind.Object || row.Value.EnumerateObject().Count() != ranges.Count)
+                throw new InvalidDataException("Invalid authored grab match.");
+            foreach (var m in row.Value.EnumerateObject())
+            {
+                if (!ranges.TryGetValue(m.Name, out var bounds) || m.Value.ValueKind != JsonValueKind.Array ||
+                    m.Value.GetArrayLength() != 2 || m.Value[0].ValueKind != JsonValueKind.Number ||
+                    m.Value[1].ValueKind != JsonValueKind.Number || !m.Value[0].TryGetInt32(out var hold) ||
+                    !m.Value[1].TryGetInt32(out var release) ||
+                    hold < bounds.HoldStart || hold > bounds.HoldEnd ||
+                    release < bounds.HoldStart || release >= bounds.LandStart)
+                    throw new InvalidDataException("Invalid authored grab match index.");
+            }
+        }
     }
 
     private static JsonElement Object(JsonElement parent, string key) =>

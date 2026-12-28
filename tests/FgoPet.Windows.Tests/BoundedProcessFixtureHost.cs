@@ -8,6 +8,16 @@ internal static class BoundedProcessFixtureHost
 {
     public static int Main(string[] args)
     {
+        if (args is ["--v5-pilot" or "--v5-pilot-smoke"])
+        {
+            Windowing.StageR4DesktopWebTests.RunVoicePilot(args[0].EndsWith("-smoke", StringComparison.Ordinal)).GetAwaiter().GetResult();
+            return 0;
+        }
+        if (args is ["--handoff-p4-demo" or "--handoff-p4-demo-smoke"])
+        {
+            Windowing.StageR4DesktopWebTests.RunHandoffDemo(args[0].EndsWith("-smoke", StringComparison.Ordinal)).GetAwaiter().GetResult();
+            return 0;
+        }
         if (args is not ["--bounded-process-fixture", "parent" or "delayed-parent" or "child", var id] ||
             id.Length != 32 || id.Any(c => !char.IsAsciiHexDigit(c))) return 2;
         var watch = Stopwatch.StartNew();

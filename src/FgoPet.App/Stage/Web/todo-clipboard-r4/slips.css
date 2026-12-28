@@ -234,3 +234,7 @@
 
 
 :host([data-reduce-motion]) .pull-slip {transition:none}
+/* The original right rim is x=618 in the rig; in the paper plane it is x≈555.
+   Clip the whole entering/exiting strip, including the interactive body. */
+.slips-layer {clip-path:inset(0 0 0 555px);}
+.rim-shadow-seam {left:555px;width:12px;z-index:2;}

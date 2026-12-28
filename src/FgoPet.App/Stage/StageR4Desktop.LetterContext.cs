@@ -83,10 +83,20 @@ internal sealed partial class StageR4Desktop
         window.AllowDrop = true;
         window.PreviewDragEnter += Feedback;
         window.PreviewDragOver += Feedback;
-        window.PreviewDragLeave += (_, _) => SetPetDropHighlight(false);
+        window.PreviewDragLeave += (_, _) => { SetPetDropHighlight(false); HandoffLeave(); };
         window.PreviewDrop += async (_, e) =>
         {
             var path = DropPath(e);
+            if ((HandoffReady && HasDropFile(e.Data)) || handoffActive)
+            {
+                var point = e.GetPosition(window);
+                var valid = path is not null && handoffActive && HandoffCanHover && HandoffRect(30, 18, 196, 206).Contains(point) &&
+                    e.AllowedEffects.HasFlag(DragDropEffects.Copy) && DroppableAttachmentKind(path) == handoffKind;
+                e.Handled = true; e.Effects = valid ? DragDropEffects.Copy : DragDropEffects.None;
+                if (valid) await HandoffDropAsync(path!, point);
+                else if (!handoffPending) CancelHandoff("invalid-drop");
+                return;
+            }
             var text = path is null ? DropText(e.Data) : null;
             var accepted = (path is not null || text is not null) && CanReceiveAttachmentDrop() &&
                 PetAttachmentHit(e.GetPosition(window)) && e.AllowedEffects.HasFlag(DragDropEffects.Copy);
@@ -94,13 +104,24 @@ internal sealed partial class StageR4Desktop
             e.Effects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
             SetPetDropHighlight(false);
             if (!accepted) return;
-            if (path is not null) await ReceiveDroppedAttachmentAsync(path);
+            if (path is not null)
+            {
+                if (await ReceiveDroppedAttachmentAsync(path)) PlayReaction("M23");
+            }
             else ReceiveDroppedText(text!);
         };
 
         void Feedback(object sender, System.Windows.DragEventArgs e)
         {
-            var accepted = (DropPath(e) is not null || HasDropText(e.Data)) && CanReceiveAttachmentDrop() &&
+            var path = DropPath(e);
+            if ((HandoffReady || handoffActive) && (HasDropFile(e.Data) || handoffActive))
+            {
+                SetPetDropHighlight(false);
+                e.Effects = handoffPending ? DragDropEffects.None : HandoffHover(path, e.GetPosition(window), e.AllowedEffects);
+                e.Handled = true;
+                return;
+            }
+            var accepted = (path is not null || HasDropText(e.Data)) && CanReceiveAttachmentDrop() &&
                 PetAttachmentHit(e.GetPosition(window)) && e.AllowedEffects.HasFlag(DragDropEffects.Copy);
             SetPetDropHighlight(accepted);
             e.Effects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
@@ -108,6 +129,11 @@ internal sealed partial class StageR4Desktop
         }
     }
 
+    private static bool HasDropFile(System.Windows.IDataObject data)
+    {
+        try { return data.GetDataPresent(System.Windows.DataFormats.FileDrop, false); }
+        catch (System.Runtime.InteropServices.COMException) { return false; }
+    }
     private static bool HasDropText(System.Windows.IDataObject data)
     {
         try { return data.GetDataPresent(System.Windows.DataFormats.UnicodeText, false); }
@@ -162,25 +188,28 @@ internal sealed partial class StageR4Desktop
         !petDragging && fetchAction is null && run is null && pending is null &&
         bridge.ConnectedAdapter is { HarnessKind: "hermes", Capabilities: { StreamingChat: true, Attachments: true } };
 
-    internal async Task<bool> ReceiveDroppedAttachmentAsync(string path)
+    internal Func<CancellationToken, Task>? BeforeDroppedAttachmentRead { get; set; }
+
+    internal async Task<bool> ReceiveDroppedAttachmentAsync(string path, Func<bool>? isCurrent = null, bool handoff = false)
     {
         var state = bridge.GetViewState();
         var adapter = bridge.ConnectedAdapter;
         var kind = DroppableAttachmentKind(path);
-        if (!CanReceiveAttachmentDrop() || adapter is null || kind is null) return false;
+        if (!CanReceiveAttachmentDrop() || adapter is null || kind is null || isCurrent?.Invoke() == false ||
+            handoff && kind == "image" && letterImage is { } current && current.Matches(state, adapter)) return false;
         var token = shutdown.Token;
         var revision = letterImageRevision;
         choosingLetterImage = true;
+        if (!handoff) attachmentCatchUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1050);
         try
         {
+            if (BeforeDroppedAttachmentRead is { } hook) await hook(token);
+            if (isCurrent?.Invoke() == false || !AttachmentScopeMatches(state, adapter, revision)) return false;
             LetterImage? image = null;
             LetterContext? context = null;
             if (kind == "image") image = await Task.Run(() => ReadLetterImage(path, state, adapter, token), token);
             else context = await ReadLetterDocumentAsync(path, state, adapter, token);
-            if (!AttachmentScopeMatches(state, adapter, revision)) return false;
-            attachmentCatchUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1050);
-            await Task.Delay(850, token);
-            if (!AttachmentScopeMatches(state, adapter, revision)) return false;
+            if (isCurrent?.Invoke() == false || !AttachmentScopeMatches(state, adapter, revision)) return false;
             if (image is not null) letterImage = image;
             else if (context is not null && !AddLetterContext(context)) return false;
             Open(DeskPropKind.Letter);
@@ -192,7 +221,7 @@ internal sealed partial class StageR4Desktop
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
         catch (Exception error) when (IsAttachmentReadFailure(error))
         {
-            PetHost?.PostEvent(new { type = "character.drop-error" });
+            if (!handoff || isCurrent?.Invoke() != false) PetHost?.PostEvent(new { type = "character.drop-error" });
             LogStage("letter.attachment.receive", "LETTER_ATTACHMENT_INVALID");
             return false;
         }

@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using FgoPet.App.Dialogue;
+using FgoPet.App.Runtime;
 using FgoPet.App.Windowing;
 using FgoPet.Dialogue.Contracts;
 using FgoPet.Kernel.Companion;
@@ -12,12 +13,60 @@ namespace FgoPet.App.Stage;
 
 internal sealed partial class StageR4Desktop
 {
+    private (ActiveRoleState? Role, StageAdapterConnection? Adapter, TimeSpan At) observationSample;
+    private PersonalInvitationSelection? invitationSelection;
+    private PersonalDialogueOffer? dialogueOffer;
+
+    private bool SendLetter(object payload, string roleId, string letterId, StageAdapterConnection? adapter,
+        bool ordinaryText = false)
+    {
+        if (adapter is null) return false;
+        PersonalDialogueOffer? offer = null;
+        var sample = observationSample;
+        var age = elapsed.Elapsed - sample.At;
+        if (PersonalDesktop.Enabled && hasThinkingClip is { } thinking && !rendererPaused && petStage?.IsVisible == true &&
+            PetHost?.State == WebSurfaceState.Ready && lastFrame.Action is not null &&
+            sample.Role is { } role && role == runtime.ActiveRole &&
+            PersonalStageObservation.CanSend(adapter, sample.Adapter, roleId, role.PackageId, age))
+        {
+            var actions = pack.LoadedActions(role, thinking);
+            var observation = PersonalStageObservation.Describe(roleId,
+                DateTimeOffset.UtcNow.Subtract(age).ToUnixTimeMilliseconds(),
+                lastRest == RestGoal.Stand ? lastFrame.Action : "resting", lastFrame.Emotion,
+                proactive.Bubble is not null, pending is not null, routes.FocusInProgress,
+                proactive.QuietForMotion, preferences.Current.ReduceMotion, handoffActive, actions.Declared, actions.Clips)
+                with
+                {
+                    InvitationSelected = invitationSelection?.Matches(roleId, letterId, adapter, elapsed.Elapsed) == true,
+                    LastExpression = expressionNote?.For(role, adapter, letterId, elapsed.Elapsed)
+                };
+            var message = JsonSerializer.SerializeToNode(payload, Json)!.AsObject();
+            var state = JsonSerializer.SerializeToNode(observation, Json)!.AsObject();
+            if (ordinaryText && ContactSounds && VoiceAllowed && !speech.Load().Connection.DoNotDisturb &&
+                observation is { Availability: "idle", InvitationSelected: false } &&
+                voice.ReplyVoices() is { Length: > 0 } choices)
+            {
+                state["dialogueVoices"] = JsonSerializer.SerializeToNode(choices, Json);
+                offer = new(new(role, adapter), letterId, choices, voice.Generation);
+            }
+            message["stageObservation"] = state;
+            payload = message;
+        }
+        if (!bridge.TrySendLetter(payload, adapter)) return false;
+        StopDialogue();
+        dialogueOffer = offer;
+        expressionNote = null;
+        return true;
+    }
+
     internal static bool ValidAttachmentOffset(string text, int offset) =>
         offset >= 0 && offset <= text.Length && (offset == text.Length || !char.IsLowSurrogate(text[offset]));
 
     private StagePendingInteraction? pending;
     private NativeApprovalDialog? approval;
     private string? run;
+    private PersonalActivityOwner turnOwner;
+    private bool ActivePersonalTurn => run is not null && turnOwner.Matches(runtime.ActiveRole, bridge.ConnectedAdapter);
     private FileDeliveryDraft? fileDeliveryDraft;
 
     private sealed record FileDeliveryDraft(string RoleId, string LetterId, StageAdapterConnection Adapter,
@@ -176,11 +225,11 @@ internal sealed partial class StageR4Desktop
                     .Select(part => part.Value).ToList();
                 if (attachments.Count > 0)
                 {
-                    if (!bridge.TrySendLetter(new
+                    if (!SendLetter(new
                         {
                             state.RoleId, state.MainChannelId, letterId = letter, clientMessageId, modality = "text", text,
                             topicRefId = topicId, attachments, acceptDeliveries,
-                        }, adapter!))
+                        }, state.RoleId, letter, adapter))
                     {
                         foreach (var file in staged) DeleteStagedLetterAttachment(file);
                         return Fail("STAGE_OFFLINE");
@@ -195,25 +244,28 @@ internal sealed partial class StageR4Desktop
                 }
                 else if (followupId is not null)
                 {
-                    if (!bridge.TrySendLetter(new
+                    if (!SendLetter(new
                     {
                         state.RoleId, state.MainChannelId, letterId = letter, clientMessageId,
                         modality = "text", text, topicRefId = topicId, followupTurn, followupId, acceptDeliveries,
-                    }, adapter!)) return Fail("STAGE_OFFLINE");
+                    }, state.RoleId, letter, adapter)) return Fail("STAGE_OFFLINE");
                 }
-                else if (!bridge.TrySendLetter(new
+                else if (!SendLetter(new
                     {
                         state.RoleId, state.MainChannelId, letterId = letter, clientMessageId,
                         modality = "text", text, topicRefId = topicId, acceptDeliveries,
-                    })) return Fail("STAGE_OFFLINE");
+                    }, state.RoleId, letter, adapter, ordinaryText: topicId is null && acceptDeliveries)) return Fail("STAGE_OFFLINE");
                 performance.StopSpeech(FgoPet.Core.Speech.StageSpeechInterruption.NewTurn);
                 bridge.SaveDraft(state.RoleId, letter, "");
                 topicId = topicTitle = proactiveLetter = null;
+                invitationSelection = null;
                 return autoSealedOnSend ? Ok(new { letterId = letter, autoSealed = true }) : Ok();
             case "letter.topic.clear":
                 topicId = topicTitle = null;
+                invitationSelection = null;
                 return Ok();
             case "letter.stop":
+                InvalidateExpression("cancelled");
                 performance.StopSpeech();
                 return bridge.TryStopLetter(new { state.RoleId, state.MainChannelId, letterId = letter, runId = run })
                     ? Ok() : Fail("STAGE_OFFLINE");
@@ -239,7 +291,12 @@ internal sealed partial class StageR4Desktop
                     mode = action == "letter.history.continue" ? "branch_new" : null,
                 }, Json), token);
                 if (result.Ok && action is "letter.tear" or "letter.history.continue" or "letter.history.delete" &&
-                    bridge.GetViewState().ActiveLetterId != letter) ClearLetterAttachments();
+                    bridge.GetViewState().ActiveLetterId != letter)
+                {
+                    InvalidateExpression("stale_turn");
+                    invitationSelection = null;
+                    ClearLetterAttachments();
+                }
                 return new(result.Ok, result.Data, result.ErrorCode);
             default: return Fail();
         }
@@ -335,6 +392,14 @@ internal sealed partial class StageR4Desktop
         if (type == "turn.started")
         {
             run = Field(data, "runId");
+            if (PersonalDesktop.Enabled)
+            {
+                dialogueOffer?.Bind(run);
+                if (!performance.Expressions.WasAdmitted(run)) performance.Expressions.Stop("stale_turn");
+                expressionNote = null;
+            }
+            companionship.BeginTurn(elapsed.Elapsed);
+            if (PersonalDesktop.Enabled) turnOwner = new(runtime.ActiveRole, bridge.ConnectedAdapter);
             SyncTimerCadence();
         }
         if (type is "turn.approval" or "turn.ask")
@@ -357,6 +422,7 @@ internal sealed partial class StageR4Desktop
             else return;
             if (pending is { } existing && existing.RequestId == id && existing.Revision >= revision) return;
             approval?.Close();
+            shelvedReport = null;
             pending = new(state.RoleId, state.ActiveLetterId, runId, id, revision, expires, title, frozen, questions);
             PublishPending();
             return;
@@ -365,10 +431,13 @@ internal sealed partial class StageR4Desktop
         {
             if (eventRun is not null && run == eventRun)
             {
-                run = null;
-                if (PersonalDesktop.Enabled && type == "turn.completed" && !rendererPaused &&
+                dialogueOffer = null;
+                if (type == "turn.failed") InvalidateExpression("stale_turn");
+                if (PersonalDesktop.Enabled && ActivePersonalTurn && type == "turn.completed" && !rendererPaused &&
                     !string.IsNullOrWhiteSpace(Field(data, "finalText")))
-                    companionship.Completed(elapsed.Elapsed);
+                    companionship.Completed(elapsed.Elapsed, pack.HasDailyMotions(runtime.ActiveRole),
+                        performance.Expressions.WasAdmitted(eventRun));
+                run = null;
             }
             if (pending?.RunId == Field(data, "runId"))
             {
@@ -407,9 +476,13 @@ internal sealed partial class StageR4Desktop
             state.RoleId, state.MainChannelId, letterId = state.ActiveLetterId,
             reason = dayRollover ? "day_rollover" : "idle_timeout",
         }, Json), token);
-        if (tearResult.Ok && bridge.GetViewState().ActiveLetterId != state.ActiveLetterId)
+        var changed = tearResult.Ok && bridge.GetViewState().ActiveLetterId != state.ActiveLetterId;
+        if (changed)
+        {
+            InvalidateExpression("stale_turn");
             ClearLetterAttachments();
-        return tearResult.Ok && bridge.GetViewState().ActiveLetterId != state.ActiveLetterId;
+        }
+        return changed;
     }
 
     private void PublishPending()
@@ -432,7 +505,7 @@ internal sealed partial class StageR4Desktop
     private void TickInteraction()
     {
         var show = open.GetValueOrDefault(DeskPropKind.Letter)?.IsVisible == true;
-        performance.SetHoldingLetter(pending is not null && !show);
+        performance.SetHoldingLetter(PersonalDesktop.Enabled ? HasPendingReport : pending is not null && !show);
         if (sentLetterAttachments.Count > 0)
         {
             var current = bridge.GetViewState();

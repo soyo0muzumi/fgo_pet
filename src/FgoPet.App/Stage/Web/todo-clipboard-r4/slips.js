@@ -606,7 +606,7 @@ function mountTodoSlips({stage, root, dates, el, isIme, shakeInput, onChange}) {
   function regions() {
     if (!currentTask) return [];
     const rim = stage.getBoundingClientRect();
-    const edge = rim.left + rim.width*572/904;
+    const edge = rim.left + rim.width*555/904;
     const result = [];
     for (const slip of Object.values(slipEls)) {
       for (const node of slip.querySelectorAll('.slip-body,.slip-ear-hit')) {

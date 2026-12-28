@@ -360,6 +360,8 @@ public sealed record PackManifestV1 : IStrictDeserializable
         ValidateCapabilities();
         ValidateFiles();
         Stage?.Validate(Files);
+        if (Stage?.Handoff is { } handoff && !Appearances.Any(a => a.AppearanceId == handoff.AppearanceId))
+            throw Malformed("Handoff appearance is not declared.");
 
         var duplicates = Appearances
             .GroupBy(appearance => appearance.AppearanceId, StringComparer.Ordinal)

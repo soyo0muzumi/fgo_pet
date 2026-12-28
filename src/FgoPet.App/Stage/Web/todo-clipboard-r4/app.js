@@ -14,7 +14,7 @@ function formatReminderInput(utc){
 }
 function render(turn=false){
   const alreadyVisible=overview?.visible();
-  overview?.show(TodoRig.open()&&!edit&&!browsingGroups);
+  overview?.show(!edit&&!browsingGroups);
   if(alreadyVisible)overview.refresh();
   if(overview?.visible()){
     $("#content").replaceChildren();
@@ -95,7 +95,7 @@ async function saveEdit(reviewedVersion){
     }
     upsertItem(saved);
     boundary("todo.write");
-    StageHost.propSound();
+    StageHost.propSound(remote ? undefined : "clip");
     void StageTips.complete("todo.quick");
     exitEditor();$("#pencil-hit").focus({preventScroll:true});return true;
   } catch {
@@ -137,14 +137,13 @@ async function changeStatus(id,version,confirmed=false){
     const result=await StageHost.call("todo.completion",{id,expectedEtag:version,completed,confirmIncompleteSteps:confirmed});
     boundary("todo.completion");
     upsertItem(result);
+    StageHost.propSound(completed ? undefined : "erase");
     if(overview.visible()){
-      StageHost.propSound();
       clearUndo();
       await overview.receive(id,completed,motion.signal).catch(()=>boundary("todo.motion","rejected","TODO_MOTION_FAILED"));
       return;
     }
     if(completed){
-      StageHost.propSound();
       clearUndo();
       renderArchive();
       if(TodoRig.open()&&control?.isConnected){
@@ -236,7 +235,8 @@ function actions(a,b){
   const i=Number(b.dataset.i);
   if(writing)return;
   if(a==="group"){leave(()=>{group=b.dataset.group;exitEditor()});return}
-  if(a==="new"||a==="edit"){
+  if(a==="new"){ leave(()=>{ TodoRig.hopPencil(); browsingGroups=false; edit=original=null; TodoRig.setOpen(true); StageTips.setHelpVisible(true); render(); overview.beginDraft(); }); return; }
+  if(a==="edit"){
     leave(()=>{
       const item=a==="edit"?byId(b.dataset.id):null;
       if(a==="edit"&&!item){Desk.notice("待办已不存在");return}
@@ -348,7 +348,8 @@ TodoRig.mount({action:actions,escape(){
   toggleClipboard();
 },toggle:toggleClipboard,stow:stowClipboard,overview(open){
   if(!open)browsingGroups=false;
-  overview?.show(open&&!edit&&!browsingGroups);
+  overview?.show(!edit&&!browsingGroups);
+  overview?.setFolded(!open);
 }});
 overview=mountTodoOverview({
   items:()=>items, lookup:byId,
@@ -381,6 +382,7 @@ overview=mountTodoOverview({
     }
   },
   busy:()=>writing||!!completion, bindGrip:TodoRig.bindGrip,
+  requestDraft(){actions("new",document.querySelector("#pencil-hit"));},
   edit:id=>{const task=byId(id);if(task)openEditor(task)},
   complete(id,version){
     if(byId(id)?.version!==version){overview.refresh();Desk.notice("任务已变化，请重新核对");return}
@@ -397,7 +399,7 @@ overview=mountTodoOverview({
         dueAtUtc:date?new Date(date+"T23:59:00").toISOString():null});
       upsertItem(saved);
       boundary("todo.write");
-      StageHost.propSound();
+      StageHost.propSound("clip");
       void StageTips.complete("todo.quick");
       return saved;
     }catch{
@@ -437,7 +439,7 @@ quickTodo.addEventListener("submit", async event => {
   try {
     upsertItem(await StageHost.call("todo.create", { title, priority:"low", steps:[] }));
     boundary("todo.write");
-    StageHost.propSound();
+    StageHost.propSound("clip");
     void StageTips.complete("todo.quick");
     quickTitle.value = "";
     if (group === "completed") group = "today";
@@ -487,7 +489,7 @@ StageHost.on("prop.visibility",async event=>{
 StageHost.on("stage.changed",()=>void syncTodoTipState());
 StageHost.ready(()=>{
   if(!overview.visible())return TodoRig.regions();
-  const regions=overview.regions();
+  const regions=[...TodoRig.regions(),...overview.regions()];
   const dialog=$("dialog[open]");
   if(dialog){const {x,y,width,height}=dialog.getBoundingClientRect();regions.push([x,y,width,height])}
   return regions;

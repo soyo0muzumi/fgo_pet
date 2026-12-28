@@ -139,7 +139,7 @@ async function hinge(open, fromProgress = null) {
 
 async function foldPaper(open) {
   if (!open && stationery.contains(document.activeElement)) document.activeElement.blur();
-  StageHost.propSound();
+  StageHost.propSound('fold');
   envelope.dataset.motion = 'paper';
   paper.hidden = stationery.hidden = true;
   sheetMotion.hidden = false;

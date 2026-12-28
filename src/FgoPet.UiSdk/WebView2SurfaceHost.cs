@@ -367,8 +367,10 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
                     Respond(403, "Forbidden");
                     return;
                 }
-                mediaType = "application/json; charset=utf-8";
-                bytes = await resource.Read(url[resource.Url.Length..], token);
+                var query = url[resource.Url.Length..];
+                mediaType = query.StartsWith("?handoff=textures.bin&key=", StringComparison.Ordinal) ||
+                    query.StartsWith("?handoff=flows.gz&key=", StringComparison.Ordinal) ? "application/octet-stream" : "application/json; charset=utf-8";
+                bytes = await resource.Read(query, token);
             }
             else if (_localAssets.TryGetValue(url, out var asset))
             {

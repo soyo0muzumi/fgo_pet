@@ -51,6 +51,11 @@ async function hostState(scan = false) {
     activeVersion: state.packageVersion || '',
     nickname: profile.identityOverlay.userNickname || '',
     scale: state.preferences.scale + '%', voiceEnabled: state.preferences.voiceEnabled,
+    interactionVoiceEnabled: state.preferences.interactionVoiceEnabled === true,
+    interactionVoiceVolume: state.preferences.interactionVoiceVolume ?? 65,
+    effectsEnabled: state.preferences.effectsEnabled !== false,
+    effectsVolume: state.preferences.effectsVolume ?? Math.round(state.speech.volume * 100),
+    interactionCount: state.speech.interactionCount || 0,
     voiceVolume: Math.round(state.speech.volume * 100), proactiveMode: profile.proactivePreferences.mode,
     quietStart: start || (view.personal ? '23:30' : ''), quietEnd: end || (view.personal ? '08:00' : ''),
     profileMeta: { ...meta, bondedDate: meta.bondedSinceUtc?.slice(0, 10) || '—',
@@ -323,11 +328,13 @@ document.addEventListener('input', event => {
   const control = event.target;
   if (control.id === 'pack-filter') { view.packQuery = control.value; $('#packs').innerHTML = packsHTML(saved.MashProfile); }
   if (control.dataset.nick === 'role') { nickDraft = control.value; footer(); }
-  if (control.id === 'voice-volume') control.nextElementSibling.textContent = control.value + '%';
+  if (['voice-volume','interaction-volume','effects-volume'].includes(control.id)) control.nextElementSibling.textContent = control.value + '%';
 });
 document.addEventListener('change', event => {
   const control = event.target;
   if (control.id === 'voice-volume') update('settings.preferences', { voiceVolume: Number(control.value) });
+  if (control.id === 'interaction-volume') update('settings.preferences', { interactionVoiceVolume: Number(control.value) });
+  if (control.id === 'effects-volume') update('settings.preferences', { effectsVolume: Number(control.value) });
   if (control.type === 'time') {
     const start = $("input[data-field='quietStart']").value, end = $("input[data-field='quietEnd']").value;
     if ((!start && !end) || (start && end)) update('settings.profile', { quietStart: start, quietEnd: end, expectedRevision: view.revision });

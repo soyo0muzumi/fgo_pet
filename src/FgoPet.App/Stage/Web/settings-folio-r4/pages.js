@@ -81,8 +81,13 @@ const pages = {
     const card2 = card("02 · 称呼与声音", "称呼与语音偏好",
       row("角色称呼", "保存在当前角色的伴侣档案",
         `<div class="inline-nick"><input id="nick-role" data-nick="role" type="text" maxlength="80" value="${esc(nickDraft)}" aria-label="角色称呼">${button("save-nick", "写入称呼", nickDraft !== s.nickname ? "primary" : "")}</div>`)
-      + toggle("voiceEnabled", "语音", "朗读玛修的回信", s.voiceEnabled)
-      + row("局部语音音量", "仅调节角色台词音量", `<div class="range-wrap"><input id="voice-volume" data-field="voiceVolume" type="range" min="0" max="100" value="${s.voiceVolume}" aria-label="局部语音音量"><span>${s.voiceVolume}%</span></div>`)
+      + toggle("voiceEnabled", "回信朗读", "朗读玛修的回信", s.voiceEnabled)
+      + row("朗读音量", "调节回信朗读", `<div class="range-wrap"><input id="voice-volume" data-field="voiceVolume" type="range" min="0" max="100" value="${s.voiceVolume}" aria-label="局部语音音量"><span>${s.voiceVolume}%</span></div>`)
+      + toggle("interactionVoiceEnabled", "互动原声", !s.interactionVoiceEnabled ? "使用本地角色录音" :
+          s.interactionCount ? `已就绪 · ${s.interactionCount} 条` : "未找到本地原声", s.interactionVoiceEnabled)
+      + row("原声音量", "朗读期间暂停互动原声", `<div class="range-wrap"><input id="interaction-volume" data-field="interactionVoiceVolume" type="range" min="0" max="100" value="${s.interactionVoiceVolume ?? 65}" aria-label="原声音量"><span>${s.interactionVoiceVolume ?? 65}%</span></div>`)
+      + toggle("effectsEnabled", "实物音效", "纸张、衣料、脚步和抽屉", s.effectsEnabled !== false)
+      + row("实物音量", "说话时自动减轻", `<div class="range-wrap"><input id="effects-volume" data-field="effectsVolume" type="range" min="0" max="100" value="${s.effectsVolume ?? s.voiceVolume}" aria-label="实物音量"><span>${s.effectsVolume ?? s.voiceVolume}%</span></div>`)
     );
     const card3 = card("03 · 主动交互", "主动陪伴节奏",
       (view.personal && s.proactiveMode !== "off"

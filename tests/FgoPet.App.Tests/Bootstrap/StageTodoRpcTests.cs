@@ -71,6 +71,50 @@ public sealed class StageTodoRpcTests
     }
 
     [Fact]
+    public async Task Voice_receipt_requires_a_committed_local_completion()
+    {
+        var sandbox = Directory.CreateTempSubdirectory("fgo-todo-voice-");
+        var database = new RuntimeDatabase(Path.Combine(sandbox.FullName, "runtime.db"));
+        try
+        {
+            new RuntimeDatabaseMigrator(database).Migrate();
+            var todos = new TodoApplicationService(new SqliteTodoRepository(database), TimeProvider.System);
+            using var changes = new TodoChangeFeed(todos);
+            var adapter = new TodoWebAdapter(todos, changes);
+            var owner = new StageDeskKitRoutes(adapter, new UnusedFocus(), new SqliteFocusRepository(database),
+                () => "official.mash", Dispatcher.CurrentDispatcher, TimeProvider.System);
+            var local = new StageAdapterConnection("stage", "Stage", "1", "local", StageAdapterTier.L1,
+                new(true, false, false, false, null, false, false, false, false, null), null, null);
+            var receipts = 0;
+            owner.LocalTodoCompleted += () => receipts++;
+            var result = await owner.ExecuteAsync(new("todo.create", JsonSerializer.SerializeToElement(
+                new { title = "Synthetic task", steps = new[] { "Pending" } }), local), default);
+            Assert.True(result.Ok);
+            var id = JsonSerializer.SerializeToElement(result.Data, new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                .GetProperty("id").GetString()!;
+            StageRpcRequest Change(bool completed, bool confirm = true) => new("todo.completion",
+                JsonSerializer.SerializeToElement(new { completed, expectedEtag = adapter.GetTask(id)!.Etag,
+                    confirmIncompleteSteps = confirm }), local, id);
+            Assert.Equal("TODO_CONFIRM_INCOMPLETE_STEPS",
+                (await owner.ExecuteAsync(Change(true, false), default)).Error?.Code);
+            Assert.Equal(0, receipts);
+            var finish = Change(true);
+            Assert.True((await owner.ExecuteAsync(finish, default)).Ok);
+            Assert.Equal(1, receipts);
+            Assert.Equal("TODO_CONFLICT", (await owner.ExecuteAsync(finish, default)).Error?.Code);
+            Assert.True((await owner.ExecuteAsync(Change(false), default)).Ok);
+            var remote = Change(true) with { Adapter = local with { HarnessKind = "fixture" } };
+            Assert.True((await owner.ExecuteAsync(remote, default)).Ok);
+            Assert.Equal(1, receipts);
+        }
+        finally
+        {
+            using (var db = database.Open()) SqliteConnection.ClearPool(db);
+            sandbox.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Rpc_todo_uses_the_same_sqlite_owner_and_returns_current_version_on_conflict()
     {
         var sandbox = Directory.CreateTempSubdirectory("fgo-stage-todo-");

@@ -4,6 +4,7 @@ class ChibiCanvasPlayer {
   constructor(canvas, assets) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
+    this.painter = assets.palette ? new StageFace.Painter() : null;
     this.assets = assets; // { clips, faceAtlas, images, props }
   }
 
@@ -85,14 +86,15 @@ class ChibiCanvasPlayer {
     // Gentle idle breathing bob for planned seated/catch proxies when pilot frame is static
     const isProxyHold = !this.assets.images.clips[snapshot.clip] && ["holding_letter", "pending_cue", "catch"].includes(snapshot.clip);
     const dy = isProxyHold ? Math.round(Math.sin((nowMs / 1000) * 2.6) * 2) : 0;
-    const isLetterBob = snapshot.clip === "holding_letter" && Boolean(frame.prop_sockets?.hand_socket_l?.px && frame.prop_sockets?.hand_socket_r?.px && this.assets.images.props.letter);
+    const isLetterBob = snapshot.clip === "holding_letter" && clipDoc.schema !== 'chibi-clip/3' &&
+      Boolean(frame.prop_sockets?.hand_socket_l?.px && frame.prop_sockets?.hand_socket_r?.px && this.assets.images.props.letter);
     const bobKey = isLetterBob ? Math.round(Math.sin((nowMs / 1000) * 3.2) * 2.5 * 4) : 0;
     const t = snapshot.transform;
     const tiltQ = t ? Math.round((t.tiltDeg || 0) * 4) : 0;
     const stretchQ = t ? Math.round((t.stretchY || 1) * 200) : 200;
     const pivotQ = t?.pivotPx ? `${Math.round(t.pivotPx[0])},${Math.round(t.pivotPx[1])}` : "";
     const renderKey = `${resolved.sourceClip}|${frame.index}|${snapshot.facing}|${snapshot.faceVariant}|${snapshot.eyeVariant || ""}|${snapshot.effect || ""}|${snapshot.held || ""}|${snapshot.segment || ""}|${dy}|${bobKey}|${tiltQ}|${stretchQ}|${pivotQ}`;
-    if (this._lastRenderKey === renderKey) return;
+    if (!snapshot.observe && !frame.face && this._lastRenderKey === renderKey) return;
     this._lastRenderKey = renderKey;
 
     ctx.clearRect(0, 0, 512, 512);
@@ -113,10 +115,23 @@ class ChibiCanvasPlayer {
     }
 
     // 1. Base body frame
-    ctx.drawImage(img, 0, dy);
+    // Alpha-cropped frame payloads retain their authored origin in the 512px canvas.
+    const origin = frame.body_origin_px;
+    const [bodyX, bodyY] = Array.isArray(origin) && origin.length === 2 &&
+      origin.every(Number.isFinite) ? origin : [0, 0];
+    ctx.drawImage(img, bodyX, bodyY + dy);
+    const fx=frame.approved_fx;
+    if(fx?.id==='anger_fx' && this.assets.images.props.anger_fx &&
+        Array.isArray(fx.origin_px) && fx.origin_px.length===2 &&
+        fx.origin_px.every(Number.isFinite) && Number.isFinite(fx.size_px) && fx.size_px>0 && fx.size_px<=64){
+      ctx.drawImage(this.assets.images.props.anger_fx,fx.origin_px[0],fx.origin_px[1]+dy,fx.size_px,fx.size_px);
+    }
 
     // 2. Three-layer sandwich face + fg_mask on eligible seated/greeting/catch frames
-    if (faceEnabled && atlas && frame.head_anchor) {
+    let paintedFace = null;
+    if (clipDoc.schema === 'chibi-clip/3' && this.painter && frame.face?.data) {
+      paintedFace = this.painter.draw(ctx, frame.face, this.assets.palette, snapshot, nowMs, dy);
+    } else if (faceEnabled && atlas && frame.head_anchor) {
       const [rx, ry] = atlas.ref_head_anchor.center_px;
       const [hx, hy] = frame.head_anchor.center_px;
       const [x0, y0] = atlas.crop_origin_px;
@@ -125,6 +140,8 @@ class ChibiCanvasPlayer {
       const patch = this.pickFaceVariant(snapshot.faceVariant);
       if (patch?.img) {
         ctx.drawImage(patch.img, x0 + ox, y0 + oy);
+        if (snapshot.observe && this.assets.images.facePatches[patch.id] === patch.img)
+          paintedFace = patch.id.split('_')[0];
         if (snapshot.eyeVariant) {
           const eyes = this.assets.images.facePatches[snapshot.eyeVariant] ||
             this.assets.images.facePatches.ordinary_blink_half;
@@ -140,7 +157,9 @@ class ChibiCanvasPlayer {
     }
 
     // 3. Socket-anchored R4 2D props (letter with crimson tag / archival journal / catch card)
-    this.drawSocketProps(ctx, snapshot, frame, dy, nowMs);
+    // The projected hold already contains the envelope behind both gloves.
+    if (snapshot.clip !== 'holding_letter' || clipDoc.schema !== 'chibi-clip/3')
+      this.drawSocketProps(ctx, snapshot, frame, dy, nowMs);
 
     ctx.restore();
     if (snapshot.effect && frame.head_anchor) {
@@ -155,6 +174,9 @@ class ChibiCanvasPlayer {
       ctx.strokeText(snapshot.effect, x, y);
       ctx.fillText(snapshot.effect, x, y);
     }
+    if (snapshot.observe) return {
+      sourceClip: resolved.sourceClip, frameIndex: frame.index, face: paintedFace, symbol: Boolean(snapshot.effect && frame.head_anchor)
+    };
   }
 
   drawSocketProps(ctx, snapshot, frame, dy, nowMs) {

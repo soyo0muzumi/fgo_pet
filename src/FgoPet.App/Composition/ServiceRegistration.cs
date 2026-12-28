@@ -117,13 +117,19 @@ public static class ServiceRegistration
             provider.GetRequiredService<Live2DPortraitController>().MatchesRole))
         .AddSingleton<IStageDataExportSource>(_ => new StagePortableData(() => StageApplicationRuntime.ResolveStageRoot(paths)))
         .AddSingleton(_ => new StageR4PreferenceStore(StageApplicationRuntime.ResolveStageRoot(paths)))
+        .AddSingleton<StageVoiceGate>()
+        .AddSingleton(_ => new StageInteractionVoiceLibrary(paths.StorageRoot))
+        .AddSingleton(provider => new StageInteractionVoice(provider.GetRequiredService<StageInteractionVoiceLibrary>(),
+            provider.GetService<SpeechPlaybackCoordinator>(),
+            provider.GetRequiredService<StageVoiceGate>(), provider.GetRequiredService<ILogger<StageInteractionVoice>>()))
         .AddSingleton(_ => new StageTodoReminders(StageApplicationRuntime.ResolveStageRoot(paths)))
         .AddSingleton<Func<FgoPet.Plugin.DesktopContext.DesktopActivity>>(_ => new FgoPet.Plugin.DesktopContext.DesktopSensor().Sample)
         .AddSingleton(provider => new StageProactiveRoutes(Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher,
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<Func<FgoPet.Plugin.DesktopContext.DesktopActivity>>(),
             provider.GetRequiredService<IFocusSessionService>(), provider.GetRequiredService<ISpeechSettingsStore>(),
             provider.GetRequiredService<StageR4PreferenceStore>(), provider.GetRequiredService<StagePerformanceRoutes>(),
-            provider.GetRequiredService<FocusDesktopPlugin>(), provider.GetRequiredService<AppRuntime>()))
+            provider.GetRequiredService<FocusDesktopPlugin>(), provider.GetRequiredService<AppRuntime>(),
+            provider.GetRequiredService<StageRolePackData>(), PersonalDesktop.Enabled))
         .AddSingleton(provider =>
         {
             var clock = provider.GetRequiredService<TimeProvider>();
@@ -145,7 +151,8 @@ public static class ServiceRegistration
                 provider.GetRequiredService<CompanionPresentation>(),
                 provider.GetRequiredService<ISpeechSettingsStore>(), provider.GetRequiredService<ProcessLifetime>(),
                 animation, cache, new StageAudioMouthPlayer(cache, audio),
-                () => provider.GetRequiredService<StageR4PreferenceStore>().Current.VoiceEnabled);
+                () => provider.GetRequiredService<StageR4PreferenceStore>().Current.VoiceEnabled,
+                provider.GetRequiredService<StageVoiceGate>());
         })
         .AddSingleton(provider =>
         {

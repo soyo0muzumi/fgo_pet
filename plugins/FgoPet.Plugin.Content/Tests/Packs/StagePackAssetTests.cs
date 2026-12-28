@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using FgoPet.Core.Packs;
@@ -98,6 +99,155 @@ public sealed class StagePackAssetTests
             tampered[slice.Offset + 1] ^= 0x20;
             File.WriteAllBytes(chibiPath, tampered);
             Assert.Throws<InvalidDataException>(() => StagePackAssets.ReadVerifiedClipSlice(directory.FullName, descriptor, slice));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void ProjectedFacesRequireBoundedCompleteDataAndDeclaredTiming()
+    {
+        static string Compressed(int size)
+        {
+            using var output = new MemoryStream();
+            using (var z = new ZLibStream(output, CompressionLevel.Fastest, true)) z.Write(new byte[size]);
+            return Convert.ToBase64String(output.ToArray());
+        }
+
+        var directory = Directory.CreateTempSubdirectory("fgopet-uv-");
+        try
+        {
+            var png = "data:image/png;base64," + Png;
+            var palette = Compressed(3 * 256 * 320 * 4);
+            void Open(int fps = 24, int uv = 5, int right = 2, double blink = 0, bool duplicate = false,
+                string? daily = null, int count = 96, int rate = 24, int? letterCount = null,
+                int? sleepCount = null, string sleepMode = "loop", int? tail = null, bool tamper = false)
+            {
+                var ids = new[] { "sit", "write", "sleep", "greeting", "run", "walk-drawer", "drag-land" };
+                var clips = ids.ToDictionary(id => id, id => new
+                {
+                    schema = id == "sit" ? "chibi-clip/3" : "chibi-clip/2", clip = id,
+                    output = new { fps = id == "sit" ? fps : 12, frame_count = id == "sit" ? 2 : 1 },
+                    face_overlay = new { enabled = id == "sit", mode = "uv/1", eligible_segments = new[] { "loop" } },
+                    frames = Enumerable.Range(1, id == "sit" ? 2 : 1).Select(index => new
+                    {
+                        index, face = new { width = 1, height = 1, box = new[] { 1, 1, right, 2 },
+                            pose = new { blink }, uv = Compressed(uv) }
+                    }),
+                    segments = new { loop = new { start_frame = 1, end_frame = 1, playback = "loop" } }
+                });
+                var clipPngUris = ids.ToDictionary(id => id, _ => new Dictionary<string, string> { ["1"] = png });
+                clipPngUris["sit"]["2"] = png;
+                var bundle = JsonSerializer.SerializeToNode(new
+                {
+                    clips, clipPngUris, fgMaskUri = png, propUris = new { letter = png },
+                    facePatchUris = new { ordinary_closed = png },
+                    faceAtlas = new { schema = "chibi-face-atlas/1", crop_origin_px = new[] { 0, 0 },
+                        ref_head_anchor = new { center_px = new[] { 1, 1 } }, uv_palette = palette }
+                })!;
+                if (daily != null)
+                {
+                    var frames = Enumerable.Range(1, count).ToArray();
+                    bundle["clips"]![daily] = JsonSerializer.SerializeToNode(new
+                    {
+                        schema="chibi-clip/3",clip=daily, runtime_timing=true, output=new {fps=rate, frame_count=count},
+                        face_overlay=new {enabled=true, mode="uv/1", eligible_segments=new[]{"once"}},
+                        segments=new {once=new {start_frame=1,end_frame=count,playback="once"}},
+                        frames=frames.Select(index=>new {index,face=clips["sit"].frames.First().face})
+                    });
+                    bundle["clipPngUris"]![daily] = JsonSerializer.SerializeToNode(frames.ToDictionary(i=>i.ToString(),_=>png));
+                }
+                if (letterCount.HasValue || sleepCount.HasValue)
+                {
+                    (string, int, string)[] cycle = letterCount is { } wait
+                        ? [("letter_enter",86,"once"),("holding_letter",wait,"loop"),("letter_exit",82,"once")]
+                        : [("tired_enter",84,"once"),("tired_hold",96,"loop"),("tired_exit",60,"once"),
+                           ("rest_lower",96,"once"),("rest_seat",48,"loop"),("rest_recline",82,"once"),
+                           ("rest_sleep",sleepCount!.Value,sleepMode),("rest_wake",36,"once"),
+                           ("rest_rise",84,"once"),("rest_stand",84,"once")];
+                    foreach (var (name, length, mode) in cycle)
+                    {
+                        var frames = Enumerable.Range(1, length).ToArray();
+                        bundle["clips"]![name] = JsonSerializer.SerializeToNode(new
+                        {
+                            schema="chibi-clip/3",clip=name,runtime_timing=true,output=new {fps=rate,frame_count=length},
+                            face_overlay=new {enabled=true,mode="uv/1",eligible_segments=new[]{mode}},
+                            segments=new Dictionary<string,object> { [mode]=new {start_frame=1,end_frame=length,playback=mode} },
+                            frames=frames.Select(index=>new {index,face=clips["sit"].frames.First().face})
+                        });
+                        bundle["clipPngUris"]![name]=JsonSerializer.SerializeToNode(frames.ToDictionary(i=>i.ToString(),_=>png));
+                    }
+                }
+                if (tail is int next)
+                {
+                    var data = bundle["clips"]!["thinking"]!;
+                    data["segments"] = JsonSerializer.SerializeToNode(new {
+                        entry = new { start_frame=1, end_frame=54, playback="once" },
+                        loop = new { start_frame=55, end_frame=150, playback="loop" },
+                        exit = new { start_frame=151, end_frame=192, playback="once" }
+                    });
+                    data["face_overlay"]!["eligible_segments"] = JsonSerializer.SerializeToNode(new[] { "entry","loop","exit" });
+                    bundle["clipPngUris"]!.AsObject().Remove("thinking");
+                    object Part(string name, int first)
+                    {
+                        var shard = JsonSerializer.SerializeToUtf8Bytes(Enumerable.Range(first,96)
+                            .ToDictionary(i=>i.ToString(), _=>png));
+                        File.WriteAllBytes(Path.Combine(directory.FullName,name),shard);
+                        return new { path=name, sha256=Convert.ToHexString(SHA256.HashData(shard)) };
+                    }
+                    bundle["clipFiles"] = JsonSerializer.SerializeToNode(new {
+                        thinking=Part("first.json",1), thinking_tail=Part("tail.json",next)
+                    });
+                }
+                var json = bundle.ToJsonString();
+                if (duplicate) json = json.Replace("\"2\":", "\"1\":", StringComparison.Ordinal);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+                File.WriteAllBytes(Path.Combine(directory.FullName, "chibi.json"), bytes);
+                var file = new StagePackFile("chibi.json", Convert.ToHexString(SHA256.HashData(bytes)));
+                var index = StagePackAssets.OpenChibiIndex(directory.FullName, file);
+                if (tail.HasValue)
+                {
+                    Assert.False(index.Clips.ContainsKey("thinking_tail"));
+                    if (tamper) File.WriteAllBytes(Path.Combine(directory.FullName,"tail.json"), [1]);
+                    using var decoded = JsonDocument.Parse(StagePackAssets.ReadVerifiedClipSlice(
+                        directory.FullName,file,index.Clips["thinking"]));
+                    Assert.Equal(192,decoded.RootElement.EnumerateObject().Count());
+                    Assert.Equal(png,decoded.RootElement.GetProperty("192").GetString());
+                }
+            }
+            Open();
+            Open(daily:"react_touch",rate:12,count:31);
+            Open(daily:"land_dizzy",rate:12,count:23);
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"land_dizzy",rate:12,count:22));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"drag_head",rate:12,count:55));
+            Open(daily:"thinking",count:192,tail:97);
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"thinking",count:192,tail:96));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"thinking",count:192,tail:98));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"thinking",count:192,tail:97,tamper:true));
+            Open(daily:"nod");
+            Open(daily:"idle_shift");
+            Open(daily:"peek_side");
+            Open(daily:"idle_tidy", count:120);
+            Open(daily:"stretch_yawn", count:120);
+            Open(letterCount:72);
+            Open(sleepCount:50);
+            Assert.Throws<InvalidDataException>(()=>Open(sleepCount:49));
+            Assert.Throws<InvalidDataException>(()=>Open(sleepCount:50,rate:12));
+            Assert.Throws<InvalidDataException>(()=>Open(sleepCount:50,sleepMode:"once"));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"rest_wake",count:36));
+            Assert.Throws<InvalidDataException>(()=>Open(letterCount:71));
+            Assert.Throws<InvalidDataException>(()=>Open(letterCount:72,rate:12));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"letter_enter",count:86));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"greeting",rate:12,count:64));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"nod",rate:12));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"nod",count:95));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"thinking",count:192));
+            Assert.Throws<InvalidDataException>(()=>Open(daily:"react_hand"));
+            Assert.Throws<InvalidDataException>(() => Open(fps: 12));
+            Assert.Throws<InvalidDataException>(() => Open(uv: 4));
+            Assert.Throws<InvalidDataException>(() => Open(uv: 6));
+            Assert.Throws<InvalidDataException>(() => Open(right: 513));
+            Assert.Throws<InvalidDataException>(() => Open(blink: 1.1));
+            Assert.Throws<InvalidDataException>(() => Open(duplicate: true));
         }
         finally { directory.Delete(recursive: true); }
     }

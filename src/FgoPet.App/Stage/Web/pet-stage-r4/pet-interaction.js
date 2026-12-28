@@ -186,7 +186,7 @@
     return [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2];
   }
 
-  function resolveHitZone(config, canvasX, canvasY, frameMeta, alphaBbox, facing = 'right', mode = 'drag') {
+  function resolveHitZone(config, canvasX, canvasY, frameMeta, alphaBbox, facing = 'right', mode = 'drag', authoredPat = false) {
     const cfg = config && Array.isArray(config.zones) ? config : DEFAULT_INTERACTION_CONFIG;
     const bbox = normalizeBbox(alphaBbox);
     const mx = facing === 'left' ? 512 - canvasX : canvasX;
@@ -225,6 +225,13 @@
       }
     }
 
+    // A projected face anchor follows the eyes. It sits too low for the round
+    // head zone to reach the crown. Only extend taps on otherwise unassigned hair.
+    const crown = (frameMeta?.face && frameMeta.alpha_bounds_px) || (authoredPat && alphaBbox);
+    if (!matched && mode === 'tap' && crown &&
+        testShape({bbox_norm:[0,0,1,.34]}, mx, my, frameMeta, crown)) {
+      matched = cfg.zones.find(z => z.id === 'head') || null;
+    }
     const tapZoneId = matched ? matched.id : (cfg.default_drag_zone || 'collar');
     let finalZone = matched;
     if (mode === 'drag' && finalZone?.drag_alias) {
@@ -485,10 +492,214 @@
     }
   }
 
+  // P5B: authored frames are data, pointer travel owns lift progression, the
+  // calibrated per-frame grip owns the window location. No detached sprite physics.
+  class AuthoredGrabMotion {
+    constructor(clipId, doc, side, start, canvasWidth, click) {
+      this.clipId=clipId; this.doc=doc; this.spec=doc.authored_drag;
+      this.side=side; this.origin=start; this.last=start; this.width=Math.max(1,canvasWidth);
+      this.track=this.spec.kind==='wrist' && this.spec.tracks[side] ? side : this.spec.default_track;
+      this.initialTrack=this.track; this.phase='lift'; this.index=this.spec.tracks[this.track].first;
+      this.maxTravel=0; this.tickAt=null; this.moveAt=null; this.direction=this.track;
+      this.hoverDir=1; this.tilt=0; this.targetTilt=0; this.shakes=0; this.sign=0; this.reversalAt=0;
+      this.lastDirectionAt=-Infinity; this.releaseFrames=null; this.releasePos=0; this.click=click;
+      let first=this.grip(this.index);
+      this.clickOffset=[clamp(click[0]-first[0],-100,100),clamp(click[1]-first[1],-100,100)];
+    }
+    grip(index) {
+      const f=this.doc.frames[index-1];
+      return (this.spec.alternate_ankle && this.side==='left' ? f.grab_alt_px : f.grab_anchor_px) || [256,256];
+    }
+    anchor(index=this.index) {
+      const g=this.grip(index), t=this.spec.tracks[this.initialTrack];
+      const fade=this.phase==='lift' ? 1-clamp((index-t.first)/Math.max(1,Math.min(5,t.lift_end-t.first)),0,1) : 0;
+      return [clamp(g[0]+this.clickOffset[0]*fade,0,512),clamp(g[1]+this.clickOffset[1]*fade,0,512)];
+    }
+    move(now,x,y) {
+      const dx=x-this.last[0],dy=y-this.last[1],dt=Math.max(8,now-(this.moveAt??now-16));
+      this.maxTravel=Math.max(this.maxTravel,Math.hypot(x-this.origin[0],y-this.origin[1])/this.width);
+      const velocity=dx/dt*1000;
+      this.targetTilt=clamp(velocity*.009,-7,7);
+      if (Math.abs(velocity)>450 && Math.abs(dx)>8) {
+        const sign=Math.sign(dx);
+        if(this.sign && sign!==this.sign && now-this.reversalAt<500)this.shakes++;
+        else if(now-this.reversalAt>=500)this.shakes=0;
+        this.sign=sign;this.reversalAt=now;
+      }
+      if(this.spec.kind==='collar' && Math.hypot(dx,dy)>7 && now-this.lastDirectionAt>140) {
+        const d=Math.abs(dx)>=Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');
+        if(this.spec.tracks[d]){this.direction=d;this.lastDirectionAt=now;}
+      }
+      this.last=[x,y];this.moveAt=now;
+    }
+    matched(track,release=false) {
+      const t=this.spec.tracks[track], m=this.spec.matches?.[String(this.index)]?.[track];
+      const v=m?.[release?1:0];
+      return Number.isInteger(v) && v>=t.hold_start && v<= (release?t.land_start-1:t.hold_end) ? v :
+        release?t.land_start-1:t.hold_start;
+    }
+    step(now, ready, reduced=false) {
+      const t=this.spec.tracks[this.track];
+      if(this.tickAt===null)this.tickAt=now;
+      if(this.moveAt!==null && now-this.moveAt>120)this.targetTilt=0;
+      this.tilt=reduced?0:this.tilt+(this.targetTilt-this.tilt)*.19;
+      if(this.phase==='lift' && ready) {
+        const a=this.spec.tracks[this.initialTrack], threshold=this.spec.kind==='ankle'?.25:.18;
+        const progress=clamp(this.maxTravel/threshold,0,1);
+        const goal=a.first+Math.floor(progress*(a.lift_end-a.first));
+        if(now-this.tickAt>=40 && this.index<goal){this.index++;this.tickAt=now;}
+        if(this.index>=a.lift_end && progress>=1) {
+          this.phase='hold';this.track=this.spec.kind==='collar'?this.direction:this.initialTrack;
+          this.index=this.matched(this.track);this.hoverDir=1;this.tickAt=now;
+        }
+      } else if(this.phase==='hold' && ready && now-this.tickAt>=1000/12) {
+        if(this.spec.kind==='collar' && this.direction!==this.track) {
+          this.index=this.matched(this.direction);this.track=this.direction;this.hoverDir=1;
+        } else {
+          if(this.index>=t.hold_end)this.hoverDir=-1;
+          else if(this.index<=t.hold_start)this.hoverDir=1;
+          this.index=clamp(this.index+this.hoverDir,t.hold_start,t.hold_end);
+        }
+        this.tickAt=now;
+      } else if(this.phase==='land' && ready && now-this.tickAt>=1000/12) {
+        this.releasePos++;
+        this.tickAt=now;
+        if(this.releasePos>=this.releaseFrames.length){this.phase='done';return null;}
+        const v=this.releaseFrames[this.releasePos];
+        this.index=v.index;
+      }
+      if(this.phase==='done')return null;
+      const row=this.phase==='land'?this.releaseFrames[this.releasePos]:null;
+      const index=row?.index??this.index, clip=row?.clip??this.clipId;
+      const grip=clip===this.clipId?this.anchor(index):null;
+      // Keep tilt conservative and clip-safe (the sprite already contains articulated swing).
+      let tilt=this.spec.kind==='collar'?this.tilt*.35:this.tilt;
+      if(this.phase==='land')tilt*=Math.max(0,1-this.releasePos/6);
+      if(grip && Math.abs(tilt)>.01) {
+        const bb=this.doc.frames[index-1].alpha_bounds_px;
+        for(let attempt=0;bb && attempt<6;attempt++){
+          const rad=tilt*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad);
+          const corners=[[bb[0],bb[1]],[bb[2],bb[1]],[bb[0],bb[3]],[bb[2],bb[3]]].map(([x,y])=>{
+            x-=grip[0];y-=grip[1];return [grip[0]+x*c-y*s,grip[1]+x*s+y*c];
+          });
+          if(corners.every(([x,y])=>x>=1&&x<=511&&y>=1&&y<=511))break;
+          tilt*=.5;
+        }
+      }
+      return {clip,index,segment:row?.segment??this.phase,track:this.track,anchor:grip,
+        transform:grip?{pivotPx:grip,tiltDeg:tilt,stretchY:1}:null};
+    }
+    atContact(index) {
+      const track=this.spec.tracks[this.track];
+      if(index<track.land_start || index>track.last)return false;
+      // The first matched release frames may still show the suspended pose.
+      const bottom=i=>this.doc.frames[i-1]?.alpha_bounds_px?.[3];
+      return bottom(index)>=bottom(track.last)-2;
+    }
+    release(now,dizzyDoc=null) {
+      if(this.phase==='done'||this.phase==='land')return null;
+      const lastAnchor=this.anchor(),partial=this.phase==='lift';
+      const frames=[];let first;
+      if(partial) {
+        first=this.index;
+        for(let j=this.index;j>=this.spec.tracks[this.initialTrack].first;j--)frames.push({clip:this.clipId,index:j,segment:'lower'});
+      } else {
+        first=this.matched(this.track,true);
+        const track=this.spec.tracks[this.track];
+        for(let j=first;j<=track.last;j++)frames.push({clip:this.clipId,index:j,segment:'land'});
+        if(this.shakes>=4 && this.spec.kind!=='ankle' && dizzyDoc)
+          for(let j=1;j<=dizzyDoc.frames.length;j++)frames.push({clip:'land_dizzy',index:j,segment:'dizzy'});
+      }
+      const next=this.grip(first);
+      this.phase='land';this.index=first;this.releaseFrames=frames;this.releasePos=0;this.tickAt=now;
+      this.targetTilt=0;
+      return {partial, durationMs:Math.ceil(frames.length*1000/12)+180,
+        shift:partial?[0,0]:[lastAnchor[0]-next[0],lastAnchor[1]-next[1]],frameCount:frames.length};
+    }
+  }
+
+  // One-based frames in the accepted takes. For example the right glove grips
+  // the letter at source t=49 and lets go after t=193 (exit starts at t=158).
+  const contacts = new Map([
+    ['head_pat', [10, 'brush']], ['idle_tidy', [57, 'sleeve']],
+    ['letter_enter', [50, 'letter']], ['letter_exit', [37, 'offer']],
+    ['focus_enter', [70, 'gear']], ['focus_exit', [37, 'sleeve']],
+    ['rest_lower', [87, 'sleeve']], ['rest_recline', [65, 'sleeve']],
+    ['rest_rise', [30, 'sleeve']], ['rest_stand', [19, 'sleeve']],
+  ]);
+
+  class ContactTrack {
+    observe(clip,segment) {
+      return !this.doneFor(clip,segment) && (contacts.has(clip) ||
+        (clip.startsWith('drag_') && (segment==='hold' || segment==='land')));
+    }
+    doneFor(clip,segment) {
+      return this.clip===clip && this.segment===segment && this.done;
+    }
+    step(clip,segment,index,enabled,painted,grounded=false) {
+      if(clip!==this.clip || segment!==this.segment) {
+        this.clip=clip;this.segment=segment;this.done=false;this.last=0;
+      }
+      if(this.done)return null;
+      if(!enabled || index<this.last){this.done=true;return null;}
+      this.last=index;
+      if(painted?.sourceClip!==clip || painted.frameIndex!==index)return null;
+      const mark=contacts.get(clip);
+      let cue=null;
+      if(mark) {
+        if(index<mark[0])return null;
+        this.done=true;
+        if(index<=mark[0]+2)cue=mark[1];
+      } else if(clip.startsWith('drag_')) {
+        if(segment==='hold')cue='sleeve';
+        if(segment==='land' && grounded)cue='land';
+        if(cue)this.done=true;
+      }
+      return cue;
+    }
+  }
+
+  // Fraction runs from the relaxed standing angle (0) to the front (1).
+  // On interruption pick up the opposite take at the current orientation.
+  class StanceTurn {
+    constructor(stand) {
+      this.ranges = stand.segments;
+      this.ms = 1000 / stand.output.fps;
+      this.front = false;
+      this.end = -Infinity;
+      this.duration = 1;
+    }
+    progress(now) {
+      const left = clamp((this.end-now)/this.duration, 0, 1);
+      return this.front ? 1-left : left;
+    }
+    step(now, front) {
+      const segment = front ? 'turn_front' : 'turn_back';
+      const range = this.ranges[segment];
+      if (front !== this.front) {
+        const from = this.progress(now);
+        this.front = front;
+        this.duration = (range.end_frame-range.start_frame+1)*this.ms;
+        this.end = now + this.duration*(front ? 1-from : from);
+      }
+      if (now >= this.end) return null;
+      const remaining = Math.ceil((this.end-now)/this.ms-1e-8);
+      return {segment, index:clamp(range.end_frame-remaining+1,range.start_frame,range.end_frame)};
+    }
+  }
+
+  const dailyFidgets = [
+    {clip:'idle_shift', weight:40, min_gap_sec:60},
+    {clip:'peek_side', weight:35, min_gap_sec:60},
+    {clip:'idle_tidy', weight:15, min_gap_sec:150, after:60000},
+    {clip:'stretch_yawn', weight:10, min_gap_sec:240, after:90000},
+  ];
+
   class IdleFidgetScheduler {
-    constructor(config, availableClips, randomFn = Math.random) {
+    constructor(config, availableClips, randomFn = Math.random, daily = false) {
       const clipSet = availableClips instanceof Set ? availableClips : new Set(availableClips || []);
-      const list = Array.isArray(config?.idle_fidgets) ? config.idle_fidgets : [];
+      this.daily = daily;
+      const list = daily ? dailyFidgets : Array.isArray(config?.idle_fidgets) ? config.idle_fidgets : [];
       this.fidgets = list.filter(item => item?.clip && clipSet.has(item.clip));
       this.random = randomFn;
       this.lastPlayedAt = new Map();
@@ -499,23 +710,35 @@
 
     reset(nowMs = 0) {
       this.active = null;
-      this.nextCheckAt = nowMs + 12000;
+      this.since = nowMs;
+      this.nextCheckAt = nowMs + (this.daily ? 20000 : 12000);
+    }
+
+    ready(id, nowMs) {
+      if (!this.daily || this.active?.clipId !== id) return;
+      this.active.untilMs += nowMs-this.active.startedAt;
+      this.active.startedAt = nowMs;
+      this.lastPlayedAt.set(id, nowMs);
     }
 
     tick(nowMs, canFidget, clipMetaMap = {}) {
       if (!canFidget || this.fidgets.length === 0) {
         this.active = null;
+        if (this.daily) this.since = null;
         return null;
       }
+      if (this.daily && this.since == null) this.reset(nowMs);
       if (this.active) {
         if (nowMs < this.active.untilMs) return this.active;
         this.active = null;
-        this.nextCheckAt = nowMs + 10000 + Math.round(this.random() * 8000);
+        this.nextCheckAt = nowMs + (this.daily ? 35000 + Math.round(this.random()*40000)
+          : 10000 + Math.round(this.random() * 8000));
         return null;
       }
       if (nowMs < this.nextCheckAt) return null;
 
       const eligible = this.fidgets.filter(item => {
+        if (this.daily && (this.lastClip===item.clip || nowMs-this.since<(item.after||0))) return false;
         const last = this.lastPlayedAt.get(item.clip);
         return last === undefined || nowMs - last >= item.min_gap_sec * 1000;
       });
@@ -537,7 +760,7 @@
 
       const segs = clipMetaMap?.[picked.clip]?.segments;
       const def = segs?.once || segs?.loop || { start_frame: 1, end_frame: 18 };
-      const durationMs = Math.max(800, (def.end_frame - def.start_frame + 1) * (1000 / 12));
+      const durationMs = Math.max(800, (def.end_frame - def.start_frame + 1) * (1000 / (clipMetaMap?.[picked.clip]?.output?.fps || 12)));
       this.lastClip = picked.clip;
       this.lastPlayedAt.set(picked.clip, nowMs);
       this.active = { clipId: picked.clip, startedAt: nowMs, untilMs: nowMs + durationMs };
@@ -550,6 +773,9 @@
     normalizeInteractionConfig,
     resolveHitZone,
     DragMotionController,
+    AuthoredGrabMotion,
+    ContactTrack,
+    StanceTurn,
     IdleFidgetScheduler,
   };
 

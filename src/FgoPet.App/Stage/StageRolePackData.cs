@@ -22,9 +22,41 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
     private string? preview;
     private StageChibiIndex? chibiIndexData;
     private bool chibiRead;
+    private readonly Dictionary<(string Clip,string Segment),int> actionDurations = new();
+    private void IndexDurations(byte[] index)
+    {
+        actionDurations.Clear();
+        using var json = JsonDocument.Parse(index);
+        foreach (var clip in json.RootElement.GetProperty("clips").EnumerateObject())
+        {
+            var doc = clip.Value;
+            if (!doc.TryGetProperty("runtime_timing", out var timing) || timing.ValueKind != JsonValueKind.True) continue;
+            var fps = doc.GetProperty("output").GetProperty("fps").GetInt32();
+            foreach (var segment in doc.GetProperty("segments").EnumerateObject())
+            {
+                var range = segment.Value;
+                var count = range.GetProperty("end_frame").GetInt32() - range.GetProperty("start_frame").GetInt32() + 1;
+                actionDurations[(clip.Name, segment.Name)] = (int)Math.Ceiling(count * 1000.0 / fps);
+            }
+        }
+    }
     private double runSpeedDip = 175;
 
     internal double RunSpeedDip { get { lock (gate) return runSpeedDip; } }
+
+    // Sending a letter must never open a pack or decode a clip on the UI thread.
+    internal (string[] Declared, string[] Clips, IReadOnlyList<string> Emotions) LoadedActions(
+        ActiveRoleState role, bool hasThinkingClip)
+    {
+        lock (gate)
+        {
+            if (key != (role.PackageId, role.PackageVersion) || metadata is null || chibiIndexData is null)
+                return ([], [], []);
+            return (metadata.Actions.Select(action => action.Id).ToArray(),
+                chibiIndexData.Clips.Keys.Where(id => hasThinkingClip || id != "thinking").ToArray(),
+                metadata.Emotions);
+        }
+    }
 
     internal (StagePackManifest? Stage, string? Name) Read(ActiveRoleState? role)
     {
@@ -47,6 +79,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
                     if (metadata?.Chibi is { } asset)
                     {
                         chibiIndexData = StagePackAssets.OpenChibiIndex(root!, asset);
+                        IndexDurations(chibiIndexData.IndexUtf8);
                         runSpeedDip = chibiIndexData.RunSpeedDip;
                         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
                         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
@@ -69,6 +102,84 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
                 Diagnostic("bundle.verify", "STAGE_CHIBI_INVALID");
                 return null;
             }
+        }
+    }
+
+    // Consult only the verified in-memory index. A legacy declaration of "nod"
+    // alone does not mean the character has an authored acknowledgement.
+    internal bool HasDailyMotions(ActiveRoleState? role)
+    {
+        lock (gate)
+            return role is not null && key == (role.PackageId, role.PackageVersion) && chibiIndexData is not null &&
+                actionDurations.GetValueOrDefault(("nod", "once")) == 4000 &&
+                actionDurations.GetValueOrDefault(("thinking", "loop")) == 4000;
+    }
+
+    internal bool HasLetterMotions(ActiveRoleState? role)
+    {
+        lock (gate)
+            return role is not null && key == (role.PackageId, role.PackageVersion) && chibiIndexData is not null &&
+                actionDurations.ContainsKey(("letter_enter", "once")) &&
+                actionDurations.ContainsKey(("holding_letter", "loop")) &&
+                actionDurations.ContainsKey(("letter_exit", "once"));
+    }
+
+    internal bool HasRestMotions(ActiveRoleState? role)
+    {
+        lock (gate)
+            return role is not null && key == (role.PackageId, role.PackageVersion) && chibiIndexData is not null &&
+                actionDurations.ContainsKey(("tired_hold", "loop")) &&
+                actionDurations.ContainsKey(("rest_sleep", "loop"));
+    }
+
+    internal int FrontTurnDurationMs(ActiveRoleState? role)
+    {
+        lock (gate)
+        {
+            if (role is null || key != (role.PackageId, role.PackageVersion) || chibiIndexData is null ||
+                !actionDurations.ContainsKey(("sit", "turn_back"))) return 0;
+            return actionDurations.GetValueOrDefault(("sit", "turn_front"));
+        }
+    }
+
+    internal int? AuthoredActionDurationMs(ActiveRoleState? role, string clip, string segment)
+    {
+        lock (gate)
+        {
+            Select(role);
+            if (chibiIndexData is null || !actionDurations.TryGetValue((clip,segment), out var duration))
+                return null;
+            // Keep the host's original grace period for older packs. Longer
+            // turns need both segments and one touch frame of scheduling slack.
+            var margin = 750;
+            if (clip is "head_pat" or "poke_cheek" &&
+                actionDurations.TryGetValue(("sit", "turn_front"), out var front) &&
+                actionDurations.TryGetValue(("sit", "turn_back"), out var back))
+                margin = Math.Max(margin, front + back + 83);
+            return duration + margin;
+        }
+    }
+
+    internal string? HandoffKey(ActiveRoleState? role)
+    {
+        lock (gate)
+        {
+            Select(role);
+            if (role is null || metadata?.Handoff is not { } h || h.AppearanceId != role.AppearanceId) return null;
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"{role.PackageId}/{role.PackageVersion}/{role.AppearanceId}/" +
+                string.Join("/", h.Assets.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value.Sha256)))));
+        }
+    }
+
+    internal byte[]? ReadHandoff(ActiveRoleState? role, string name, string key)
+    {
+        lock (gate)
+        {
+            if (HandoffKey(role) != key || metadata?.Handoff is not { } h) return null;
+            try { return h.Read(root!, name); }
+            catch (Exception error) when (InvalidAsset(error))
+            { Diagnostic("handoff.verify", "STAGE_HANDOFF_INVALID"); return null; }
         }
     }
 
@@ -149,6 +260,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
             var manifest = ReadManifest(directory);
             if (manifest.PackageId != role.PackageId || manifest.PackageVersion != role.PackageVersion) return;
             (metadata, root, name) = (manifest.Stage, directory, manifest.DisplayName);
+            if (metadata?.Handoff is { } h && !h.IsValid(manifest.Files)) metadata = metadata with { Handoff = null };
             previewPath = manifest.PreviewPath;
         }
         catch (Exception error) when (InvalidAsset(error)) { Diagnostic("manifest.verify", "STAGE_MANIFEST_UNAVAILABLE"); }

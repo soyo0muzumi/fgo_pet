@@ -11,18 +11,18 @@ namespace FgoPet.App.Stage;
 internal sealed partial class StageR4Desktop
 {
     private static IEnumerable<string> Commands(DeskPropKind? kind, bool isPet) => isPet
-        ? ["window.regions", "character.diagnostic", "character.grab", "character.move", "character.release",
-            "proactive.click", "proactive.open", "proactive.dismiss", "report.dismiss", "reminder.open", "reminder.dismiss"]
+        ? ["window.regions", "character.handoff.capability", "character.handoff.geometry", "character.handoff.phase", "character.handoff.unavailable", "character.diagnostic", "character.expression", "character.grab", "character.move", "character.release", "character.reaction.frame",
+            "proactive.click", "proactive.open", "proactive.dismiss", "proactive.presented", "report.dismiss", "reminder.open", "reminder.dismiss", "prop.sound"]
         : kind == DeskPropKind.Journal
         ? ["journal.read", "journal.seen", "journal.position", "journal.image.read", "tips.trigger", "tips.dismiss",
-            "window.regions", "window.close", "window.move", "window.drop", "prop.state", "prop.stow"]
+            "window.regions", "window.close", "window.move", "window.drop", "prop.state", "prop.stow", "prop.sound"]
         : new[] { "stage.state", "window.regions", "window.close", "window.move", "window.drop", "tips.trigger", "tips.dismiss" }
         .Concat(kind is null ? [] : new[] { "prop.state", "prop.stow" })
         .Concat(kind switch
         {
             null => ["drawer.open", "drawer.collect", "drawer.side", "drawer.move",
                 "drawer.drag.start", "drawer.drag.move", "drawer.drag.end",
-                "character.action", "focus.state", "focus.command"],
+                "character.action", "focus.state", "focus.command", "prop.sound"],
             DeskPropKind.Focus => ["focus.state", "focus.command", "prop.sound"],
             DeskPropKind.Settings => ["settings.preferences", "settings.profile", "settings.link", "settings.pack.list",
                 "settings.pack.import", "settings.pack.activate", "settings.profile.export", "drawer.open", "tips.reset", "prop.sound"],
@@ -46,15 +46,23 @@ internal sealed partial class StageR4Desktop
         var id = Field(data, "id");
         switch (action)
         {
-            case "prop.sound" when kind is { } soundKind:
-                var clip = soundKind switch
-                {
-                    DeskPropKind.Focus => "brass-click.wav",
-                    DeskPropKind.Todo => "pencil-stroke.wav",
-                    DeskPropKind.JournalArchive or DeskPropKind.Letter or DeskPropKind.Settings => "paper-turn.wav",
-                    _ => null,
-                };
+            case "prop.sound":
+                if (data.ValueKind != JsonValueKind.Object || kind is null && window != petStage && window != drawer)
+                    return Fail();
+                var cue = Field(data, "cue");
+                if (cue is null && data.TryGetProperty("cue", out _)) return Fail();
+                var clip = StageFoley.Resolve(kind, window == petStage, cue);
                 if (clip is null) return Fail();
+                if (cue is "reach" or "grip" or "switch" or "stow" &&
+                    (!handoffActive || handoffCancelled || handoffId is null || Field(data, "sessionId") != handoffId))
+                    return Fail();
+                if (window == petStage && preferences.Current.ReduceMotion) return Ok();
+                if (cue is not null && !ContactSounds)
+                {
+                    if (cue is not ("clip" or "erase" or "fold" or "tear")) return Ok();
+                    clip = StageFoley.Resolve(kind, false, null);
+                    if (clip is null) return Ok();
+                }
                 if (window.IsVisible && drawer?.IsVisible == true)
                     PlayPropSound(clip);
                 return Ok();
@@ -75,8 +83,15 @@ internal sealed partial class StageR4Desktop
                     if (targets is null || targets.Length > 2 || targets.Any(rect => !regions.Contains(rect))) return Fail();
                     drawerDropRegions = targets;
                 }
-                if (window == petStage) petAttachmentRegions = regions;
-                window.UpdateHitRegions(regions);
+                if (window == petStage)
+                {
+                    var petRegions = data.TryGetProperty("petRegions", out var pr) ? ReadRegions(pr) : regions;
+                    if (petRegions is null || petRegions.Any(r => !regions.Contains(r))) return Fail();
+                    petAttachmentRegions = petRegions;
+                    handoffBaseRegions = regions;
+                    ApplyHandoffRegions(window);
+                }
+                else window.UpdateHitRegions(regions);
                 return Ok();
             case "window.close" when kind is not null:
                 _ = dispatcher.InvokeAsync(() => StowProp(kind.Value));
@@ -100,19 +115,50 @@ internal sealed partial class StageR4Desktop
                 var cancelled = data.TryGetProperty("cancelled", out var cancel) && cancel.ValueKind == JsonValueKind.True;
                 _ = dispatcher.InvokeAsync(() => DropPropWindow(kind.Value, cancelled));
                 return Ok();
+            case "character.handoff.capability" when window == petStage:
+                return Ok(new { enabled = HandoffAvailable, key = HandoffKey });
+            case "character.handoff.geometry" when window == petStage:
+                return HandoffGeometry(window, data) ? Ok() : Fail();
+            case "character.handoff.unavailable" when window == petStage:
+                if (Field(data, "key") != HandoffKey || HandoffKey is null) return Fail();
+                ResetHandoff("renderer-unavailable");
+                return Ok();
+            case "character.handoff.phase" when window == petStage:
+                return HandoffPhase(data) ? Ok() : Fail();
+            case "character.reaction.frame" when window == petStage:
+                return id is { Length: 32 } && Field(data, "phase") is { } phase && ReactionDrawn(id, phase)
+                    ? Ok() : Fail();
+            case "character.expression" when window == petStage:
+                if (id is not { Length: 32 } || Flag(data, "body") is not bool bodyDrawn ||
+                    Flag(data, "face") is not bool faceDrawn) return Fail();
+                if (data.TryGetProperty("phase", out _))
+                    return Field(data, "phase") == "ended" && Field(data, "reason") is { } endReason &&
+                        performance.Expressions.Finish(id, endReason, bodyDrawn, faceDrawn) ? Ok() : Fail();
+                if (Flag(data, "symbol") is not bool symbolDrawn ||
+                    !performance.Expressions.Confirm(id, bodyDrawn, faceDrawn, symbolDrawn)) return Fail();
+                if (bodyDrawn) reaction.BodyDrawn(id, elapsed.Elapsed);
+                return Ok();
             case "character.diagnostic":
                 if (id is not ("STAGE_BUNDLE_RECEIVED" or "STAGE_BUNDLE_TRANSPORT_FAILED" or
                     "STAGE_CHIBI_READY" or "STAGE_CHIBI_DECODE_FAILED" or "STAGE_CHIBI_RENDER_FAILED" or "STAGE_BUNDLE_RETRY" or
                     "STAGE_CHIBI_UNKNOWN_ACTION" or "STAGE_CHIBI_ACTION_ASSET_MISSING")) return Fail();
+                if (window == petStage && id == "STAGE_CHIBI_READY")
+                    hasThinkingClip = Flag(data, "thinkingClip");
+                if (window == petStage && id is "STAGE_CHIBI_DECODE_FAILED" or "STAGE_CHIBI_RENDER_FAILED")
+                    hasThinkingClip = null;
                 LogStage("renderer", id);
                 return Ok();
             case "character.grab":
-                if (PersonalDesktop.Enabled) GrabPet(DoubleField(data, "x"), DoubleField(data, "y"));
+                ResetHandoff("pet-grab");
+                if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("authored", out var authored) &&
+                    authored.ValueKind == JsonValueKind.True && !preferences.Current.ReduceMotion)
+                    GrabAuthoredPet(Field(data, "zone"));
+                else if (PersonalDesktop.Enabled) GrabPet(DoubleField(data, "x"), DoubleField(data, "y"));
                 else GrabPet(DoubleField(data, "targetOffsetDipX"), DoubleField(data, "targetOffsetDipY"),
                     DoubleField(data, "anchorLockMs"));
                 return Ok();
             case "character.move":
-                MovePet();
+                MovePet(data);
                 return Ok();
             case "character.release":
                 ReleasePet(data);
@@ -225,6 +271,7 @@ internal sealed partial class StageR4Desktop
                 if (topic.ValueKind == JsonValueKind.Undefined) return Fail();
                 if (action == "journal.source") return OpenExternal(policy, Field(topic, "sourceUrl") ?? Field(topic, "url") ?? NestedField(topic, "source", "url"));
                 topicId = id;
+                invitationSelection = null;
                 topicTitle = Field(topic, "title") ?? Field(topic, "sourceTitle") ?? NestedField(topic, "source", "title");
                 Open(DeskPropKind.Letter);
                 return Ok();
@@ -235,9 +282,25 @@ internal sealed partial class StageR4Desktop
                     return Fail();
                 if (id is "dragged" or "land") performance.Physical(id);
                 else performance.LocalAction(id);
-                actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(
-                    id == "dragged" ? 15000 : id == "greet_proactive" ? 3500 : id == "catch" ? 2600 : 1800);
+                actionUntil = elapsed.Elapsed + (id is "head_pat" or "poke_cheek"
+                    ? AuthoredActionDuration(id, "once", 1800)
+                    : TimeSpan.FromMilliseconds(id == "dragged" ? 15000 : id == "greet_proactive" ? 3500 : id == "catch" ? 2600 : 1800));
                 SyncTimerCadence();
+                return Ok();
+            case "proactive.click" when window == petStage && Rest.Goal != RestGoal.Stand &&
+                proactive.Bubble is null && !HasReport && !handoffActive:
+                Rest.Touch();
+                return Ok();
+            case "proactive.click" when Field(data, "gesture") == "stroke":
+                // A stroke is physical contact only. It must never accept an
+                // invitation, open a letter or acknowledge a pending report.
+                if (Field(data, "zone") != "head") return Fail();
+                if (petGrab is null && !petDragging && !authoredPetLanding && !handoffActive &&
+                    performance.Snapshot.ActionId is not ("head_pat" or "poke_cheek" or "land" or "dragged"))
+                {
+                    CancelFetch();
+                    StartPetTouch("head_pat");
+                }
                 return Ok();
             case "proactive.click":
                 CancelFetch();
@@ -251,10 +314,15 @@ internal sealed partial class StageR4Desktop
                     var current = performance.Snapshot.ActionId;
                     if (current == "greet_proactive")
                     {
-                        performance.LocalAction("greet_ack");
-                        actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(1200);
+                        if (pack.HasLetterMotions(runtime.ActiveRole)) performance.AcknowledgeGreeting();
+                        else performance.LocalAction("greet_ack");
+                        actionUntil = elapsed.Elapsed + AuthoredActionDuration("greeting", "ack", 1200);
                     }
-                    else if (current is not ("react_touch" or "react_touch_alt" or "head_pat" or "poke_cheek"
+                    else if (FullInteractions && Field(data, "gesture") == "tap" && Field(data,"zone") == "head" &&
+                             Flag(data, "caught") == true && window == petStage)
+                        ArmReaction("caught");
+                    else if (Field(data, "gesture") != "tap" &&
+                        current is not ("react_touch" or "react_touch_alt" or "head_pat" or "poke_cheek"
                         or "react_hand" or "react_leg" or "greet_ack"))
                     {
                         if (PersonalDesktop.Enabled && Field(data, "facing") is "left" or "right")
@@ -267,17 +335,23 @@ internal sealed partial class StageR4Desktop
                             "leg" => "react_leg",
                             _ => "react_touch",
                         };
-                        performance.LocalAction(tapAction);
-                        actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(2300);
+                        tapSide = Field(data, "side") is "left" ? "left" : "right";
+                        StartPetTouch(tapAction, tapAction == "poke_cheek" ? tapSide : "once");
                     }
                 }
                 PublishReport();
                 return Ok();
+            case "proactive.presented" when window == petStage:
+                return id is { Length: 32 } && id == lastBubbleTicket && !rendererPaused &&
+                    petStage?.IsVisible == true && PetHost?.State == WebSurfaceState.Ready &&
+                    Field(data, "phase") is "visible" or "held" &&
+                    proactive.ConfirmPresentation(id, Field(data, "phase")!, lastInvitationReceipt == id)
+                    ? Ok() : Fail();
             case "proactive.open":
             case "proactive.dismiss":
                 proactive.Tick();
                 var taken = action == "proactive.open" ? ReceiveBubble(id) : proactive.TakeBubble(id, dismissed: true) is not null;
-                if (taken && action == "proactive.dismiss") performance.StopSpeech();
+                if (taken && action == "proactive.dismiss" && !PersonalDesktop.Enabled) performance.StopSpeech();
                 PublishBubble();
                 return taken ? Ok() : Fail();
             case "focus.state":
@@ -359,10 +433,14 @@ internal sealed partial class StageR4Desktop
     private bool ReceiveBubble(string? id)
     {
         if (proactive.TakeBubble(id, dismissed: false) is not { } bubble) return false;
+        letterOffer.Opened(bubble);
+        if (PersonalDesktop.Enabled) companionship.InvitationOpened();
         topicId = bubble.TopicRefId;
         topicTitle = null;
         proactiveLetter = bubble.Text;
         Open(DeskPropKind.Letter);
+        if (PersonalDesktop.Enabled && bridge.ConnectedAdapter is { } adapter)
+            invitationSelection = new(bubble.RoleId, bridge.GetViewState().ActiveLetterId, adapter, elapsed.Elapsed);
         PublishBubble();
         return true;
     }
@@ -379,7 +457,7 @@ internal sealed partial class StageR4Desktop
             state.CanPlaySpeech, state.Profile, Preferences = preferences.Current, TopicRefId = topicId, TopicTitle = topicTitle, proactiveLetter,
             Draft = bridge.GetDraft(state.RoleId, state.ActiveLetterId), ActiveRunId = run,
             CanAttachLetterImage = CanAttachLetterImage(state),
-            Speech = new { speech.Load().Connection.DoNotDisturb, speech.Load().Connection.Volume },
+            Speech = new { speech.Load().Connection.DoNotDisturb, speech.Load().Connection.Volume, interactionCount = voice.Count },
             EndpointReady = File.Exists(Path.Combine(StageApplicationRuntime.ResolveStageRoot(paths), "runtime", "stage-endpoint.json")),
             PackageVersion = runtime.ActiveRole?.PackageVersion,
             MirrorBackends = bridge.ReadableMirrorBackends(),
@@ -407,6 +485,21 @@ internal sealed partial class StageR4Desktop
         if (!policy.TryGetExternalLink(url, true, out var uri)) return Fail("LINK_UNAVAILABLE");
         try { Process.Start(new ProcessStartInfo(uri!.AbsoluteUri) { UseShellExecute = true }); return Ok(); }
         catch (System.ComponentModel.Win32Exception) { return Fail("LINK_UNAVAILABLE"); }
+    }
+
+    private void StartPetTouch(string touch, string segment = "once")
+    {
+        // Physical contact can interrupt a semantic thinking intent.
+        StopDialogue();
+        if (touch is "head_pat" or "poke_cheek")
+        {
+            performance.LocalAction(null);
+            performance.Physical(touch);
+            if (performance.Snapshot.ActionId == touch) ArmReaction(touch);
+        }
+        else performance.LocalAction(touch);
+        actionUntil = elapsed.Elapsed + AuthoredActionDuration(touch, segment, 2300);
+        SyncTimerCadence();
     }
 
     private static string? Field(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object &&

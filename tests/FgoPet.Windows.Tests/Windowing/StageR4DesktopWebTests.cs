@@ -28,7 +28,7 @@ using Xunit;
 
 namespace FgoPet.Windows.Tests.Windowing;
 
-public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
+public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
 {
     [Fact]
     public void DialogueAttachments_RejectForgedOrSplitInsertionPoints()
@@ -108,6 +108,488 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
             => Task.FromResult(StageRpcResult.Success(action == "letter.attachment.resolve" ? Binding :
                 JsonSerializer.SerializeToElement(new { turns = Array.Empty<object>() })));
     }
+
+    private static string HandoffPackPath() =>
+        Environment.GetEnvironmentVariable("FGO_PET_HANDOFF_TEST_PACK") ??
+        throw new InvalidOperationException("Set FGO_PET_HANDOFF_TEST_PACK to the generated versioned trial pack.");
+
+    private static string HandoffPackVersion()
+    {
+        using var zip = System.IO.Compression.ZipFile.OpenRead(HandoffPackPath());
+        using var stream = zip.GetEntry("package.json")!.Open();
+        using var doc = JsonDocument.Parse(stream);
+        return doc.RootElement.GetProperty("package_version").GetString()!;
+    }
+
+    internal static Task RunHandoffDemo(bool smoke) => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        var result = await provider.GetRequiredService<FgoPet.Core.Packs.IPackInstaller>().InstallAsync(HandoffPackPath(), default);
+        Assert.True(result.Installed, result.Failure?.Message);
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new("official.mash.paladin", "paladin", HandoffPackVersion(), "mash_kyrielight"));
+        var desktop = (StageR4Desktop)provider.GetRequiredService<IDesktopAppUi>();
+        desktop.ShowPortrait();
+        await provider.GetRequiredService<CompanionStageBridge>().OnConnectedAsync(new AttachmentChannel(), default);
+        var pet = await Web(() => desktop.PetStageWindow, "pet-stage-r4");
+        await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffReady === 'true'"), "P4 preload");
+        // This is a real Stage/Dialogue test UI, with a fake local adapter and disposable state.
+        var trialName = HandoffPackVersion() == "1.0.12" ? "P4" : HandoffPackVersion() == "1.0.13" ? "P5A" : HandoffPackVersion() == "1.0.16" ? "P5C" : "P5B";
+        var close = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new System.Windows.Controls.TextBlock { Text=trialName + " 玛修交互 · 隔离验收版\n本轮可测试提头、提领、牵手腕、倒拎脚踝，以及文件拖入。\n不连接真实 Hermes，不改正式存档。", TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,0,0,16) });
+        if(trialName=="P5C")
+        {
+            var think=new System.Windows.Controls.Button { Content="思考（3秒）", Padding=new Thickness(8), Margin=new Thickness(0,0,0,6) };
+            think.Click+=async (_,_)=>await P5CPerform(provider.GetRequiredService<StagePerformanceRoutes>(),"thinking");
+            panel.Children.Add(think);
+        }
+        var exit = new System.Windows.Controls.Button { Content="结束试跑", Padding=new Thickness(12) };
+        panel.Children.Add(exit);
+        var guide = new Window { Title="Mash " + trialName + " · 本地隔离试跑", Width=370, Height=trialName=="P5C"?280:230, Topmost=true,
+            WindowStartupLocation=WindowStartupLocation.CenterScreen, Content=panel };
+        exit.Click += (_,_)=>guide.Close();
+        guide.Closed += (_,_)=>close.TrySetResult();
+        guide.Show();
+        if (smoke) { await Task.Delay(300); guide.Close(); Console.WriteLine(trialName + " trial ready"); }
+        await close.Task.WaitAsync(TimeSpan.FromMinutes(20));
+    }, TimeSpan.FromMinutes(21));
+
+    private sealed class HandoffPackFactAttribute : FactAttribute
+    {
+        public HandoffPackFactAttribute()
+        {
+            if (!File.Exists(Environment.GetEnvironmentVariable("FGO_PET_HANDOFF_TEST_PACK")))
+                Skip = "Requires a generated handoff role pack in FGO_PET_HANDOFF_TEST_PACK.";
+        }
+    }
+
+    private sealed class HandoffP5PackFactAttribute : FactAttribute
+    {
+        public HandoffP5PackFactAttribute()
+        {
+            if (!File.Exists(Environment.GetEnvironmentVariable("FGO_PET_HANDOFF_TEST_PACK")) ||
+                HandoffPackVersion() == "1.0.12")
+                Skip = "Requires a P5 V5-motion role pack.";
+        }
+    }
+
+    [HandoffP5PackFact]
+    public Task HandoffP5_AuthoredIdleTouchAndWavePlayToEnd() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var services = new ServiceCollection().AddFgoPet([]);
+        services.AddSingleton<Func<DesktopActivity>>(() => new DesktopActivity(false, false, false, true));
+        await using var provider = services.BuildServiceProvider();
+        var result = await provider.GetRequiredService<FgoPet.Core.Packs.IPackInstaller>().InstallAsync(HandoffPackPath(), default);
+        Assert.True(result.Installed, result.Failure?.Message);
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new("official.mash.paladin", "paladin", HandoffPackVersion(), "mash_kyrielight"));
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowPortrait();
+        var pet = await Web(() => desktop.PetStageWindow, "pet-stage-r4");
+        var drawer = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffReady === 'true' && document.querySelector('#pet').dataset.renderClip === 'sit'"), "P5 idle");
+        Assert.True(await Bool(pet, """
+            (()=>{const c=document.querySelector('#petCanvas'), a=c.getContext('2d').getImageData(0,0,512,512).data;
+            let x0=512,y0=512,x1=0,y1=0;for(let y=0;y<512;y++)for(let x=0;x<512;x++){if(a[(y*512+x)*4+3]>24){x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1);}}
+            return x0>125&&x1<375&&y0>35&&y0<65&&y1>450&&y1<475;})()
+            """));
+        Assert.True(await Bool(pet, """
+            (()=>{let a=PetInteraction.resolveHitZone(interactionConfig,205,220,player.lastFrameMeta,alphaBbox,renderedFacing,'tap');
+            let b=PetInteraction.resolveHitZone(interactionConfig,295,220,player.lastFrameMeta,alphaBbox,renderedFacing,'tap');
+            return a.tapZoneId==='cheek'&&b.tapZoneId==='cheek'&&a.side==='right'&&b.side==='left';})()
+            """));
+        async Task Capture(string name) {
+            var dir=Path.Combine(AppContext.BaseDirectory,"handoff-review");Directory.CreateDirectory(dir);
+            using var stream=File.Create(Path.Combine(dir,name+".png"));
+            await pet.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,stream);
+        }
+        await Capture("P5-idle");
+        async Task WaitFrame(string clip, string segment, int index) =>
+            await Until(() => Bool(pet, $"document.querySelector('#pet').dataset.renderClip === '{clip}' && document.querySelector('#pet').dataset.renderSegment === '{segment}' && Number(document.querySelector('#pet').dataset.renderIndex) >= {index}"), clip+" "+segment+" frame "+index);
+        async Task Idle() => await Until(() => Bool(pet, "['sit','idle'].includes(document.querySelector('#pet').dataset.state) && document.querySelector('#pet').dataset.renderClip==='sit'"), "returned to idle");
+        await Command(pet,"proactive.click",new { zone="head" });
+        await WaitFrame("head_pat","once",40);
+        await Capture("P5-pat-happy");
+        await WaitFrame("head_pat","once",62);
+        await Idle();
+        foreach (var side in new[]{"right","left","right","left"})
+        {
+            await Command(pet,"proactive.click",new { zone="cheek",side });
+            await WaitFrame("poke_cheek",side,side=="right"?12:45);
+            if(side=="right")await Capture("P5-cheek-right");else await Capture("P5-cheek-left");
+            await WaitFrame("poke_cheek",side,side=="right"?31:64);
+            await Idle();
+        }
+        await Command(drawer,"character.action",new { id="greet_proactive" });
+        await WaitFrame("greeting","loop",11);
+        await Command(pet,"proactive.click");
+        await WaitFrame("greeting","ack",40);
+        await Capture("P5-wave-ack");
+        await Idle();
+        await Command(drawer,"character.action",new { id="greet_proactive" });
+        await WaitFrame("greeting","exit",60);
+        await Idle();
+        output.WriteLine("P5 idle, pat full take, left/right cheek x2, wave reply/timeout return passed.");
+        Assert.True(await Bool(pet,"document.querySelector('#pet').dataset.handoffReady === 'true' && !document.querySelector('#pet').dataset.handoffFailure"));
+    }, TimeSpan.FromMinutes(2));
+
+    private static async Task P5CPerform(StagePerformanceRoutes routes, string? action, string? emotion = null)
+    {
+        var adapter = new StageAdapterConnection("test", "Test", "1.0", "test", StageAdapterTier.L2,
+            new(true, true, true, false, null, false, false, false, true, new(true, false, false, false)), null, null);
+        var response=await routes.ExecuteAsync(new("stage.perform",JsonSerializer.SerializeToElement(new
+        { correlationId=Guid.NewGuid().ToString(),roleId="official.mash.paladin",actionId=action,emotion }),adapter),CancellationToken.None);
+        Assert.Null(response.Error);
+    }
+    private sealed class HandoffP5CPackFactAttribute : FactAttribute
+    {
+        public HandoffP5CPackFactAttribute()
+        {
+            if (!File.Exists(Environment.GetEnvironmentVariable("FGO_PET_HANDOFF_TEST_PACK")) ||
+                !Version.TryParse(HandoffPackVersion(), out var version) || version < new Version(1,0,16))
+                Skip = "Requires a P5C activity role pack.";
+        }
+    }
+
+    [HandoffP5CPackFact]
+    public Task HandoffP5C_ThinkingEntersLoopsReturnsAndPreservesStandby() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var services = new ServiceCollection().AddFgoPet([]);
+        services.AddSingleton<Func<DesktopActivity>>(() => new DesktopActivity(false, false, false, true));
+        await using var provider = services.BuildServiceProvider();
+        var result=await provider.GetRequiredService<FgoPet.Core.Packs.IPackInstaller>().InstallAsync(HandoffPackPath(),default);
+        Assert.True(result.Installed,result.Failure?.Message);
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new("official.mash.paladin","paladin",HandoffPackVersion(),"mash_kyrielight"));
+        var desktop=Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowPortrait();
+        var pet=await Web(()=>desktop.PetStageWindow,"pet-stage-r4");
+        var animation=provider.GetRequiredService<StagePerformanceRoutes>();
+        async Task Check(string js,string desc)=>await Until(()=>Bool(pet,js),desc);
+        async Task Capture(string name)
+        {
+            var dir=Path.Combine(AppContext.BaseDirectory,"handoff-review");Directory.CreateDirectory(dir);
+            using var stream=File.Create(Path.Combine(dir,name+".png"));
+            await pet.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,stream);
+        }
+        await Check("document.querySelector('#pet').dataset.handoffReady==='true' && document.querySelector('#pet').dataset.renderClip==='sit'","P5C standby");
+        await P5CPerform(animation,"thinking");
+        await Check("document.querySelector('#pet').dataset.renderClip==='thinking' && document.querySelector('#pet').dataset.renderSegment==='entry'","thinking entry");
+        await Check("document.querySelector('#pet').dataset.renderClip==='thinking' && document.querySelector('#pet').dataset.renderSegment==='loop' && +document.querySelector('#pet').dataset.renderIndex>=19","thinking hold");
+        Assert.True(await Bool(pet,"player.lastFrameMeta.head_anchor.center_px.length===2 && player.lastFrameMeta.prop_sockets.hand_socket_r.px.length===2 && player.lastFrameMeta.prop_sockets.ankle_socket_l.px.length===2"));
+        await Capture("P5C-thinking-hold");
+        await Check("document.querySelector('#pet').dataset.state==='thinking_exit' && document.querySelector('#pet').dataset.renderSegment==='exit'","thinking authored exit");
+        await Check("document.querySelector('#pet').dataset.renderClip==='sit' && document.querySelector('#pet').dataset.state==='sit'","thinking returned");
+        await P5CPerform(animation,"thinking");
+        await Check("document.querySelector('#pet').dataset.renderClip==='thinking' && document.querySelector('#pet').dataset.renderSegment==='entry' && +document.querySelector('#pet').dataset.renderIndex>=3 && +document.querySelector('#pet').dataset.renderIndex<9","thinking partial entry");
+        animation.Physical("dragged");
+        animation.Physical(null);
+        await Check("document.querySelector('#pet').dataset.state==='thinking_exit' && document.querySelector('#pet').dataset.renderSegment==='entry'","partial return reverses entry");
+        await Check("document.querySelector('#pet').dataset.renderClip==='sit'","partial return ended");
+        await Task.Delay(3000);
+        await P5CPerform(animation,"write_journal");
+        await Check("requestedAction==='write_journal' && action==='sit' && document.querySelector('#pet').dataset.renderClip==='sit'","disabled writing remains standby");
+        await Task.Delay(3050);
+        animation.LocalAction("sleep");
+        await Check("requestedAction==='sleep' && action==='sit' && document.querySelector('#pet').dataset.renderClip==='sit'","disabled sleep remains standby");
+        animation.LocalAction(null);
+        await P5CPerform(animation,"thinking");
+        await Check("document.querySelector('#pet').dataset.renderClip==='thinking' && document.querySelector('#pet').dataset.renderSegment==='loop'","thinking before physical preemption");
+        var tapTimer=Stopwatch.StartNew();
+        await Command(pet,"proactive.click",new { zone="cheek",side="left" });
+        await Check("requestedAction==='poke_cheek'","native touch preempts semantic action");
+        Assert.True(tapTimer.Elapsed<TimeSpan.FromMilliseconds(1100),"Physical input must not wait for timed semantic action.");
+        await Check("document.querySelector('#pet').dataset.renderClip==='poke_cheek' && document.querySelector('#pet').dataset.renderSegment==='left'","cheek preempts thinking");
+        await Check("document.querySelector('#pet').dataset.renderClip==='sit' && document.querySelector('#pet').dataset.state==='sit'","cheek returns to standing");
+        Assert.True(await Bool(pet,"document.querySelector('#pet').dataset.handoffReady==='true' && !document.querySelector('#pet').dataset.handoffFailure"));
+        output.WriteLine("P5C thinking entry/loop/exit, partial reverse, projected anchors and standby aliases passed.");
+    }, TimeSpan.FromMinutes(2));
+
+    private sealed class HandoffP5BPackFactAttribute : FactAttribute
+    {
+        public HandoffP5BPackFactAttribute()
+        {
+            if (!File.Exists(Environment.GetEnvironmentVariable("FGO_PET_HANDOFF_TEST_PACK")) ||
+                !Version.TryParse(HandoffPackVersion(), out var version) || version < new Version(1,0,14))
+                Skip = "Requires a P5B authored grab role pack.";
+        }
+    }
+
+    [HandoffP5BPackFact]
+    public Task HandoffP5B_GrabZonesPartialHoldLandAndNativeAnchor() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        var services = new ServiceCollection().AddFgoPet([]);
+        services.AddSingleton<Func<DesktopActivity>>(() => new DesktopActivity(false, false, false, true));
+        await using var provider = services.BuildServiceProvider();
+        var result = await provider.GetRequiredService<FgoPet.Core.Packs.IPackInstaller>().InstallAsync(HandoffPackPath(), default);
+        Assert.True(result.Installed, result.Failure?.Message);
+        provider.GetRequiredService<AppRuntime>().SetActiveRole(new("official.mash.paladin", "paladin", HandoffPackVersion(), "mash_kyrielight"));
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowPortrait();
+        var pet = await Web(() => desktop.PetStageWindow, "pet-stage-r4");
+        await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffReady === 'true' && document.querySelector('#pet').dataset.renderClip === 'sit'"), "P5B idle");
+        // Invoke the real page pointer handlers with a deterministic local pointer trace;
+        // do not change the user's OS cursor. WPF still receives the normal commands.
+        await Js(pet, """
+            (()=>{const el=document.querySelector('#pet');
+            el.setPointerCapture=()=>{};
+            // Native test window follows the real OS cursor; suppress unrelated physical
+            // mouse events in this isolated page so they cannot corrupt the synthetic trace.
+            for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture','click'])
+              el.addEventListener(type,e=>{if(e.isTrusted)e.stopImmediatePropagation()},true);
+            window.p5Begin=(x,y)=>{const r=document.querySelector('#petCanvas').getBoundingClientRect();
+            el.onpointerdown({button:0,screenX:100,screenY:100,clientX:r.x+r.width*x/512,clientY:r.y+r.height*y/512,pointerId:1});};
+            window.p5Move=(x,y)=>el.onpointermove({screenX:x,screenY:y});
+            window.p5Release=()=>el.onpointerup({type:'pointerup'});})()
+            """);
+        async Task Idle() => await Until(() => Bool(pet, "['sit','idle'].includes(document.querySelector('#pet').dataset.state) && document.querySelector('#pet').dataset.renderClip==='sit'"), "P5B return to standby");
+        async Task Capture(string name)
+        {
+            var dir=Path.Combine(AppContext.BaseDirectory,"handoff-review");Directory.CreateDirectory(dir);
+            using var stream=File.Create(Path.Combine(dir,name+".png"));
+            await pet.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,stream);
+        }
+        async Task Begin(string clip, string xy)
+        {
+            await Js(pet,$"window.p5Begin({xy});");
+            if (clip=="drag_head") await Js(pet,"window.p5Move(100,81);");
+            Assert.True(await Bool(pet,$"authoredGrab?.clipId==='{clip}'"),"Pointer zone dispatch "+clip);
+        }
+        await Begin("drag_head","250,85");
+        await Until(() => Bool(pet,"document.querySelector('#pet').dataset.renderClip==='drag_head' && document.querySelector('#pet').dataset.grabPhase==='lift'"),"small head movement");
+        await Task.Delay(700);
+        output.WriteLine(await Js(pet,"JSON.stringify({state:{...document.querySelector('#pet').dataset},pointer,dragged,grab:authoredGrab&&{phase:authoredGrab.phase,index:authoredGrab.index,width:authoredGrab.width,travel:authoredGrab.maxTravel,origin:authoredGrab.origin,last:authoredGrab.last}})"));
+        Assert.True(await Bool(pet,"authoredGrab?.phase==='lift' && authoredGrab.index < authoredGrab.spec.tracks.main.lift_end"));
+        await Capture("P5B-partial-head");
+        await Js(pet,"window.p5Release();");await Idle();
+        foreach(var take in new[]{
+            (Clip:"drag_head",Xy:"250,85",Track:"main"),
+            (Clip:"drag_collar",Xy:"250,265",Track:"up"),
+            (Clip:"drag_hand",Xy:"player.lastFrameMeta.prop_sockets.hand_socket_r.px[0],player.lastFrameMeta.prop_sockets.hand_socket_r.px[1]",Track:"right"),
+            (Clip:"drag_hand",Xy:"player.lastFrameMeta.prop_sockets.hand_socket_l.px[0],player.lastFrameMeta.prop_sockets.hand_socket_l.px[1]",Track:"left"),
+            (Clip:"drag_leg",Xy:"226,442",Track:"main")})
+        {
+            await Begin(take.Clip,take.Xy);
+            await Js(pet,"window.p5Move(100,-180);");
+            await Until(() => Bool(pet,$"document.querySelector('#pet').dataset.renderClip==='{take.Clip}' && document.querySelector('#pet').dataset.grabPhase==='hold' && document.querySelector('#pet').dataset.grabTrack==='{take.Track}'"),take.Clip+" suspended");
+            var first = int.Parse(await Js(pet,"Number(document.querySelector('#pet').dataset.renderIndex)"));
+            await Task.Delay(550);
+            Assert.True(await Bool(pet,$"document.querySelector('#pet').dataset.grabPhase==='hold' && Number(document.querySelector('#pet').dataset.renderIndex)!=={first} && document.querySelector('#pet').dataset.grabAnchor"));
+            // Freeze one pose briefly to compare a matching native offset and WebView frame.
+            await Js(pet,"authoredGrab.tickAt=performance.now()+450");
+            await Task.Delay(130);
+            var offset=(Vector)typeof(StageR4Desktop).GetField("petGrab",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(desktop)!;
+            var anchor=JsonSerializer.Deserialize<double[]>(JsonDocument.Parse(await Js(pet,"document.querySelector('#pet').dataset.grabAnchor")).RootElement.GetString()!)!;
+            Assert.True(TransientSurfacePlacement.TryReadNativeBounds(desktop.PetStageWindow!,out var bounds));
+            Assert.InRange(Math.Abs(offset.X-(.5-anchor[0])*bounds.Width),0,1.5);
+            Assert.InRange(Math.Abs(offset.Y-(.5-anchor[1])*bounds.Height),0,1.5);
+            await Js(pet,"authoredGrab.tickAt=performance.now()");
+            await Capture("P5B-"+take.Clip+"-"+take.Track);
+            if(take.Clip=="drag_collar"){
+                foreach(var direction in new[]{(X:-180,Y:-180,Name:"left"),(X:180,Y:-180,Name:"right"),(X:180,Y:180,Name:"down")}){
+                    await Task.Delay(200);await Js(pet,$"window.p5Move({direction.X},{direction.Y});");
+                    await Until(()=>Bool(pet,$"document.querySelector('#pet').dataset.grabTrack==='{direction.Name}'"),"collar "+direction.Name);
+                    await Capture("P5B-collar-"+direction.Name);
+                }
+            }
+            await Js(pet,"window.p5Release();");
+            await Until(()=>Bool(pet,"document.querySelector('#pet').dataset.state==='land' && document.querySelector('#pet').dataset.grabPhase==='land'"),take.Clip+" release");
+            if(take.Clip=="drag_leg" && Version.Parse(HandoffPackVersion()) >= new Version(1,0,15)){
+                await Until(()=>Bool(pet,"player.lastFrameMeta?.approved_fx?.id==='anger_fx' && !!player.assets.images.props.anger_fx"),"ankle anger FX");
+                await Capture("P5B-ankle-anger");
+            }
+            await Until(()=>Bool(pet,"authoredGrab && authoredGrab.releaseFrames && authoredGrab.releasePos >= authoredGrab.releaseFrames.length-2"),take.Clip+" final landing frames");
+            await Idle();
+            Assert.False((bool)typeof(StageR4Desktop).GetField("authoredPetLanding",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(desktop)!);
+        }
+        await Begin("drag_head","250,85");
+        await Js(pet,"window.p5Move(100,-180);");
+        await Until(()=>Bool(pet,"authoredGrab?.phase==='hold' && !!model.images.clips.land_dizzy"),"shake preparation");
+        for(int n=0;n<8;n++){
+            await Js(pet,$"window.p5Move({(n%2==0?250:-100)},-180);");
+            await Task.Delay(75);
+        }
+        Assert.True(await Bool(pet,"authoredGrab.shakes>=4"));
+        await Js(pet,"window.p5Release();");
+        await Until(()=>Bool(pet,"document.querySelector('#pet').dataset.renderClip==='land_dizzy' && Number(document.querySelector('#pet').dataset.renderIndex)>=8"),"shake dizziness tail");
+        await Capture("P5B-shake-dizzy");
+        await Idle();
+        Assert.True(await Bool(pet,"document.querySelector('#pet').dataset.handoffReady==='true' && !document.querySelector('#pet').dataset.handoffFailure"));
+        output.WriteLine("Partial head, four grab zones, both wrists, four collar directions, hold animation, full landing, anger FX, shake dizziness, and native grip route passed.");
+    }, TimeSpan.FromMinutes(3));
+
+    [HandoffPackFact]
+    public async Task HandoffP4_InstallerRejectsTamperedData()
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        var copy = Path.Combine(state.Root, "tampered.fgopetpack");
+        File.Copy(HandoffPackPath(), copy);
+        using (var archive = System.IO.Compression.ZipFile.Open(copy, System.IO.Compression.ZipArchiveMode.Update))
+        {
+            using var stream = archive.GetEntry("stage/handoff/flows.json")!.Open();
+            stream.Position = 0;
+            stream.WriteByte((byte)'X');
+        }
+        var result = await provider.GetRequiredService<FgoPet.Core.Packs.IPackInstaller>().InstallAsync(copy, default);
+        Assert.False(result.Installed);
+        Assert.False(Directory.Exists(Path.Combine(state.Root,"Packages","official.mash.paladin",HandoffPackVersion())));
+    }
+
+    [HandoffPackFact]
+    public Task HandoffP4_NativePackDropWaitsForDraftAndPreservesAttachments() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        try
+        {
+            var suppressed = true;
+            var services = new ServiceCollection().AddFgoPet([]);
+            services.AddSingleton<Func<DesktopActivity>>(() => new DesktopActivity(suppressed, false, false, true));
+            await using var provider = services.BuildServiceProvider();
+            var result = await provider.GetRequiredService<FgoPet.Core.Packs.IPackInstaller>().InstallAsync(HandoffPackPath(), default);
+            Assert.True(result.Installed, result.Failure?.Message);
+            provider.GetRequiredService<AppRuntime>().SetActiveRole(new("official.mash.paladin", "paladin", HandoffPackVersion(), "mash_kyrielight"));
+            var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+            desktop.ShowPortrait();
+            var channel = new AttachmentChannel();
+            var bridge = provider.GetRequiredService<CompanionStageBridge>();
+            await bridge.OnConnectedAsync(channel, default);
+            var pet = await Web(() => desktop.PetStageWindow, "pet-stage-r4");
+            await Until(() => Bool(pet, "pauseRendering && !!pet.dataset.handoffDecodedCount"), "suspended preload");
+            Assert.False(await Bool(pet, "pet.dataset.handoffReady === 'true'"));
+            suppressed = false;
+            await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffReady === 'true'"), "P4 renderer preload");
+            Assert.True(await Bool(pet, "Number(document.querySelector('#pet').dataset.handoffDecodedBytes) <= 72*1024*1024 && Number(document.querySelector('#pet').dataset.handoffDecodedCount) === 1558"));
+            Assert.True(await Bool(pet, "Number(document.querySelector('#pet').dataset.handoffFlowBytes) <= 32*1024*1024"));
+            // Whitelist rejects undeclared names and stale keys.
+            var denied = await pet.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new {
+                expression = "(async()=>{let x=await StageHost.call('character.handoff.capability');let a=await fetch('character.bundle?handoff=runtime.js&key='+x.key),b=await fetch('character.bundle?handoff=textures.bin&key='+ '0'.repeat(64));return a.status===404&&b.status===404})()",
+                awaitPromise = true, returnByValue = true
+            }));
+            Assert.True(JsonDocument.Parse(denied).RootElement.GetProperty("result").GetProperty("value").GetBoolean());
+            var native = Assert.IsType<TransparentPropWindow>(desktop.PetStageWindow);
+            // Test source is a WPF FileDrop data object. Real Explorer drag was accepted in P2.
+            var ctor = typeof(DragEventArgs).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
+            var rect = JsonDocument.Parse(await Js(pet, "JSON.stringify([document.querySelector('#pet').getBoundingClientRect().x,document.querySelector('#pet').getBoundingClientRect().y,document.querySelector('#pet').getBoundingClientRect().width,document.querySelector('#pet').getBoundingClientRect().height,innerWidth,innerHeight])")).RootElement.GetString()!;
+            var g = JsonSerializer.Deserialize<double[]>(rect)!;
+            var validRect = new Rect((g[0]+g[2]*30/256)*native.ActualWidth/g[4], (g[1]+g[3]*18/256)*native.ActualHeight/g[5],
+                g[2]*196/256*native.ActualWidth/g[4],g[3]*206/256*native.ActualHeight/g[5]);
+            var bodyRegions = typeof(StageR4Desktop).GetField("petAttachmentRegions", BindingFlags.Instance|BindingFlags.NonPublic)!;
+            Point? HitPoint() => ((Rect[])bodyRegions.GetValue(desktop)!).Select(r=>Rect.Intersect(r,validRect))
+                .Where(r=>!r.IsEmpty && r.Width>1 && r.Height>1)
+                .OrderByDescending(r=>r.Width*r.Height)
+                .Select(r=>(Point?)new Point(r.X+r.Width/2,r.Y+r.Height/2)).FirstOrDefault();
+            await Until(() => Task.FromResult(HitPoint() is not null), "actual native body hit");
+            var point = HitPoint()!.Value;
+            DragEventArgs Route(RoutedEvent evt, string file, Point? p = null)
+            {
+                var e = (DragEventArgs)ctor.Invoke(new object[] { new DataObject(DataFormats.FileDrop, new[] { file }),
+                    DragDropKeyStates.LeftMouseButton, DragDropEffects.Copy, pet, native.TranslatePoint(p ?? point, pet) });
+                e.RoutedEvent = evt;
+                pet.RaiseEvent(e);
+                return e;
+            }
+            async Task Idle() {
+                await Until(() => Bool(pet, "!document.querySelector('#pet').classList.contains('handoff-active')"), "return idle");
+                await Task.Delay(125);
+            }
+            async Task Capture(WebView2CompositionControl web, string name)
+            {
+                var review = Path.Combine(AppContext.BaseDirectory, "handoff-review");
+                Directory.CreateDirectory(review);
+                using var stream = File.Create(Path.Combine(review, name + ".png"));
+                await web.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, stream);
+            }
+            var existing = Path.Combine(state.Root, "existing.md");
+            await File.WriteAllTextAsync(existing, "existing attachment");
+            Assert.True(await desktop.ReceiveDroppedAttachmentAsync(existing));
+            var letter = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
+            await Until(() => Bool(letter, "selectedContexts.length === 1"), "existing attachment");
+            await Js(letter, "document.querySelector('#draft').value='retained draft';document.querySelector('#draft').dispatchEvent(new Event('input'));");
+            var incoming = Path.Combine(state.Root, "incoming.md");
+            await File.WriteAllTextAsync(incoming, "new test attachment");
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            desktop.BeforeDroppedAttachmentRead = _ => gate.Task;
+            // The old pack's own catch animation changes the active alpha mask. Wait until it settles.
+            await Task.Delay(1200);
+            await Until(() => Task.FromResult(HitPoint() is not null), "settled native body hit");
+            point=HitPoint()!.Value;
+            var entered=Route(DragDrop.PreviewDragEnterEvent, incoming);
+            if (entered.Effects!=DragDropEffects.Copy)
+            {
+                foreach (var name in new[]{"HandoffReady","HandoffCanHover","HandoffAvailable"})
+                    output.WriteLine("{0}: {1}",name,typeof(StageR4Desktop).GetProperty(name,BindingFlags.Instance|BindingFlags.NonPublic)?.GetValue(desktop));
+                output.WriteLine("Point {0}, region {1}, coords {2}",point,validRect,JsonSerializer.Serialize((Rect[])bodyRegions.GetValue(desktop)!));
+            }
+            Assert.Equal(DragDropEffects.Copy, entered.Effects);
+            await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffPhase === 'drag'"), "native hover");
+            var enteredAt = Stopwatch.StartNew();
+            Assert.Equal(DragDropEffects.Copy, Route(DragDrop.PreviewDropEvent, incoming).Effects);
+            await Until(() => Bool(pet, "['catch','carry','pending'].includes(document.querySelector('#pet').dataset.handoffPhase)"), "catch immediately");
+            output.WriteLine("Catch became observable in {0} ms (file read still blocked)", enteredAt.ElapsedMilliseconds);
+            try { await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffPhase === 'pending'"), "hold until attachment result"); }
+            catch
+            {
+                output.WriteLine(await Js(pet, "JSON.stringify({...document.querySelector('#pet').dataset, active:document.querySelector('#pet').classList.contains('handoff-active')})"));
+                foreach (var n in new[]{"HandoffReady","HandoffCanHover","HandoffAvailable"})output.WriteLine("{0}: {1}",n,typeof(StageR4Desktop).GetProperty(n,BindingFlags.Instance|BindingFlags.NonPublic)?.GetValue(desktop));
+                foreach (var n in new[]{"handoffActive","handoffPending","handoffCancelled","handoffResultSent"})output.WriteLine("{0}: {1}",n,typeof(StageR4Desktop).GetField(n,BindingFlags.Instance|BindingFlags.NonPublic)?.GetValue(desktop));
+                throw;
+            }
+            Assert.True(await Bool(letter, "selectedContexts.length === 1 && document.querySelector('#draft').value === 'retained draft'"));
+            Assert.Equal(JsonValueKind.Undefined, channel.Sent.ValueKind);
+            await Capture(pet, "01-pending");
+            gate.SetResult();
+            await Until(() => Bool(letter, "selectedContexts.length === 2 && selectedContexts.some(x=>x.text==='new test attachment')"), "actual draft attachment");
+            await Capture(letter, "02-draft");
+            await Idle();
+            Assert.Equal(JsonValueKind.Undefined, channel.Sent.ValueKind);
+            Assert.True(await Bool(letter, "document.querySelector('#draft').value === 'retained draft'"));
+            desktop.BeforeDroppedAttachmentRead = null;
+            // Invalid source fails after release, preserving both earlier entries.
+            var absent = Path.Combine(state.Root, "absent.md");
+            point=HitPoint()!.Value;
+            Assert.Equal(DragDropEffects.Copy, Route(DragDrop.PreviewDragEnterEvent, absent).Effects);
+            await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffPhase === 'drag'"), "invalid fixture hover");
+            Assert.Equal(DragDropEffects.Copy, Route(DragDrop.PreviewDropEvent, absent).Effects);
+            await Idle();
+            Assert.True(await Bool(letter, "selectedContexts.length === 2"));
+            // Native leave cancels before any read; no success or new attachment.
+            var readStarted = false;
+            desktop.BeforeDroppedAttachmentRead = _ => { readStarted = true; return Task.CompletedTask; };
+            point=HitPoint()!.Value;
+            Assert.Equal(DragDropEffects.Copy, Route(DragDrop.PreviewDragEnterEvent, incoming).Effects);
+            await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffPhase === 'drag'"), "cancel hover");
+            Route(DragDrop.PreviewDragLeaveEvent, incoming);
+            await Idle();
+            Assert.False(readStarted);
+            Assert.True(await Bool(letter, "selectedContexts.length === 2"));
+            // Intervening removal bumps revision and invalidates an in-flight attachment.
+            var staleGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            desktop.BeforeDroppedAttachmentRead = _ => staleGate.Task;
+            point=HitPoint()!.Value;
+            Assert.Equal(DragDropEffects.Copy, Route(DragDrop.PreviewDragEnterEvent, incoming).Effects);
+            await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffPhase === 'drag'"), "stale hover");
+            Assert.Equal(DragDropEffects.Copy, Route(DragDrop.PreviewDropEvent, incoming).Effects);
+            await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffPhase === 'pending'"), "stale pending");
+            var id = bridge.GetViewState().ActiveLetterId;
+            var selected = JsonDocument.Parse(await Js(letter, "selectedContexts[1].id")).RootElement.GetString()!;
+            await Command(letter, "letter.context.remove", new { letterId = id, kind = "file", contextId = selected });
+            staleGate.SetResult();
+            await Idle();
+            var attached = await Command(letter, "letter.attachment.state", new { letterId = id });
+            Assert.Single(attached.GetProperty("contexts").EnumerateArray());
+            Assert.Equal(JsonValueKind.Undefined, channel.Sent.ValueKind);
+            var runtime = provider.GetRequiredService<AppRuntime>();
+            runtime.SetActiveRole(new(Role, "casual", "1.0.0", "mash_kyrielight"));
+            await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffReady === 'false'"), "unrecognized role falls back");
+            runtime.SetActiveRole(new("official.mash.paladin", "paladin", HandoffPackVersion(), "mash_kyrielight"));
+            await Until(() => Bool(pet, "document.querySelector('#pet').dataset.handoffReady === 'true'"), "verified role reload");
+            output.WriteLine("Native drop, pending, success, missing file, drag leave, stale draft, no automatic send, role switching passed.");
+        }
+        finally { }
+    }, TimeSpan.FromSeconds(75));
 
     [Fact]
     public Task DialogueAttachments_WebViewSendsTwoSameNameFilesWithoutText() => StaRunner.RunAsync(async () =>
@@ -591,9 +1073,12 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
                 const render = ChibiCanvasPlayer.prototype.render;
                 const started = performance.now();
                 let frames = 0;
+                window.observedActions = {};
                 ChibiCanvasPlayer.prototype.render = function (...args) {
-                    render.apply(this, args);
                     frames++;
+                    const action = document.querySelector('#pet').dataset.state;
+                    window.observedActions[action] = (window.observedActions[action] || 0) + 1;
+                    return render.apply(this, args);
                 };
                 setTimeout(() => {
                     ChibiCanvasPlayer.prototype.render = render;
@@ -603,6 +1088,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
             """);
         await Until(() => Bool(stage, "Number.isFinite(window.observedFps)"), "render cadence");
         var fps = await Js(stage, "window.observedFps");
+        output.WriteLine(await Js(stage, "JSON.stringify(window.observedActions)"));
         Assert.InRange(double.Parse(fps, System.Globalization.CultureInfo.InvariantCulture), 4.5, 6.5);
         output.WriteLine($"Canvas renderer idle cadence: {fps} fps");
 
@@ -684,7 +1170,7 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(DeskPropKind.Settings, "settings-folio-r4", ".tabrail")]
-    [InlineData(DeskPropKind.Todo, "todo-clipboard-r4", ".empty-title-input", "#pen", ".grip")]
+    [InlineData(DeskPropKind.Todo, "todo-clipboard-r4", ".empty-title-input", "#pencil-hit", "#spring-hit")]
     [InlineData(DeskPropKind.Journal, "journal-diary-v5", "#page-left", "#clasp-close-hit")]
     [InlineData(DeskPropKind.Letter, "chat-envelope-r4", "#flap")]
     public Task Stage_native_hit_test_accepts_visible_prop_controls(
@@ -707,7 +1193,8 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
                 var result = await Js(web, $$"""
                     (() => {
                         const root = document.querySelector('#todo-overview:not([hidden])')?.shadowRoot ?? document;
-                        const rect = root.querySelector({{JsonSerializer.Serialize(selector)}})?.getBoundingClientRect();
+                        const selector = {{JsonSerializer.Serialize(selector)}};
+                        const rect = (root.querySelector(selector) ?? document.querySelector(selector))?.getBoundingClientRect();
                         return rect?.width > 0 && rect.height > 0 ? [rect.x + rect.width / 2, rect.y + rect.height / 2] : null;
                     })()
                     """);
@@ -1327,19 +1814,17 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         await Open(desk, "todo");
         var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
         await Until(() => Bool(todo, "!!document.querySelector('#todo-overview:not([hidden])')"), "Todo overview");
-        await Js(todo, "document.querySelector('#todo-overview').shadowRoot.querySelector('.grip').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('button[data-act=new]').click()");
-        await Until(() => Bool(todo, "!!document.querySelector('.title-input')"), "Todo editor");
-        await Js(todo, """
-            (() => {
-                const title = document.querySelector('.title-input');
-                title.value = 'R4 Todo';
-                title.dispatchEvent(new Event('input', { bubbles: true }));
-                document.querySelector('[data-act=priority][data-value=紧急]').click();
-                document.querySelector('[data-act=due][data-i="0"]').click();
-                document.querySelector('[data-act=write]').click();
-            })()
-            """);
-        await Until(() => Bool(todo, "document.querySelector('#content').textContent.includes('R4 Todo')"), "saved Todo display");
+        const string root = "document.querySelector('#todo-overview').shadowRoot";
+        await Js(todo, "document.querySelector('#pencil-hit').click()");
+        await Until(() => Bool(todo, root + ".activeElement?.classList.contains('empty-title-input')"), "new paper focused");
+        await Js(todo, root + ".activeElement.value='R4 Todo';" + root + ".activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true}))");
+        await Until(() => Bool(todo, root + ".querySelector('#stack').textContent.includes('R4 Todo')"), "saved Todo display");
+        await Js(todo, root + ".querySelector('#stack .paper').click()");
+        await Until(() => Bool(todo, root + ".querySelector('.detail-title')"), "new Todo detail");
+        await Js(todo, root + ".querySelector('[data-ear=mark]').click();" + root + ".querySelector('[data-mark=urgent]').click();");
+        await Until(async () => Assert.Single((await Command(todo, "todo.list")).EnumerateArray()).GetProperty("priority").GetString() == "high", "priority saved on paper");
+        await Js(todo, root + ".querySelector('[data-ear=ddl]').click();" + root + ".querySelector('[data-due=\"0\"]').click();");
+        await Until(async () => Assert.Single((await Command(todo, "todo.list")).EnumerateArray()).GetProperty("dueAtUtc").ValueKind != JsonValueKind.Null, "deadline saved on paper");
         var item = Assert.Single((await Command(todo, "todo.list")).EnumerateArray());
         Assert.Equal("high", item.GetProperty("priority").GetString());
         Assert.NotEqual(JsonValueKind.Null, item.GetProperty("dueAtUtc").ValueKind);
@@ -1351,6 +1836,36 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         var focus = await Command(desk, "focus.state");
         Assert.Equal("idle", focus.GetProperty("status").GetString());
     }, TimeSpan.FromSeconds(75));
+
+    [Fact]
+    public Task Todo_original_clip_and_pen_keep_the_same_shell_across_fold_and_paper_creation() => StaRunner.RunAsync(async () =>
+    {
+        using var state = new TestState();
+        await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+        provider.GetRequiredService<IRuntimeDatabaseMigrator>().Migrate();
+        var desktop = Assert.IsType<StageR4Desktop>(provider.GetRequiredService<IDesktopAppUi>());
+        desktop.ShowLibrary();
+        var desk = await Web(() => desktop.DrawerWindow, "desk-drawer-r4");
+        await Open(desk, "todo");
+        var todo = await Web(() => desktop.PropWindow(DeskPropKind.Todo), "todo-clipboard-r4");
+        await Until(() => Bool(todo, "document.querySelector('#frame').dataset.state === 'open'"), "Todo opens");
+        await Js(todo, "window.testTodoBoard=document.querySelector('#backboard-top');document.querySelector('#spring-hit').click()");
+        await Until(() => Bool(todo, "document.querySelector('#frame').dataset.state === 'folded'"), "original clip folds");
+        Assert.True(await Bool(todo, """
+            (()=>{const h=document.querySelector('#todo-overview');
+            return !h.hidden && h.parentElement.id==='frame' && h.shadowRoot.querySelector('.shell')===null &&
+            document.querySelector('#clip-jaw-grooved').src.endsWith('/art/layers/clip-jaw-grooved.png') &&
+            document.querySelector('#brass-pencil').src.endsWith('/art/layers/brass-pencil.png')})()
+            """));
+        await Js(todo, "document.querySelector('#pencil-hit').click()");
+        await Until(() => Bool(todo, """
+            (()=>{const h=document.querySelector('#todo-overview');
+            return document.querySelector('#frame').dataset.state==='open' &&
+            document.querySelector('#backboard-top')===window.testTodoBoard &&
+            !h.hidden && h.shadowRoot.activeElement?.matches('.empty-title-input') &&
+            document.querySelector('#frame .editor')===null})()
+            """), "original pen opens the new paper without switching shells");
+    }, TimeSpan.FromSeconds(45));
 
     [Fact]
     public Task Todo_open_by_id_returns_to_the_target_paper_beyond_the_first_stack() => StaRunner.RunAsync(async () =>
@@ -1418,12 +1933,10 @@ public sealed class StageR4DesktopWebTests(ITestOutputHelper output)
         Assert.Equal(string.Concat(Enumerable.Repeat("复习", 350)), result.GetProperty("description").GetString());
         Assert.Equal("high", result.GetProperty("priority").GetString());
         Assert.Equal(due, result.GetProperty("dueAtUtc").GetDateTimeOffset());
-        await Js(todo, root + ".querySelector('.grip').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}))");
-        await Until(() => Bool(todo, "document.querySelector('#frame button.title')"), "group row");
-        await Js(todo, "document.querySelector('#frame button.title').click()");
-        await Until(() => Bool(todo, root + ".querySelector('.detail-title')"), "paper from group");
+        await Js(todo, root + ".querySelector('#stack .paper').click()");
+        await Until(() => Bool(todo, root + ".querySelector('.detail-title')"), "reopened paper");
         await Js(todo, root + ".querySelector('.detail-return-ink').click()");
-        await Until(() => Bool(todo, "document.activeElement.matches('#frame button.title')"), "group focus");
+        await Until(() => Bool(todo, root + ".activeElement?.matches('#stack .paper.selected')"), "focus returns to the paper");
     }, TimeSpan.FromSeconds(45));
 
     [Fact]

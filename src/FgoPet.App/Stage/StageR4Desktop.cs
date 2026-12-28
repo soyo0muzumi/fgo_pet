@@ -30,7 +30,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     StageR4PreferenceStore preferences, StageRolePackData pack, IArtPackageRepository packages, IPackInstaller installer,
     IRoleActivationService activation, ICharacterSettingsStore characterSettings, ISpeechSettingsStore speech, ILogger<StageR4Desktop> log,
     Func<TrayService> createTray, IAppLifetime lifetime, IWindowTextReader windowReader,
-    BundledHermesRuntime bundledHermes, StageTodoReminders reminders) : IDesktopAppUi, IDisposable
+    BundledHermesRuntime bundledHermes, StageTodoReminders reminders, StageInteractionVoice voice,
+    Random? reactionRandom = null) : IDesktopAppUi, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly StageAdapterConnection Local = new("stage", "Mash Stage", "1", "local",
@@ -41,7 +42,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private static readonly string[] PetAssets =
     [
         "pet-stage-r4/index.html", "pet-stage-r4/stage.css", "pet-stage-r4/stage.js", "pet-stage-r4/chibi-runtime.js",
-        "pet-stage-r4/pet-interaction.js", "shared-r4/host.js", "settings-folio-r4/art/guide-chibi-mash.webp",
+        "pet-stage-r4/pet-interaction.js", "pet-stage-r4/face-track.js", "shared-r4/host.js", "settings-folio-r4/art/guide-chibi-mash.webp",
         "shared-r4/art/minis/chat-preview.png", "shared-r4/art/minis/todo-preview.png",
         "shared-r4/art/minis/focus-preview.png", "shared-r4/art/minis/journal-preview.png",
         "shared-r4/art/minis/settings-preview.png",
@@ -70,6 +71,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private TimeSpan petGrabStartedAt;
     private double petGrabLockMs;
     private bool petDragging;
+    private bool authoredPetGrab, authoredPetLanding;
     private CancellationTokenSource? fetch;
     private DeskPropKind? fetchingProp;
     private readonly HashSet<DeskPropKind> stowQueue = [];
@@ -83,8 +85,10 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private DeskPropKind? draggingProp;
     private DispatcherTimer? timer;
     private double drawerTopDip = 40;
-    private (string Action, string Emotion, string Mouth, int Priority, string Facing, string? Held) lastFrame;
+    private (string Action, string Emotion, string Mouth, int Priority, string Facing, string? Held, bool AllowFidgets) lastFrame;
     private string? lastBubble;
+    private string? lastBubbleTicket;
+    private string? lastInvitationReceipt;
     private (string Role, StageAdapterConnection? Adapter)? lastContext;
     private readonly Dictionary<DeskPropKind, (string Role, string? Backend)> journalScopes = [];
     private string? topicId;
@@ -93,8 +97,13 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private string? pendingJournalChapter;
     private string? pendingTodoId;
     private readonly PersonalCompanionship companionship = new();
+    internal StageRestCycle Rest { get; } = new();
+    private RestGoal lastRest;
     private TimeSpan nextMonitorCheck;
     private TimeSpan actionUntil;
+    private string? tapSide;
+    private TimeSpan AuthoredActionDuration(string clip, string segment, int fallback) =>
+        TimeSpan.FromMilliseconds(pack.AuthoredActionDurationMs(runtime.ActiveRole, clip, segment) ?? fallback);
     private TimeSpan nextGate;
     private TimeSpan nextJournalFlag;
     private bool journalUnread;
@@ -165,12 +174,16 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     private void HideStage()
     {
+        Rest.Reset();
+        SilenceReactions();
+        ResetHandoff("hidden");
         if (PersonalDesktop.Enabled)
         {
+            companionship.Reset();
             proactive.SetPrivacyHidden(true);
             performance.SetPrivacyHidden(true);
         }
-        propSound?.Close();
+        StopPropSound();
         stowQueue.Clear();
         CancelFetch();
         EndDrawerDrag();
@@ -189,6 +202,15 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             if (!drawer.IsVisible) { drawer.Show(); petStage?.Show(); RevealStageProps(); Dock(); }
             return;
         }
+        PreparePropSounds();
+        voice.LibraryChanged += VoiceLibraryChanged;
+        routes.LocalFocusStarted += BindLocalFocus;
+        routes.LocalTodoCompleted += CelebrateLocalTodo;
+        proactive.LocalFocusSignal += FocusTransition;
+        proactive.TransferBusy = () => handoffActive || fetchAction is not null || elapsed.Elapsed < attachmentCatchUntil;
+        proactive.TracePresentation = (ticket, phase) =>
+            log.LogInformation("Stage invitation {TimeUtc} {Receipt} {Phase}", DateTimeOffset.UtcNow, ticket[..12], phase);
+        voice.Select(runtime.ActiveRole, preferences.Current.InteractionVoiceEnabled);
         drawerTopDip = preferences.Current.DrawerTopDip;
         manager = new(dispatcher);
         drawer = (DeskDrawerWindow)Create(null, Drawer);
@@ -227,6 +249,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         petHome = Center(petStage);
         lifetime.AttachPetWindow(petStage);
         bridge.TurnEvent += OnTurn;
+        if (PersonalDesktop.Enabled) performance.Express = ExpressAsync;
         timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Background, Tick, dispatcher);
         timer.Start();
         if (runtime.ActiveRole is null) _ = RestoreStageRole(shutdown.Token);
@@ -263,7 +286,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             ? SettingsWebRootFactory.CreateStageFolio(policy, assets, profile, Handler, manager!.WebEnvironments)
             : WebView2SurfaceHost.CreateDraggableComposition(policy, assets, profile, Handler,
                 environmentPool: manager!.WebEnvironments, diagnostics: isPet ? code => LogStage("webview", code) : null,
-                localJsonResource: isPet ? ("character.bundle", ReadCharacterBundle, PetAssets) : null);
+                localJsonResource: isPet ? ("character.bundle", ReadCharacterBundle, [..PetAssets, ..HandoffAssets]) : null);
         window = kind is null && !isPet ? new DeskDrawerWindow(host) : new TransparentPropWindow(host);
         if (isPet) EnablePetAttachmentDrop(window);
         window.Title = kind switch
@@ -297,6 +320,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             if (isPet)
             {
                 lastFrame = default;
+                hasThinkingClip = null;
                 PublishBubble();
                 PublishReport();
                 PublishPetPreferences();
@@ -326,6 +350,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private void Open(DeskPropKind kind, double? dropScreenX = null, double? dropScreenY = null,
         string initialState = "open")
     {
+        var report = kind == DeskPropKind.Letter && initialState == "open" && HasPendingReport &&
+            pack.HasLetterMotions(runtime.ActiveRole) ? pending : null;
         stowQueue.Remove(kind);
         if (fetchingProp == kind) CancelFetch();
         if (journalScopes.TryGetValue(kind, out var scope) && scope != bridge.DiaryScope())
@@ -373,6 +399,13 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             if (drop is { } center) MoveCenter(window, center, screen.WorkingArea);
         }
         window.Activate();
+        if (report is not null && ReferenceEquals(report, pending) && window.IsVisible)
+        {
+            // Opening a question retires only its desktop signal. It does
+            // not answer the request, grant an approval or clear the draft.
+            letterOffer.Opened(report);
+            shelvedReport = report.RequestId;
+        }
         Host(kind)?.PostEvent(new { type = "prop.visibility", visible = true });
         PublishOpen(kind);
         PublishOccupancy();
@@ -655,6 +688,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     }
 
     private bool HasPendingReport => pending is { } request && request.RequestId != shelvedReport &&
+        (!PersonalDesktop.Enabled || (ActivePersonalTurn && request.RunId == run && request.Expires > DateTimeOffset.UtcNow)) &&
         open.GetValueOrDefault(DeskPropKind.Letter)?.IsVisible != true;
 
     private bool HasReport => proactive.Bubble is not null || HasPendingReport;
@@ -665,7 +699,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         PetHost?.PostEvent(new { type = "character.report", visible = reportVisible });
     }
 
-    private bool CanFetch => petStage?.IsVisible == true && fetch is null && petGrab is null && !HasReport;
+    private bool CanFetch => petStage?.IsVisible == true && fetch is null && petGrab is null && !HasReport && !handoffActive;
 
     // Use native desktop coordinates throughout the route, including monitors with a negative origin.
     private async Task FetchAndStowProp(DeskPropKind kind, Point propCenter)
@@ -769,6 +803,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     private void GrabPet(double? targetOffsetDipX = null, double? targetOffsetDipY = null, double? anchorLockMs = null)
     {
+        StopDialogue();
+        authoredPetGrab = authoredPetLanding = false;
         CancelFetch();
         if (PersonalDesktop.Enabled && petStage is { } stage &&
             targetOffsetDipX is >= 0 and <= 1 && targetOffsetDipY is >= 0 and <= 1 &&
@@ -801,9 +837,24 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         SyncTimerCadence();
     }
 
-    private void MovePet()
+    private void GrabAuthoredPet(string? zone)
+    {
+        GrabPet();
+        authoredPetGrab = petGrab is not null;
+        grabbedZone = zone;
+    }
+
+    private void MovePet(JsonElement data = default)
     {
         if (petStage is null || petGrab is not { } offset || !GetCursorPos(out var cursor)) return;
+        if (authoredPetGrab && DoubleField(data, "x") is { } ax && DoubleField(data, "y") is { } ay &&
+            double.IsFinite(ax) && double.IsFinite(ay) && ax is >= 0 and <= 1 && ay is >= 0 and <= 1 &&
+            TransientSurfacePlacement.TryReadNativeBounds(petStage, out var authoredBounds))
+        {
+            // Fractions refer to the real WebView viewport, not to a guessed DIP or DPI.
+            petGrab = offset = new Vector((0.5 - ax) * authoredBounds.Width, (0.5 - ay) * authoredBounds.Height);
+            petGrabStart = petGrabTarget = null;
+        }
         if (petGrabStart is { } start && petGrabTarget is { } target)
         {
             if (!petDragging) petGrabStartedAt = elapsed.Elapsed;
@@ -827,7 +878,20 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         var center = new Point(cursor.X, cursor.Y) + offset;
         var dx = center.X - Center(petStage).X;
         if (Math.Abs(dx) > 1) facing = dx < 0 ? "left" : "right";
-        if (!petDragging) performance.Physical("dragged");
+        if (!petDragging)
+        {
+            reaction.Reset();
+            draggedWhileSpeaking = voice.Reading;
+            performance.Physical("dragged");
+            if (authoredPetGrab && FullInteractions && !draggedWhileSpeaking &&
+                (reactionRandom ?? Random.Shared).NextDouble() < .6)
+                ArmReaction(grabbedZone switch
+                {
+                    "hand" or "leg" => "lift_limb",
+                    "collar" or "torso" when (reactionRandom ?? Random.Shared).NextDouble() >= .5 => "lift_limb",
+                    _ => "lift_head"
+                });
+        }
         petDragging = true;
         actionUntil = TimeSpan.Zero;
         MoveCenter(petStage, center);
@@ -836,10 +900,59 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     private void ReleasePet(JsonElement data = default)
     {
+        bool Flag(string key) => data.ValueKind == JsonValueKind.Object &&
+            data.TryGetProperty(key, out var flag) && flag.ValueKind == JsonValueKind.True;
+        if (authoredPetLanding && Flag("finished"))
+        {
+            FinishAuthoredLanding();
+            performance.Physical(null);
+            actionUntil = TimeSpan.Zero;
+            SyncTimerCadence();
+            return;
+        }
+        if (authoredPetLanding && data.ValueKind == JsonValueKind.Undefined)
+        {
+            authoredPetLanding = false;
+            performance.Physical(null);
+            actionUntil = TimeSpan.Zero;
+        }
+        var authored = authoredPetGrab;
+        authoredPetGrab = false;
         petGrab = null;
         petGrabStart = petGrabTarget = null;
         if (!petDragging || petStage is null) return;
         petDragging = false;
+        if (authored)
+        {
+            if (Flag("cancelled") || !Flag("authored"))
+            {
+                authoredPetLanding = false;
+                performance.Physical(null);
+                actionUntil = TimeSpan.Zero;
+                FinishAuthoredLanding();
+                SyncTimerCadence();
+                return;
+            }
+            if (DoubleField(data, "settleX") is { } sx && DoubleField(data, "settleY") is { } sy &&
+                double.IsFinite(sx) && double.IsFinite(sy) && Math.Abs(sx) <= .85 && Math.Abs(sy) <= .85 &&
+                TransientSurfacePlacement.TryReadNativeBounds(petStage, out var grabBounds))
+                MoveCenter(petStage, Center(petStage) + new Vector(sx * grabBounds.Width, sy * grabBounds.Height));
+            authoredPetLanding = true;
+            performance.Physical("land");
+            if (!Flag("partial") && !draggedWhileSpeaking)
+            {
+                if (FullInteractions && (Flag("dizzy") || grabbedZone == "leg"))
+                    ArmReaction("land_dizzy");
+                else if (Flag("completeLanding") && !Flag("dizzy"))
+                    ArmReaction(FullInteractions && grabbedZone is "hand" or "collar" or "torso"
+                        ? "land_quick" : "land");
+            }
+            // Completion arrives after the last actual rendered frame. Bound the fail-safe.
+            var ms = DoubleField(data, "durationMs") ?? 1500;
+            actionUntil = elapsed.Elapsed + TimeSpan.FromMilliseconds(Math.Clamp(double.IsFinite(ms) ? ms : 1500, 100, 12000) + 1600);
+            SyncTimerCadence();
+            return;
+        }
         bool Flagged(string key) => PersonalDesktop.Enabled && data.ValueKind == JsonValueKind.Object &&
             data.TryGetProperty(key, out var flag) && flag.ValueKind == JsonValueKind.True;
         var grounded = Flagged("grounded");
@@ -854,14 +967,27 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 new((int)Math.Round(petHome.X), (int)Math.Round(petHome.Y))))
             LogStage("position", "STAGE_POSITION_UNSAVED");
         performance.Physical(grounded ? null : "land");
+        if (Flag("completeLanding") && !grounded && !partial && !Flag("dizzy") && !Flag("cancelled") && !draggedWhileSpeaking)
+            ArmReaction("land");
         var duration = !PersonalDesktop.Enabled ? 1450 : Flagged("ankle") ? 7100 : Flagged("dizzy") ? 2750 : partial ? 260 : 1550;
         actionUntil = grounded ? TimeSpan.Zero : elapsed.Elapsed + TimeSpan.FromMilliseconds(duration);
         SyncTimerCadence();
     }
 
+    private void FinishAuthoredLanding()
+    {
+        authoredPetLanding = false;
+        if (petStage is not { IsClosed: false } stage) return;
+        if (PersonalDesktop.Enabled) KeepPetVisible();
+        petHome = Center(stage);
+        if (PersonalDesktop.Enabled && !PersonalDesktop.SavePoint(paths.StorageRoot,
+                new((int)Math.Round(petHome.X), (int)Math.Round(petHome.Y))))
+            LogStage("position", "STAGE_POSITION_UNSAVED");
+    }
+
     private void KeepPetVisible()
     {
-        if (petStage is not { IsVisible: true } stage || petDragging || petGrab is not null ||
+        if (petStage is not { IsVisible: true } stage || petDragging || petGrab is not null || authoredPetLanding ||
             fetchingProp is not null || !TransientSurfacePlacement.TryReadNativeBounds(stage, out var bounds)) return;
         var area = Screen.FromRectangle(new(bounds.X, bounds.Y, bounds.Width, bounds.Height)).WorkingArea;
         var point = PersonalCompanionship.Clamp(bounds.X, bounds.Y, bounds.Width, bounds.Height, area);
@@ -878,8 +1004,11 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     private void PublishBubble()
     {
-        lastBubble = proactive.Bubble?.ProactiveId;
-        PetHost?.PostEvent(new { type = "proactive.bubble", id = lastBubble, text = proactive.Bubble?.Text });
+        var bubble = proactive.Bubble;
+        lastBubble = bubble?.ProactiveId;
+        var text = StageProactiveRoutes.BubblePreview(bubble, PersonalDesktop.Enabled);
+        lastBubbleTicket = proactive.BubbleTicket;
+        PetHost?.PostEvent(new { type = "proactive.bubble", id = lastBubble, text, receipt = lastBubbleTicket });
     }
 
     private void PublishReminder() =>
@@ -893,6 +1022,14 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     private async Task<byte[]?> ReadCharacterBundle(string query, CancellationToken token)
     {
+        if (query.StartsWith("?handoff=", StringComparison.Ordinal))
+        {
+            var parts = query[9..].Split("&key=", StringSplitOptions.None);
+            if (parts.Length != 2 || parts[1].Length != 64 || !parts[1].All(Uri.IsHexDigit)) return null;
+            var assetRole = runtime.ActiveRole;
+            var asset = await Task.Run(() => pack.ReadHandoff(assetRole, parts[0], parts[1]), token);
+            return runtime.ActiveRole == assetRole ? asset : null;
+        }
         var clip = query.StartsWith("?clip=", StringComparison.Ordinal) ? query[6..] : null;
         if (query.Length > 0 && (clip is null || clip.Length is < 1 or > 32 ||
             clip.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))) return null;
@@ -989,12 +1126,14 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     private void Tick(object? sender, EventArgs args)
     {
         var now = elapsed.Elapsed;
+        RefreshPropSound();
         if (actionUntil != TimeSpan.Zero && now >= actionUntil)
         {
+            if (authoredPetLanding) FinishAuthoredLanding();
             if (performance.Snapshot.ActionId == "greet_proactive")
             {
                 performance.LocalAction("greet_exit");
-                actionUntil = now + TimeSpan.FromMilliseconds(1500);
+                actionUntil = now + AuthoredActionDuration("greeting", "exit", 1500);
             }
             else
             {
@@ -1012,6 +1151,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             {
                 var hadBeenPaused = rendererPaused;
                 rendererPaused = paused;
+                if (paused) { ResetHandoff("suspended"); SilenceReactions(); StopPropSound(); }
                 PetHost?.PostEvent(new { type = "character.suspend", suspended = paused });
                 if (!PersonalDesktop.Enabled && hadBeenPaused && !paused && !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
                 {
@@ -1024,22 +1164,38 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 nextMonitorCheck = now + TimeSpan.FromSeconds(2);
                 KeepPetVisible();
             }
-            if (!PersonalDesktop.Enabled && !paused && proactive.JustResumed && !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
+            if (!PersonalDesktop.Enabled && Rest.Goal == RestGoal.Stand && !paused && proactive.JustResumed &&
+                !routes.FocusInProgress && !HasReport && !preferences.Current.ReduceMotion)
             {
                 performance.LocalAction("greet_proactive");
                 actionUntil = now + TimeSpan.FromMilliseconds(3500);
             }
             TickInteraction();
             var role = runtime.ActiveRole;
+            voice.Select(role, preferences.Current.InteractionVoiceEnabled);
+            if (voice.Playing && !VoiceAllowedFor(voice.CurrentClip == "M29")) SilenceReactions();
             var key = (role is null ? "" : $"{role.PackageId}/{role.PackageVersion}/{role.AppearanceId}", bridge.ConnectedAdapter);
-            if (lastContext != key)
+            if (lastContext != key || (PersonalDesktop.Enabled && !ReferenceEquals(lastContext?.Adapter, key.Item2)))
             {
+                companionship.Reset();
+                Rest.Reset();
+                // A new connection may already have started its first turn between two gate ticks.
+                SilenceReactions();
+                StopPropSound();
+                if (!ActivePersonalTurn)
+                {
+                    InvalidateExpression("stale_turn");
+                    if (PersonalDesktop.Enabled) run = null;
+                }
+                invitationSelection = null;
                 foreach (var (kind, scope) in journalScopes.ToArray())
                     if (scope != bridge.DiaryScope()) open.GetValueOrDefault(kind)?.Close();
                 if (lastContext?.Role != key.Item1)
                 {
+                    localFocus = null;
+                    ResetHandoff("role-changed");
                     topicId = proactiveLetter = null;
-                    run = null;
+                    if (!PersonalDesktop.Enabled) run = null;
                 }
                 if (!bridge.IsConnected) run = null;
                 if (fileDeliveryDraft is { } draft && !ReferenceEquals(draft.Adapter, bridge.ConnectedAdapter))
@@ -1047,10 +1203,12 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 lastContext = key;
                 foreach (var window in open.Values)
                     if (window.Content is WebView2SurfaceHost host) host.PostEvent(new { type = "stage.changed" });
+                hasThinkingClip = null;
                 PetHost?.PostEvent(new { type = "character.changed" });
                 PublishPetPreview();
             }
-            if (proactive.Bubble?.ProactiveId != lastBubble) PublishBubble();
+            if (proactive.Bubble?.ProactiveId != lastBubble || proactive.BubbleTicket != lastBubbleTicket)
+                PublishBubble();
             if (HasPendingReport != reportVisible) PublishReport();
         }
         if (now >= nextJournalFlag)
@@ -1088,7 +1246,13 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 return traySent || PetHost is not null;
             });
         }
-        var snapshot = performance.Snapshot;
+        var snapshot = performance.Expressions.Check();
+        // While this handoff owns the attachment read, choosingLetterImage is expected.
+        // Only external preemption (rather than the in-flight read itself) cancels it.
+        if (handoffActive && (!HandoffReady || HasReport || petDragging || fetchAction is not null ||
+            run is not null || pending is not null || !bridge.IsConnected ||
+            (!handoffPending && !handoffResultSent && !CanReceiveAttachmentDrop())))
+            ResetHandoff("foreground-priority");
         if (HasReport) CancelFetch();
         if (CanFetch && stowQueue.Count > 0)
         {
@@ -1097,28 +1261,123 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             StowProp(next);
         }
         var projected = StageR4Projection.Action(snapshot);
-        var receiving = now < attachmentCatchUntil && projected is not ("dragged" or "land") && !HasReport;
+        var receiving = !handoffActive && now < attachmentCatchUntil && projected is not ("dragged" or "land") && !HasReport;
+        var invitation = proactive.Bubble;
+        var letterState = invitation is not null ? PersonalLetterState.Invitation
+            : HasPendingReport ? PersonalLetterState.Report
+            : pending is not null ? PersonalLetterState.Waiting : PersonalLetterState.None;
         var foreground = projected is "dragged" or "land" ? projected
-            : HasReport ? "holding_letter" : receiving ? "catch" : fetchAction;
+            : !PersonalDesktop.Enabled && HasReport ? "holding_letter"
+            : receiving ? "catch" : fetchAction;
+        CheckDialogue(invitation, foreground);
+        var daily = pack.HasDailyMotions(runtime.ActiveRole);
+        var social = daily && pack.HasLetterMotions(runtime.ActiveRole);
         var action = PersonalDesktop.Enabled
             ? companionship.Project(now, foreground ?? (projected == "holding_letter" ? "idle" : projected),
-                routes.FocusInProgress, run is not null, proactive.QuietForMotion, rendererPaused, preferences.Current.ReduceMotion)
+                routes.FocusInProgress, ActivePersonalTurn, proactive.QuietForMotion, rendererPaused,
+                preferences.Current.ReduceMotion, letterState, proactive.RecentlyUsedDesktop || proactive.JustResumed,
+                daily, performance.Expressions.RestAfterGesture(run))
             : foreground ?? (projected is "idle" or "holding_letter"
                 ? routes.FocusInProgress && !preferences.Current.ReduceMotion ? "write_journal"
                     : run is not null && !preferences.Current.ReduceMotion ? "thinking"
                     : DateTime.Now.Hour is >= 23 or < 5 ? "sleep" : "sit"
                 : projected);
+        if (social && !PersonalDesktop.Enabled && letterState == PersonalLetterState.Waiting &&
+            action == "thinking" && projected is "idle" or "holding_letter")
+            action = "sit";
+        var opening = letterOffer.Opening(invitation, now,
+            PersonalDesktop.Enabled && social && action == "holding_letter" && !ActivePersonalTurn &&
+            !handoffActive && !petDragging && !authoredPetLanding && !proactive.HasNarration &&
+            !voice.Reading && activeReminder is null && pending is null && foreground is null &&
+            Rest.Goal == RestGoal.Stand);
+        if (opening is not null) action = opening;
         var held = fetchingProp is { } prop && fetchAction is "catch" or "run" or "walk-drawer" &&
             open.GetValueOrDefault(prop)?.IsVisible != true ? PropName(prop) : receiving ? "carrier" : null;
         var emotion = PersonalDesktop.Enabled && (proactive.QuietForMotion || routes.FocusInProgress)
             ? "neutral" : snapshot.Intent?.Emotion ?? "neutral";
+        if (social && (action == "holding_letter" || opening is not null) && invitation?.Emotion is
+            "happy" or "shy" or "surprised" or "serious" or "sleepy")
+            emotion = invitation.Emotion;
+        var restful = social && pack.HasRestMotions(runtime.ActiveRole);
+        var canRest = restful && proactive.ActivityAvailable && !rendererPaused && !preferences.Current.ReduceMotion &&
+            !proactive.QuietForMotion && !routes.FocusInProgress && !ActivePersonalTurn && run is null &&
+            !handoffActive && !petDragging && !authoredPetLanding && foreground is null &&
+            action is "idle" or "sit" or "sleep" && letterState == PersonalLetterState.None &&
+            activeReminder is null && !voice.Reading && snapshot.MouthLevel <= 0;
+        Rest.Update(now, canRest, proactive.RecentlyUsedDesktop || proactive.JustResumed);
+        var resting = Rest.Goal != RestGoal.Stand;
+        if (resting) emotion = "neutral";
+        // The player uses the ordinary return-to-stand path to finish a thinking gesture.
+        var allowFidgets = !resting && (!PersonalDesktop.Enabled || companionship.AllowFidgets ||
+            (opening == "sit" && invitation?.ActionId == "thinking")) && !handoffActive &&
+            activeReminder is null && !routes.FocusInProgress && !rendererPaused && !proactive.QuietForMotion;
+        var item = social ? (object?)invitation ?? (HasPendingReport ? pending : null) : null;
+        var startingLetter = letterOffer.Update(item, action == "holding_letter");
+        var releaseLetter = social ? letterOffer.Release : PersonalDesktop.Enabled && companionship.ReleaseLetter;
+        // A completed turn may nod silently. Only explicit local/semantic acts
+        // can speak, and the player still needs to acknowledge the exact pose.
+        // The personal expression owns its own optional audio. A silent choice must
+        // also suppress the legacy nod, thinking, wave and random face sounds.
+        var personalExpression = PersonalDesktop.Enabled && ContactSounds && performance.Expressions.Tracking is not null;
+        if (personalExpression && !startingLetter)
+        {
+            observedIntent = snapshot.Intent;
+            if (reaction.Action is "nod" or "thinking" or "greet_proactive" or "happy" or "shy" or "surprised")
+                reaction.Reset();
+        }
+        else if (social) SocialReaction(snapshot.Intent, action, emotion, startingLetter);
+        if (lastRest != Rest.Goal)
+        {
+            if (Rest.Goal == RestGoal.Peek) ArmReaction("rest_wake");
+            if (Rest.GreetOnWake) ArmReaction("rest_stand");
+            LogStage("rest.transition", $"STAGE_REST_{Rest.Goal.ToString().ToUpperInvariant()}");
+        }
+        if (daily && !personalExpression && opening is null && action != lastFrame.Action && action == projected && action is "nod" or "thinking" &&
+            (!social || !performance.HasNarration(snapshot.Intent)))
+            ArmReaction(action);
+        if (voice.Playing && voice.CurrentClip == "M35" && action is "sit" or "idle" or "sleep")
+            emotion = "happy";
         var frame = (action, emotion,
-            StageR4Projection.Mouth(snapshot.MouthLevel), (int)snapshot.Priority, facing, held);
+            StageR4Projection.Mouth(voice.Speaking ? voice.Mouth : snapshot.MouthLevel), (int)snapshot.Priority, facing, held, allowFidgets);
         SyncTimerCadence(now, snapshot.MouthLevel);
-        if (frame == lastFrame) return;
+        if (PersonalDesktop.Enabled)
+            observationSample = (runtime.ActiveRole, bridge.ConnectedAdapter, now);
+        var expressionId = performance.Expressions.FrameId;
+        var expression = performance.Expressions.Tracking;
+        var working = routes.FocusInProgress && !preferences.Current.ReduceMotion && !rendererPaused;
+        if (reaction.Action is { } expected && !(expected switch
+            {
+                "focus_exit" => !working && action is "idle" or "sit" or "sleep" && !handoffActive,
+                "focus_enter" => working && localFocus is not null && !handoffActive && !petDragging,
+                "lift_head" or "lift_limb" => petDragging && authoredPetGrab && action == "dragged",
+                "land_quick" or "land_dizzy" => authoredPetLanding && action == "land",
+                "caught" => action is "peek_side" or "sit" or "idle" or "sleep",
+                "rest_wake" => Rest.Goal == RestGoal.Peek,
+                "rest_stand" => Rest.GreetOnWake && canRest,
+                "invitation" or "question" => action == "holding_letter" && ReferenceEquals(item, reactionItem),
+                "happy" or "shy" or "surprised" => !resting && emotion == expected && action is "idle" or "sit" or "sleep",
+                _ => expected == action
+            }))
+            reaction.Reset();
+        if (reaction.Id is null) reactionItem = null;
+        var speaking = voice.Speaking || snapshot.MouthLevel > 0;
+        var invitationReceipt = action == "holding_letter" && invitation is not null ? proactive.BubbleTicket : null;
+        if (frame == lastFrame && lastRest == Rest.Goal && expressionId == lastExpressionFrame &&
+            expression == lastTracking && invitationReceipt == lastInvitationReceipt && !releaseLetter &&
+            lastReactionId == reaction.Id && speaking == lastSpeaking && working == lastWorking) return;
+        lastWorking = working;
+        lastReactionId = reaction.Id;
+        lastSpeaking = speaking;
+        lastExpressionFrame = expressionId;
+        lastTracking = expression;
+        lastInvitationReceipt = invitationReceipt;
         lastFrame = frame;
-        PetHost?.PostEvent(new { type = "character.frame", action = frame.Item1, emotion = frame.Item2,
-            mouth = frame.Item3, priority = frame.Item4, facing, held });
+        lastRest = Rest.Goal;
+        PetHost?.PostEvent(new { type = "character.frame", expressionId, expression, allowFidgets, releaseLetter, resumeLetter = letterOffer.Resume,
+            restGoal = lastRest.ToString(), invitationReceipt,
+            reactionId = reaction.Id, reactionAction = reaction.Action, speaking, working,
+            action = frame.Item1, emotion = frame.Item2,
+            mouth = frame.Item3, priority = frame.Item4, facing, held, tapSide = action == "poke_cheek" ? tapSide : null });
     }
 
     private void SyncTimerCadence(TimeSpan? now = null, double? mouthLevel = null)
@@ -1126,8 +1385,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         if (timer is null) return;
         var current = now ?? elapsed.Elapsed;
         var active = petDragging || fetchingProp is not null || stowQueue.Count > 0 ||
-            actionUntil != TimeSpan.Zero || run is not null || current < attachmentCatchUntil ||
-            (mouthLevel ?? performance.Snapshot.MouthLevel) > 0;
+            actionUntil != TimeSpan.Zero || run is not null || handoffActive || current < attachmentCatchUntil ||
+            voice.Playing || (mouthLevel ?? performance.Snapshot.MouthLevel) > 0;
         var desired = TimeSpan.FromMilliseconds(active ? 33 : 250);
         if (timer.Interval != desired) timer.Interval = desired;
     }
@@ -1158,8 +1417,20 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         dispatcher.VerifyAccess();
         if (disposed) return;
         disposed = true;
+        voice.LibraryChanged -= VoiceLibraryChanged;
+        routes.LocalFocusStarted -= BindLocalFocus;
+        routes.LocalTodoCompleted -= CelebrateLocalTodo;
+        proactive.LocalFocusSignal -= FocusTransition;
+        proactive.TransferBusy = null;
+        proactive.TracePresentation = null;
+        SilenceReactions();
+        performance.Express = null;
+        performance.Expressions.Stop("closed");
         DisposeVisibility();
-        propSound?.Close();
+        StopPropSound();
+        foreach (var effect in effects.Values) effect.Close();
+        effects.Clear();
+        readyEffects.Clear();
         ClearLetterAttachments();
         ReleaseSentLetterAttachments(_ => true);
         shutdown.Cancel();

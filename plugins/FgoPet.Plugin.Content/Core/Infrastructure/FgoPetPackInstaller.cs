@@ -166,7 +166,8 @@ public sealed class FgoPetPackInstaller : IPackInstaller
             }
 
             var allowedExtension = isDirectory
-                || _policy.AllowedExtensions.Contains(Path.GetExtension(key).ToLowerInvariant());
+                || _policy.AllowedExtensions.Contains(Path.GetExtension(key).ToLowerInvariant())
+                || key is "stage/handoff/textures.bin" or "stage/handoff/flows.gz";
             if (!allowedExtension)
             {
                 failure = Failed(PackErrorCode.PackageArchiveInvalid, $"不允许的文件类型: {entry.FullName}");
@@ -350,12 +351,15 @@ public sealed class FgoPetPackInstaller : IPackInstaller
             }
         }
 
+        if (manifest.Stage?.Handoff is null && manifest.Files.Any(x => x.StartsWith("stage/handoff/", StringComparison.Ordinal)))
+            return Failed(PackErrorCode.ManifestMalformed, "Undeclared handoff data.", "package.json");
         if (manifest.Stage is { } stage)
         {
             try
             {
                 foreach (var sticker in stage.Stickers)
                     StagePackAssets.ValidatePng(StagePackAssets.ReadVerified(fullRoot, sticker.Image, 512 * 1024));
+                stage.Handoff?.Verify(fullRoot);
                 if (stage.Chibi is { } chibi)
                 {
                     _ = StagePackAssets.OpenChibiIndex(fullRoot, chibi);

@@ -43,6 +43,13 @@ public sealed class StageAnimationCoordinator(TimeProvider? time = null)
         }
     }
 
+    // An expired render wait must never revoke a newer intent, including an equal-valued one.
+    public void CancelPerformance(StagePerformanceIntent expected)
+    {
+        lock (gate)
+            if (ReferenceEquals(intent, expected)) intent = null;
+    }
+
     public static bool IsSupported(StagePerformanceIntent candidate) =>
         (candidate.ActionId is not null || candidate.Emotion is not null || candidate.LookAt is not null || candidate.Posture is not null) &&
         (candidate.ActionId is not { } action || SemanticActions.Contains(action)) &&

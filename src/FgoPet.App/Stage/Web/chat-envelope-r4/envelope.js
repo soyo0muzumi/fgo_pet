@@ -66,9 +66,6 @@ function draw(options = {}) {
   const viewed = $('#zoomModalBody').dataset.attachment;
   if (viewed && (viewed !== book.id || !state.caps.adapter?.capabilities?.managedAttachments)) closeZoom();
   $('#letterBody').replaceChildren(...buildLetterNodes(book, options));
-  if (options.reset) pageEl.scrollTop = 0;
-  else if (options.stream || nearBottom) pageEl.scrollTop = pageEl.scrollHeight;
-  updateScrollBookmark();
 
   const active = current();
   if (field.value !== active.draft) field.value = active.draft;
@@ -90,8 +87,11 @@ function draw(options = {}) {
   }
   const banner = $('#tierBanner');
   banner.hidden = isViewing || state.caps.canSendLetter;
+  const offline = state.caps.personalDesktopEnabled
+    ? '尚未连接到 Hermes，请检查网关。草稿会保留在本机。'
+    : '草稿会留在本机，连接后可寄信。';
   banner.replaceChildren(
-    document.createTextNode(isOffline() ? '草稿会留在本机，连接后可寄信。' : '当前服务暂时无法寄信。'),
+    document.createTextNode(isOffline() ? offline : '当前服务暂时无法寄信。'),
     action('去书房连接 ↗', 'connect', 'btn-outline')
   );
   const sendButton = $('#send');
@@ -104,6 +104,9 @@ function draw(options = {}) {
 
   renderImageTray();
   renderAttachmentProgress(active);
+  if (options.reset) pageEl.scrollTop = 0;
+  else if (options.stream || nearBottom) pageEl.scrollTop = pageEl.scrollHeight;
+  updateScrollBookmark();
   renderPager(book);
   syncApprovalTimer();
   StageHost.refreshRegions?.();

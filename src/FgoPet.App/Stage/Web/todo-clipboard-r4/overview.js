@@ -3,14 +3,12 @@ function mountTodoOverview(controller) {
   const host = document.createElement('section');
   host.id = 'todo-overview';
   host.hidden = true;
-  document.body.append(host);
+  const frame=document.querySelector('#frame');
+  frame.append(host);
   const root = host.attachShadow({mode:'open'});
   root.innerHTML = `<link rel="stylesheet" href="overview.css"><link rel="stylesheet" href="detail.css"><link rel="stylesheet" href="slips.css">
   <div class="stage-wrap" id="wrap">
-    <div class="stage" id="stage">
-      <!-- Z0: Clipboard Shell (cleaned around brass pen) -->
-      <img class="shell" src="layers/shell/shell-overview.png" alt="">
-      <img class="shell detail-shell" src="layers/shell/shell-detail.png" alt="">
+    <div class="stage" id="stage" data-folded="true">
       <section class="detail-area" id="detail" aria-label="单张任务纸" hidden></section>
       <!-- Z2: Cream Backing Pad -->
       <img class="backpaper-img" src="layers/paper/pad-backing.png" alt="">
@@ -26,7 +24,6 @@ function mountTodoOverview(controller) {
         <img src="layers/shell/pocket-front.png" width="680" height="327" alt="">
         <img src="vectors/pocket-front-overlay.svg" style="position:absolute;inset:0;width:680px;height:327px" alt="">
       </div>
-      <button class="grip" data-gesture="move" aria-label="收起夹板，拖动移动，右键查看分类和历史" title="单击收起 · 拖动移动 · 右键查看分类和历史"></button>
       <!-- Z81: Status & Pagination -->
       <div class="status" id="statusBar">
         <button class="pager-btn" id="pageUp" type="button" aria-label="向上拨阅待办纸张" hidden>↑</button>
@@ -34,24 +31,10 @@ function mountTodoOverview(controller) {
         <button class="pager-btn" id="pageDown" type="button" aria-label="向下拨阅待办纸张" hidden>↓</button>
       </div>
 
-      <!-- Z88-90: Brass Clip & Cast Shadow -->
-      <div class="clip-cast" aria-hidden="true"></div>
-      <img class="clip" src="layers/shell/clip-front.png" alt="">
-
-      <!-- Z95: Brass pen hit zone -->
-      <button class="pen-hit" id="pen" type="button" aria-label="用黄铜笔新增空白任务纸" title="点击黄铜笔 · 抽出空白便签"></button>
-
       <div class="sr" aria-live="polite" id="live"></div>
     </div>
   </div>
 `;
-  // Reserve the full artboard, including the extended slips and calendar.
-  function fitOverview() {
-    const scale = Math.min(0.6, Math.max(1, innerWidth - 12) / 904, Math.max(1, innerHeight - 12) / 945);
-    host.style.setProperty('--stage-scale', String(scale));
-  }
-  fitOverview();
-  window.addEventListener('resize', fitOverview);
   let tasks = [], history = [], offset = 0, selectedId = null, drafting = false;
   let returnToGroup;
   function openDetail(task, onBack) {
@@ -561,8 +544,6 @@ function mountTodoOverview(controller) {
 
   pageUp.onclick = () => movePage(-1);
   pageDown.onclick = () => movePage(1);
-  root.getElementById('pen').onclick = beginDraft;
-
   function project(item) {
     return {...item, date:item.due, mark: item.priority === '紧急' ? 'urgent' : item.priority === '重要' ? 'important' : ''};
   }
@@ -671,42 +652,43 @@ function mountTodoOverview(controller) {
     }
   });
   const notice = document.querySelector('#notice');
-  const frame = document.querySelector('#frame');
   function show(visible) {
     if (visible === !host.hidden) return;
     host.hidden = !visible;
-    frame.style.visibility = visible ? 'hidden' : '';
-    frame.inert = visible;
+    frame.classList.toggle('v43-content',visible);
     (visible ? document.body : frame).append(notice);
     refresh();
     StageHost.refreshRegions();
   }
-  const grip = root.querySelector('.grip');
-  controller.bindGrip(grip);
-  grip.oncontextmenu = event => {
-    event.preventDefault();
-    if (paper.active()) {void paper.leave(controller.list);return;}
-    if (!hasDraft() && !controller.busy()) controller.list();
-  };
+  let foldAnimationFrame;
+  function setFolded(folded) {
+    const state=String(folded);
+    if(stage.dataset.folded===state)return;
+    if(folded && (stack.contains(root.activeElement)||archive.contains(root.activeElement))) document.querySelector('#spring-hit').focus({preventScroll:true});
+    stage.dataset.folded=state;
+    stack.inert=archive.inert=folded||paper.active();
+    const until=performance.now()+290;
+    cancelAnimationFrame(foldAnimationFrame);
+    function track(now) {
+      StageHost.refreshRegions();
+      if(now<until)foldAnimationFrame=requestAnimationFrame(track);
+    }
+    foldAnimationFrame=requestAnimationFrame(track);
+  }
   root.addEventListener('keydown', event => {
+    if (!isIme(event) && !event.defaultPrevented && event.ctrlKey && event.altKey && event.code==='KeyT') {
+      event.preventDefault();event.stopPropagation();controller.requestDraft();return;
+    }
     if (isIme(event) || event.defaultPrevented || drafting) event.stopPropagation();
     if (event.key === 'Escape' && !isIme(event) && !event.defaultPrevented) {
       event.stopPropagation();
       if (paper.active()) paper.back();
-      else controller.fold();
+      else if(stage.dataset.folded !== "true") controller.fold();
     }
   });
   root.addEventListener('focusout', () => {
     if (!drafting && stack.querySelector("input")) setTimeout(() => { if (pendingRefresh) refresh(); }, 0);
   });
-  function regions() {
-    if (host.hidden) return [];
-    const rect = stage.getBoundingClientRect();
-    const scale = rect.width / 904;
-    // Keep transparent space around the stepped silhouette out of WM_NCHITTEST.
-    return [[235,18,116,105],[175,123,236,35],[125,158,340,28],
-      [24,186,548,698],[44,884,508,14],[574,584,56,260]]
-      .map(([x,y,w,h]) => [rect.x+x*scale,rect.y+y*scale,w*scale,h*scale]).concat(paper.regions());
-  }
-  return {show, openDetail, refresh, regions, hasDraft:()=>hasDraft()||paper.active(), paper, receive, anchor:stack, pocket:pocketFront, visible:() => !host.hidden};
+  function regions(){ return host.hidden ? [] : paper.regions(); }
+  return {show, setFolded, beginDraft, openDetail, refresh, regions, hasDraft:()=>hasDraft()||paper.active(), paper, receive, anchor:stack, pocket:pocketFront, visible:() => !host.hidden};
 }

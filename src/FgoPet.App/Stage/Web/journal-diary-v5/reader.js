@@ -475,6 +475,7 @@
 
     const frames = LAYOUT.animations.openFrames;
     const shiftClosed = LAYOUT.closed.centerShiftX;
+    let sounded = false;
 
     if (open) {
       await playSequence(frames, {
@@ -482,6 +483,10 @@
         durationMs: 620,
         onFrame: (src) => {
           syncStageVisibility({ mode: 'opening', animSrc: src });
+          if (!sounded && !prefersReducedMotion()) {
+            sounded = true;
+            window.StageHost?.propSound?.('cover');
+          }
         },
         onProgress: (p) => {
           setCanvasShiftX(shiftClosed * (1 - easeInOutCubic(p)));
@@ -509,6 +514,7 @@
       state.isOpen = false;
       setCanvasShiftX(shiftClosed);
       syncStageVisibility({ mode: 'closed' });
+      if (!prefersReducedMotion()) window.StageHost?.propSound?.('cover');
 
     }
     state.isAnimating = false;
@@ -552,6 +558,7 @@
         }
         if (p >= 0.50 && !swapped) {
           swapped = true;
+          window.StageHost?.propSound?.('page');
           state.spreadIndex = nextIndex;
           renderOpenSpread();
           $('#page-left').classList.add('is-fading-out');

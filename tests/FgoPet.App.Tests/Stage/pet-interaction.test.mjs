@@ -5,6 +5,42 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const PetInteraction = require("../../../src/FgoPet.App/Stage/Web/pet-stage-r4/pet-interaction.js");
 
+test("daily gestures wait for free idle, never repeat and start their clock after decoding",()=>{
+  const ids=["idle_shift","peek_side","stretch_yawn","idle_tidy"];
+  const sched=new PetInteraction.IdleFidgetScheduler({},ids,()=>0,true);
+  const clips=Object.fromEntries(ids.map(id=>[id,{output:{fps:24},segments:{once:{start_frame:1,end_frame:96}}}]));
+  sched.reset(0);
+  assert.equal(sched.tick(19999,true,clips),null);
+  assert.equal(sched.tick(20000,true,clips).clipId,"idle_shift");
+  sched.ready("idle_shift",23200);
+  assert.equal(sched.tick(27199,true,clips).clipId,"idle_shift");
+  assert.equal(sched.tick(27200,true,clips),null);
+  assert.equal(sched.tick(62199,true,clips),null);
+  assert.equal(sched.tick(62200,true,clips).clipId,"peek_side");
+  assert.equal(sched.tick(70000,false,clips),null);
+  assert.equal(sched.tick(80000,true,clips),null);
+  assert.equal(sched.tick(99999,true,clips),null);
+  assert.equal(sched.tick(100000,true,clips).clipId,"idle_shift");
+});
+
+test("ten minutes of daily idle use all four gestures within their individual cooldowns",()=>{
+  const ids=["idle_shift","peek_side","stretch_yawn","idle_tidy"];
+  let rolls=0;
+  const sched=new PetInteraction.IdleFidgetScheduler({},ids,()=>rolls++ ? .99 : 0,true);
+  const gap={idle_shift:60,peek_side:60,idle_tidy:150,stretch_yawn:240};
+  sched.reset(0);
+  const seen=new Map();let last;
+  for(let t=0;t<600000;t+=100){
+    const f=sched.tick(t,true);
+    if(!f||f===last)continue;
+    assert.notEqual(f.clipId,last?.clipId);
+    if(last) assert.ok(t-last.untilMs>=35000 && t-last.untilMs<=75100);
+    if(seen.has(f.clipId))assert.ok(t-seen.get(f.clipId)>=1000*gap[f.clipId]);
+    seen.set(f.clipId,t); last=f;
+  }
+  assert.equal(seen.size,4);
+});
+
 const SAMPLE_FRAME_META = {
   head_anchor: { center_px: [256, 156], roll_deg: 0, eye_span_px: 58 },
   prop_sockets: {
@@ -14,6 +50,20 @@ const SAMPLE_FRAME_META = {
 };
 
 const SAMPLE_BBOX = [148, 48, 364, 464];
+
+test("V5 head presses reach the crown above the face anchor without changing generic drag or cheek priority", () => {
+  const box = [140, 46, 360, 466];
+  const config = PetInteraction.normalizeInteractionConfig(null);
+  const pose = {head_anchor:{center_px:[265,177]},alpha_bounds_px:box,face:{pose:{}}};
+  const hit = (x,y,mode='tap')=>PetInteraction.resolveHitZone(config,x,y,pose,box,'right',mode);
+  assert.equal(hit(250,58).tapZoneId,'head');
+  assert.equal(hit(200,86).tapZoneId,'head');
+  assert.equal(hit(250,58,'drag').id,'collar');
+  assert.equal(PetInteraction.resolveHitZone(config,250,58,{index:16},box,'right','tap',true).id,'head');
+  assert.equal(hit(250,130,'drag').id,'head');
+  assert.equal(hit(288,201).tapZoneId,'cheek');
+  assert.notEqual(hit(260,260).tapZoneId,'head');
+});
 
 test("resolveHitZone enforces priority (cheek > hand > head > collar/leg > torso), drag_alias, and facing mirror", () => {
   const cfg = PetInteraction.normalizeInteractionConfig(null);

@@ -155,6 +155,7 @@ function setExpanded(value, animate = true) {
   }
   size(willSlide && !value);
   if (willSlide) {
+    StageHost.propSound?.(value ? 'open' : 'close');
     trackDrawerRegions(260);
     slideHideTimer = setTimeout(() => {
       work.classList.remove('sliding');

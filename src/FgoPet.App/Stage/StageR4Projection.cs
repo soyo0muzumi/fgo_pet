@@ -31,7 +31,8 @@ internal sealed record StageR4Preferences(string ProactiveRemind = "bubble", str
     bool VoiceEnabled = true, string[]? SeenTips = null, bool ReduceMotion = false, string BackendMode = "auto",
     bool TopicSearch = false, bool RoutinePaused = false, bool DailyNotes = true, bool WeeklyReview = true,
     int InvitationLimit = 4, long SearchSince = 0, long DiarySince = 0, long WeeklySince = 0,
-    double DrawerTopDip = 40);
+    double DrawerTopDip = 40, bool InteractionVoiceEnabled = false, int InteractionVoiceVolume = 65,
+    bool EffectsEnabled = true, int? EffectsVolume = null);
 
 internal sealed class StageR4PreferenceStore
 {
@@ -80,6 +81,8 @@ internal sealed class StageR4PreferenceStore
         left.ProactiveRemind == right.ProactiveRemind && left.DockSide == right.DockSide &&
         left.Theme == right.Theme && left.PetTop == right.PetTop && left.PropTop == right.PropTop &&
         left.Fold == right.Fold && left.Scale == right.Scale && left.VoiceEnabled == right.VoiceEnabled &&
+        left.InteractionVoiceEnabled == right.InteractionVoiceEnabled && left.InteractionVoiceVolume == right.InteractionVoiceVolume &&
+        left.EffectsEnabled == right.EffectsEnabled && left.EffectsVolume == right.EffectsVolume &&
         left.TopicSearch == right.TopicSearch && left.RoutinePaused == right.RoutinePaused &&
         left.DailyNotes == right.DailyNotes && left.WeeklyReview == right.WeeklyReview &&
         left.InvitationLimit == right.InvitationLimit && left.ReduceMotion == right.ReduceMotion && left.BackendMode == right.BackendMode &&
@@ -89,6 +92,7 @@ internal sealed class StageR4PreferenceStore
     private static bool Valid(StageR4Preferences prefs) =>
         (prefs.ProactiveRemind is "bubble" or "silent") && (prefs.DockSide is "left" or "right") &&
         (prefs.Theme is "system" or "light" or "dark") && prefs.Scale is 50 or 60 or 75 or 100 &&
+        prefs.InteractionVoiceVolume is >= 0 and <= 100 && prefs.EffectsVolume is null or (>= 0 and <= 100) &&
         prefs.InvitationLimit is 0 or 2 or 4 or 8 &&
         double.IsFinite(prefs.DrawerTopDip) && prefs.DrawerTopDip is >= 0 and <= 4096 &&
         StageR4Tips.IsValidSeenList(prefs.SeenTips) && prefs.BackendMode is "auto" or "external-dsh" or "offline";

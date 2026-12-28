@@ -14,6 +14,33 @@ namespace FgoPet.Windows.Tests.Dialogue;
 public sealed class StagePerformanceRoutesTests
 {
     [Fact]
+    public async Task Closed_invitation_cannot_start_late_or_continue_after_waiting_ends()
+    {
+        await StaRunner.RunAsync(async () =>
+        {
+            const string roleId = "official.mash";
+            await using var provider = new ServiceCollection().AddFgoPet([]).BuildServiceProvider();
+            provider.GetRequiredService<AppRuntime>().SetActiveRole(new(roleId, "casual", "1", "mash"));
+            var routes = provider.GetRequiredService<StagePerformanceRoutes>();
+            var adapter = new StageAdapterConnection("test", "Test", "1", "test", StageAdapterTier.L3,
+                new(true, true, true, true, null, true, true, true, true, null), null, null);
+            var request = new StageRpcRequest("stage.perform", JsonSerializer.SerializeToElement(new
+            {
+                correlationId = "invite", roleId, actionId = "greet_proactive",
+            }), adapter);
+            var open = true;
+            var late = routes.ExecuteAsync(request, CancellationToken.None, () => open);
+            open = false;
+            await late;
+            Assert.Null(routes.Snapshot.Intent);
+            await routes.ExecuteAsync(request, CancellationToken.None, () => true);
+            Assert.Equal("greet_proactive", routes.Snapshot.ActionId);
+            routes.EndInvitation();
+            Assert.Null(routes.Snapshot.Intent);
+        });
+    }
+
+    [Fact]
     public async Task Stage_performance_rejects_frame_control_and_untrusted_audio_but_applies_semantic_expression()
     {
         await StaRunner.RunAsync(async () =>

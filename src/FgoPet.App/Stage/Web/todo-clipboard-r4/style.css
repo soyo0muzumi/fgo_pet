@@ -147,3 +147,8 @@ body > #notice {position:fixed;left:50%;bottom:15%;z-index:101}
 .round:is(.done,.inking) .check-ink path {stroke-dashoffset:0;animation:check-stroke 210ms ease-out}
 @keyframes check-stroke {from {stroke-dashoffset:1}}
 .task .title {overflow-wrap:anywhere}
+
+/* V4.3 only replaces the task surface and adds a cloth layer to the old rig. */
+#frame.v43-content > :is(.paper,.tabrail,#tab-ddl,#tab-amber,#tab-sage,#slip-hit,#torn-slip-1,#torn-slip-2,#torn-slip-3) {
+  visibility:hidden;pointer-events:none;
+}

@@ -90,10 +90,12 @@ const TodoRig = (() => {
     // Fit the painted object with the top anchor fixed as the lower assembly extends.
     const left=geometry["backboard-top"].x;
     const artWidth=690-left;
+    const center=388;
+    const maxRight=950;
     const artTop=28;
     const artHeight=height-artTop;
-    scale=Math.min(1.08,Math.max(1,innerWidth-20)/artWidth,Math.max(1,innerHeight-12)/artHeight);
-    const x=(innerWidth-artWidth*scale)/2-left*scale;
+    scale=Math.min(1.08,Math.max(1,innerWidth-20)/artWidth,Math.max(1,innerHeight-12)/artHeight,Math.max(1,innerWidth/2-8)/(maxRight-center));
+    const x=innerWidth/2-center*scale;
     const y=(innerHeight-artHeight*scale)/2-artTop*scale;
     Object.assign(frame.style,{left:px(x+offsetX),top:px(y+offsetY),width:px(width),transform:`scale(${scale})`});
     StageHost.refreshRegions();
@@ -131,7 +133,7 @@ const TodoRig = (() => {
 
   function regions(){
     return $$("[data-hit],.clip,.ring,.ribbon,.pencil,.clasp,.tabrail .tab,.slip-hit,.paper,dialog[open]").flatMap(node=>{
-      if(node.closest("[hidden],[inert]"))return [];
+      if(node.closest("[hidden],[inert]")||getComputedStyle(node).visibility==="hidden")return [];
       const {left,top,right,bottom}=node.getBoundingClientRect();
       const x=Math.max(0,left),y=Math.max(0,top),w=Math.min(innerWidth,right)-x,h=Math.min(innerHeight,bottom)-y;
       return w>0&&h>0?[[x,y,w,h]]:[];

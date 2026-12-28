@@ -25,12 +25,19 @@ internal sealed class StagePerformanceRoutes : IDisposable
     private readonly StageAudioCache cache;
     private readonly StageAudioMouthPlayer player;
     private readonly Func<bool> voiceEnabled;
+    private readonly StageVoiceGate? voiceGate;
     private readonly ConcurrentDictionary<string, Playback> speaking = new(StringComparer.Ordinal);
     private bool privacyHidden;
+    private StagePerformanceIntent? invitation;
+    private Playback? activeSpeech;
+    private StagePerformanceIntent? narrated;
+    internal bool HasNarration(StagePerformanceIntent? intent) =>
+        intent is not null && (ReferenceEquals(intent, narrated) || ReferenceEquals(intent, invitation));
 
     internal StagePerformanceRoutes(AppRuntime runtime, Dispatcher dispatcher, CompanionPresentation presentation,
         ISpeechSettingsStore settings, ProcessLifetime lifetime,
-        StageAnimationCoordinator animation, StageAudioCache cache, StageAudioMouthPlayer player, Func<bool> voiceEnabled)
+        StageAnimationCoordinator animation, StageAudioCache cache, StageAudioMouthPlayer player, Func<bool> voiceEnabled,
+        StageVoiceGate? voiceGate = null)
     {
         this.runtime = runtime;
         this.dispatcher = dispatcher;
@@ -38,20 +45,34 @@ internal sealed class StagePerformanceRoutes : IDisposable
         this.settings = settings;
         this.lifetime = lifetime;
         this.animation = animation;
+        Expressions = new(animation);
         this.cache = cache;
         this.player = player;
         this.voiceEnabled = voiceEnabled;
+        this.voiceGate = voiceGate;
         player.Interrupted += OnSpeechInterrupted;
         runtime.ActiveRoleChanged += OnRoleChanged;
     }
 
     internal event Action<object>? SpeechInterrupted;
+    internal PersonalExpressionPlayback Expressions { get; }
+    internal Func<StageRpcRequest, StagePerformanceIntent, CancellationToken, Task<PersonalExpressionResult>>? Express { get; set; }
     internal StageAnimationSnapshot Snapshot => animation.Snapshot;
     internal void LocalAction(string? action) => animation.SetLocalAction(action);
+    internal void AcknowledgeGreeting()
+    {
+        if (animation.Snapshot.Intent is { ActionId: "greet_proactive" } wave)
+            animation.CancelPerformance(wave);
+        LocalAction("greet_ack");
+    }
     internal void SetPrivacyHidden(bool value)
     {
         privacyHidden = value;
-        if (value) StopSpeech();
+        if (value)
+        {
+            Expressions.Stop("unavailable");
+            StopSpeech();
+        }
     }
     internal void SetHoldingLetter(bool value) => animation.SetHoldingLetter(value);
     internal void StopSpeech(StageSpeechInterruption reason = StageSpeechInterruption.UserStop)
@@ -60,23 +81,49 @@ internal sealed class StagePerformanceRoutes : IDisposable
         player.Interrupt(reason);
     }
     internal void SetCue(string? cue) => animation.SetCue(cue);
+    internal void EndInvitation(bool stopNarration = true)
+    {
+        if (invitation is not { } previous) return;
+        invitation = null;
+        animation.CancelPerformance(previous);
+        if (stopNarration && ReferenceEquals(activeSpeech?.Owner, previous)) StopSpeech();
+    }
     internal void Physical(string? action)
     {
         animation.SetPhysicalInteraction(action);
         if (action == "dragged") StopSpeech();
     }
 
-    internal async ValueTask<StageRpcResult> ExecuteAsync(StageRpcRequest request, CancellationToken token)
+    internal async ValueTask<StageRpcResult> ExecuteAsync(StageRpcRequest request, CancellationToken token,
+        Func<bool>? invitationActive = null)
     {
         var payload = request.Payload;
         var intent = payload.Deserialize<StagePerformanceIntent>(Json);
         var roleId = Text(payload, "roleId");
         var correlationId = Text(payload, "correlationId");
         if (intent is null || !StageAnimationCoordinator.IsSupported(intent) ||
+            payload.TryGetProperty("dialogueVoice", out _) &&
+                (!payload.TryGetProperty("expressionRun", out _) || !PersonalDialogueVoice.ValidRequest(payload, invitation: false)) ||
             !ValidId(roleId) || !ValidId(correlationId))
             return StageRpcResult.Failure(400, "INVALID_REQUEST", "A valid role and semantic performance intent are required.");
         if (runtime.ActiveRole?.PackageId != roleId)
             return StageRpcResult.Failure(409, "ROLE_SWITCH_BLOCKED", "The requested companion is not active.");
+
+        // Only personal, turn-bound calls wait for a draw. Legacy performances and speech retain
+        // their immediate acknowledgement. Never wait synchronously on the UI dispatcher.
+        if (payload.TryGetProperty("expressionRun", out _) || payload.TryGetProperty("expressionLetter", out _))
+        {
+            if (!ValidId(Text(payload, "expressionRun")) || !ValidId(Text(payload, "expressionLetter")) ||
+                intent.LookAt is not null || intent.Posture is not null || payload.TryGetProperty("speech", out _))
+                return StageRpcResult.Failure(400, "INVALID_REQUEST", "Invalid turn expression.");
+            var response = await dispatcher.InvokeAsync(() =>
+            {
+                if (lifetime.IsStopping || privacyHidden || runtime.ActiveRole?.PackageId != roleId || Express is not { } express)
+                    return Task.FromResult(PersonalExpressionResult.Reject("unavailable"));
+                return express(request, intent, token);
+            }, DispatcherPriority.Normal, token).Task.Unwrap();
+            return StageRpcResult.Success(response);
+        }
 
         StageCachedAudio? cached = null;
         SpeechAudioSpec? speech = null;
@@ -99,16 +146,20 @@ internal sealed class StagePerformanceRoutes : IDisposable
                     return StageRpcResult.Failure(503, "STAGE_OFFLINE", "The stage is shutting down.");
                 if (runtime.ActiveRole is not { } active || active.PackageId != roleId)
                     return StageRpcResult.Failure(409, "ROLE_SWITCH_BLOCKED", "The requested companion is not active.");
-                if (!animation.TryPerform(intent)) return StageRpcResult.Success(new { accepted = false });
+                if (invitationActive?.Invoke() == false || !animation.TryPerform(intent))
+                    return StageRpcResult.Success(new { accepted = false });
+                if (invitationActive is not null) invitation = intent;
+                narrated = speech is not null || audioFailure ? intent : null;
                 if (ExpressionSemanticKeys.TryParseKey(intent.Emotion, out var expression))
                     presentation.Apply(active, expression);
                 var playback = settings.Load().Connection;
                 if (cached is { } prepared && speech is { } spec && !privacyHidden && !playback.DoNotDisturb && voiceEnabled())
                 {
-                    var current = new Playback(active.PackageId, new(TaskCreationOptions.RunContinuationsAsynchronously));
+                    var current = new Playback(active.PackageId, intent, new(TaskCreationOptions.RunContinuationsAsynchronously));
                     if (speaking.TryAdd(spec.SpeechId, current))
                     {
                         cached = null;
+                        activeSpeech = current;
                         _ = PlayAsync(spec.SpeechId, prepared, playback.Volume, current);
                     }
                 }
@@ -122,16 +173,29 @@ internal sealed class StagePerformanceRoutes : IDisposable
 
     private async Task PlayAsync(string speechId, StageCachedAudio prepared, double volume, Playback current)
     {
+        CancellationToken preempted = default;
         try
         {
-            using (prepared) await player.PlayPreparedAsync(speechId, prepared, volume, lifetime.StoppingToken);
+            using var audio = prepared;
+            using var occupied = voiceGate?.BeginSpeech(out preempted);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.StoppingToken, preempted);
+            await player.PlayPreparedAsync(speechId, audio, volume, linked.Token);
         }
         catch (OperationCanceledException) when (lifetime.IsStopping) { }
+        catch (OperationCanceledException) when (preempted.IsCancellationRequested)
+        {
+            OnSpeechInterrupted(speechId, StageSpeechInterruption.UserStop);
+        }
         catch (InvalidOperationException) { }
         catch (System.IO.IOException) { }
         catch (UnauthorizedAccessException) { }
         finally
         {
+            if (ReferenceEquals(activeSpeech, current))
+            {
+                activeSpeech = null;
+                animation.SetMouthLevel(null);
+            }
             current.Completion.TrySetResult();
             speaking.TryRemove(speechId, out _);
         }
@@ -151,7 +215,8 @@ internal sealed class StagePerformanceRoutes : IDisposable
 
     private void OnSpeechInterrupted(string speechId, StageSpeechInterruption reason)
     {
-        if (!speaking.TryGetValue(speechId, out var playback)) return;
+        if (!speaking.TryGetValue(speechId, out var playback) ||
+            Interlocked.Exchange(ref playback.Interrupted, 1) != 0) return;
         var code = reason switch
         {
             StageSpeechInterruption.RoleSwitched => "role_switched",
@@ -169,5 +234,8 @@ internal sealed class StagePerformanceRoutes : IDisposable
         player.Dispose();
     }
 
-    private sealed record Playback(string RoleId, TaskCompletionSource Completion);
+    private sealed record Playback(string RoleId, StagePerformanceIntent Owner, TaskCompletionSource Completion)
+    {
+        internal int Interrupted;
+    }
 }

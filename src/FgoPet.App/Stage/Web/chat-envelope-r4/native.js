@@ -160,6 +160,7 @@ async function refreshState(options = {}) {
       bookLoads.clear();
     }
     if (roleChanged || letterChanged) {
+      clearReplyWait();
       ++attachmentRefresh;
       applyAttachments(null);
       state.viewing = null;
@@ -172,12 +173,13 @@ async function refreshState(options = {}) {
     state.caps = data;
     if (!data.canAttachLetterImage) { ++attachmentRefresh; applyAttachments(null); }
     if (!data.adapter) {
+      clearReplyWait();
+      clearTimeout(sendWatchdog);
+      state.sending = false;
+      state.runId = null;
       const delivery = current()?.fileDelivery;
       if (delivery && ['sending', 'waiting', 'processing'].includes(delivery.phase)) {
         delivery.phase = 'offline';
-        clearTimeout(sendWatchdog);
-        state.sending = false;
-        state.runId = null;
       }
     }
     state.id = data.activeLetterId;
@@ -194,6 +196,7 @@ async function refreshState(options = {}) {
       if (generation !== stateGeneration) return;
       if (initial) updateBook(book, initial);
     }
+    if ((roleChanged || letterChanged) && state.runId) watchReply(current());
     if (data.proactiveLetter && current().lastProactive !== data.proactiveLetter) {
       current().lastProactive = data.proactiveLetter;
       current().turns.push({ id: 'cue-' + crypto.randomUUID(), role: 'assistant', text: data.proactiveLetter });
@@ -325,8 +328,41 @@ async function tear() {
   }
   if (!await changeLetter('letter.tear', state.id)) return;
   void StageTips?.complete?.('letter.tear');
-  StageHost.propSound();
+  StageHost.propSound('tear');
   animateTopSheet('tear');
+}
+
+// A started turn confirms that the adapter is working, not that a model is reachable.
+// Keep these notices outside both the letter and its archived tool receipts.
+let replyWait;
+function clearReplyWait() {
+  if (replyWait) clearTimeout(replyWait.timer);
+  replyWait = null;
+}
+function watchReply(book, missingAtStart = false) {
+  clearReplyWait();
+  if (state.caps.adapter?.harnessKind !== 'hermes' || !state.runId || pending(book)) return;
+  const turn = book.turns.find(item => item.runId === state.runId);
+  if (turn?.text?.trim() || turn?.toolReceipts?.some(item => item.status === 'running')) return;
+  const wait = replyWait = { book, runId: state.runId, label: '' };
+  const prefix = book.fileDelivery?.runId === state.runId ? '附件处理中。' : '';
+  if (missingAtStart) {
+    wait.label = prefix + '寄信时本机模型服务尚未就绪。可启动服务后等候，或点 ■ 停笔。';
+    return;
+  }
+  function show(longWait) {
+    if (replyWait !== wait || current() !== book || state.runId !== wait.runId || pending(book)) return;
+    wait.label = prefix + (longWait ? '还在等回复。可检查模型服务，或点 ■ 停笔。' : '正在等模型回复，可随时点 ■ 停笔。');
+    if (!state.viewing) {
+      const atEnd = pageEl.scrollHeight - pageEl.scrollTop - pageEl.clientHeight < 2;
+      renderAttachmentProgress(book);
+      if (atEnd) pageEl.scrollTop = pageEl.scrollHeight;
+      updateScrollBookmark();
+      StageHost.refreshRegions?.();
+    }
+    if (!longWait) wait.timer = setTimeout(() => show(true), 18000);
+  }
+  wait.timer = setTimeout(() => show(false), 12000);
 }
 
 function attachmentProgressLabel(delivery) {
@@ -350,7 +386,8 @@ function renderAttachmentProgress(book) {
     status.replaceChildren(document.createTextNode('追问 · ' + book.followup.title), cancel);
     return;
   }
-  const label = attachmentProgressLabel(book.fileDelivery) ||
+  const waiting = replyWait?.book === book && replyWait.runId === state.runId && !pending(book);
+  const label = (waiting && replyWait.label) || attachmentProgressLabel(book.fileDelivery) ||
     (selectedImage || selectedContexts.some(x => x.kind === 'file') ? '已收下附件，寄信后交给 Hermes。' : '');
   status.hidden = !label || !!state.viewing;
   if (status.textContent !== label) status.textContent = label;
@@ -380,6 +417,7 @@ async function send() {
     });
     if (delivery && ['retry','failed','stopped','offline'].includes(delivery.phase)) return;
     if (current() === book) {
+      StageHost.propSound('stamp');
       ++attachmentRefresh;
       selectedImage = null;
       selectedContexts = [];
@@ -449,6 +487,7 @@ async function replyToInteraction(native, directDecision = null) {
         }
       }
       current().request = null;
+      watchReply(current());
     }
     draw();
   } catch (error) { notify(messageOf(error)); }
@@ -467,6 +506,7 @@ function renderEvent(type, event) {
       book.fileDelivery.runId = data.runId;
       book.fileDelivery.phase = 'processing';
     }
+    watchReply(book, data.localModelMissingAtStart === true);
   } else if (data.runId !== state.runId && (state.runId || !['turn.ask', 'turn.approval'].includes(type))) {
     return;
   }
@@ -476,11 +516,14 @@ function renderEvent(type, event) {
       turn = { id: data.messageId || data.runId, runId: data.runId, role: 'assistant', text: '', toolReceipts: [] };
       book.turns.push(turn);
     }
-    if (type === 'turn.delta') turn.text += data.delta || '';
-    else if (type === 'turn.tool') {
+    if (type === 'turn.delta') {
+      turn.text += data.delta || '';
+      if (turn.text.trim()) clearReplyWait();
+    } else if (type === 'turn.tool') {
       const index = turn.toolReceipts.findIndex(row => row.toolCallId === data.toolCallId);
       if (index < 0) turn.toolReceipts.push(data);
       else turn.toolReceipts[index] = data;
+      watchReply(book);
     } else {
       if (typeof data.finalText === 'string') turn.text = data.finalText;
       if (Array.isArray(data.blocks) && Array.isArray(data.attachments) && orderedFiles({ ...data, text: turn.text })) {
@@ -490,10 +533,12 @@ function renderEvent(type, event) {
     }
   }
   if (type === 'turn.approval' || type === 'turn.ask') {
+    clearReplyWait();
     if (book.request?.requestId !== data.requestId || book.request.revision !== data.revision)
       book.request = { ...data, kind: type === 'turn.ask' ? 'ask' : 'approval', status: 'pending', answers: new Map() };
   }
   if (type === 'turn.completed' || type === 'turn.failed') {
+    clearReplyWait();
     const turn = book.turns.find(item => item.runId === data.runId);
     if (turn) {
       for (const receipt of turn.toolReceipts) {
@@ -536,13 +581,30 @@ function renderEvent(type, event) {
         changingImage = true;
         void refreshAttachments().finally(() => { changingImage = false; draw(); });
       }
-    } else if (type === 'turn.failed') notify('本轮信笺未完成');
+    } else if (type === 'turn.failed') {
+      const hint = {
+        TURN_CANCELLED: '已停笔。',
+        HERMES_GATEWAY_UNAVAILABLE: '暂时连不上 Hermes 网关，请检查服务是否已启动。',
+        HERMES_GATEWAY_REJECTED: 'Hermes 网关未接受这封信，请检查连接设置。',
+        HERMES_STREAM_ENDED: '回信连接中断，请先查看信笺再决定是否重寄。',
+        HERMES_STREAM_UNAVAILABLE: '暂时收不到回信，请检查 Hermes 连接。',
+        HERMES_RUN_FAILED: 'Hermes 未能完成回复，请检查模型服务。'
+      };
+      notify(typeof data.errorCode === 'string' && Object.hasOwn(hint, data.errorCode)
+        ? hint[data.errorCode] : '本轮信笺未完成');
+    }
   }
   if (!state.viewing) draw({ stream: true });
 }
 for (const type of ['turn.started', 'turn.delta', 'turn.tool', 'turn.ask', 'turn.approval', 'turn.completed', 'turn.failed'])
   StageHost.on(type, event => renderEvent(type, event));
-StageHost.on('interaction.expired', () => { if (current()) current().request = null; draw(); });
+StageHost.on('interaction.expired', () => {
+  if (current()?.request) {
+    current().request = null;
+    watchReply(current());
+  }
+  draw();
+});
 StageHost.on('letter.open', async () => {
   await refreshState();
   void checkAutoSeal();

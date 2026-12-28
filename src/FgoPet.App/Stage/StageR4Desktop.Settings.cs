@@ -23,6 +23,14 @@ internal sealed partial class StageR4Desktop
         switch (action)
         {
             case "settings.preferences":
+                var interactionVolume = Number(data, "interactionVoiceVolume");
+                var effectsVolume = Number(data, "effectsVolume");
+                if ((data.TryGetProperty("effectsVolume", out _) && effectsVolume is not (>= 0 and <= 100)) ||
+                    (data.TryGetProperty("effectsEnabled", out _) && Flag(data, "effectsEnabled") is null))
+                    return Fail();
+                if (data.TryGetProperty("interactionVoiceVolume", out _) && interactionVolume is not (>= 0 and <= 100))
+                    return Fail();
+                var defaultSilent = !preferences.Current.InteractionVoiceEnabled && speech.Load().Connection.Volume == 0;
                 var previousDockSide = preferences.Current.DockSide;
                 bool PersonalFlag(string name, bool current) =>
                     PersonalDesktop.Enabled ? Flag(data, name) ?? current : current;
@@ -35,6 +43,11 @@ internal sealed partial class StageR4Desktop
                     PropTop = Flag(data, "propTop") ?? current.PropTop,
                     Fold = Flag(data, "fold") ?? current.Fold,
                     VoiceEnabled = Flag(data, "voiceEnabled") ?? current.VoiceEnabled,
+                    EffectsEnabled = Flag(data, "effectsEnabled") ?? current.EffectsEnabled,
+                    EffectsVolume = effectsVolume is { } level ? (int)level : current.EffectsVolume,
+                    InteractionVoiceEnabled = Flag(data, "interactionVoiceEnabled") ?? current.InteractionVoiceEnabled,
+                    InteractionVoiceVolume = interactionVolume is { } value ? (int)value :
+                        defaultSilent && Flag(data, "interactionVoiceEnabled") == true ? 0 : current.InteractionVoiceVolume,
                     TopicSearch = PersonalFlag("topicSearch", current.TopicSearch),
                     RoutinePaused = PersonalFlag("routinePaused", current.RoutinePaused),
                     DailyNotes = PersonalFlag("dailyNotes", current.DailyNotes),
@@ -58,7 +71,10 @@ internal sealed partial class StageR4Desktop
                     UpdatePropSoundSettings(nextMute, nextVolume);
                 }
                 var prefs = preferences.Current;
-                if (mute == true) propSound?.Close();
+                RefreshPropSound();
+                voice.Select(runtime.ActiveRole, prefs.InteractionVoiceEnabled);
+                if (mute == true || !prefs.InteractionVoiceEnabled || prefs.InteractionVoiceVolume == 0 || prefs.ReduceMotion)
+                    SilenceReactions(mute == true);
                 if (mute == true || !prefs.VoiceEnabled)
                     performance.StopSpeech(FgoPet.Core.Speech.StageSpeechInterruption.MuteToggled);
                 if (drawer is not null) drawer.Topmost = prefs.PetTop;

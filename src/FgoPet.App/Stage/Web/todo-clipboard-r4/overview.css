@@ -441,3 +441,21 @@
   z-index:100; cursor:grab; touch-action:none; border:none; background:transparent; }
 .grip:active { cursor:grabbing; }
 :host { color-scheme:light; }
+
+
+:host {position:absolute; inset:auto; left:91px; top:28px; width:0; height:0; display:block; z-index:15; pointer-events:none; --stage-scale:.95; }
+.stage-wrap {filter:none; margin:0;}
+.stage {--pocket-lift:calc((var(--extension) - 176px) / .95);}
+.stack,.detail-area {pointer-events:auto;}
+.stage[data-folded="true"] :is(.stack,.archive,.status,.backpaper-img) {visibility:hidden;pointer-events:none;}
+.pocket-front,.pocket-back,.pocket-mouth-shadow,.archive,.status,.flight-layer {translate:0 var(--pocket-lift);}
+.pocket-front,.pocket-back,.pocket-mouth-shadow {left:9px;top:553px;width:636px;height:350px;}
+.pocket-front>img {width:100%!important;height:100%!important;}
+.archive {top:573px;}
+.status {top:825px;}
+.backpaper-img {opacity:0;}
+.stage-wrap {position:absolute;left:0;top:0;}
+/* Match the visible curve of the original 2D cloth overlay; paper hidden by
+   opaque fabric must not be an invisible target under the mouth. */
+.archive {left:30px;width:511px;clip-path:polygon(0 -20px,100% -20px,100% 20px,90% 24px,80% 36px,70% 49px,60% 59px,50% 62px,40% 59px,30% 50px,20% 36px,10% 24px,0 20px);}
+.flight-layer {clip-path:inset(0 350px 65px 27px round 0 0 28px 28px);}

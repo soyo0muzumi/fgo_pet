@@ -18,6 +18,18 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
     private string? linkedSessionId;
 
     internal bool FocusInProgress => focus.Current.Status == FocusStatus.Focusing;
+    internal event Action<string>? LocalFocusStarted;
+    internal event Action? LocalTodoCompleted;
+
+    private void SetCompletion(string id, bool completed, bool confirmed, CancellationToken token,
+        string etag, bool local)
+    {
+        var before = local && completed ? todo.GetTask(id, token) : null;
+        var result = todo.SetCompletion(id, completed, confirmed, token, etag);
+        if (before is { Status: TodoStatus.Planned } && before.Etag == etag &&
+            result.Id == id && result.Status == TodoStatus.Completed)
+            LocalTodoCompleted?.Invoke();
+    }
 
     internal bool SelectFocusTodo(string? id)
     {
@@ -75,6 +87,9 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
                         return Invalid();
                     focus.Start(FocusPreset.Create(minutes, 5, 1), roleId);
                     linkedSessionId = focus.Current.SessionId;
+                    // Start commits synchronously. Only its successful return binds a local session.
+                    if (request.Adapter.HarnessKind == "local" && FocusInProgress && linkedSessionId is { } started)
+                        LocalFocusStarted?.Invoke(started);
                     break;
                 case "clearTodo" when status == "idle" && request.Adapter.HarnessKind == "local":
                     SelectFocusTodo(null);
@@ -87,7 +102,7 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
                         confirmProp.ValueKind == JsonValueKind.True;
                     if (task.Steps.Any(step => !step.IsCompleted) && !confirmIncomplete)
                         return StageRpcResult.Failure(409, "TODO_CONFIRM_INCOMPLETE_STEPS", "Incomplete steps require confirmation.");
-                    todo.SetCompletion(taskId, true, confirmIncomplete, default, task.Etag);
+                    SetCompletion(taskId, true, confirmIncomplete, default, task.Etag, true);
                     selectedTodoId = null;
                     break;
                 case "pause" when status == "running": focus.Pause(); break;
@@ -146,7 +161,7 @@ internal sealed class StageDeskKitRoutes(TodoWebAdapter todo, IFocusSessionServi
                 if (!data.TryGetProperty("completed", out var completed) ||
                     completed.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return Invalid();
                 bool confirmed = data.TryGetProperty("confirmIncompleteSteps", out var flag) && flag.ValueKind == JsonValueKind.True;
-                todo.SetCompletion(key, completed.GetBoolean(), confirmed, token, version);
+                SetCompletion(key, completed.GetBoolean(), confirmed, token, version, request.Adapter.HarnessKind == "local");
                 return StageRpcResult.Success(Project(todo.GetTask(key, token) ?? throw new KeyNotFoundException()));
             default: return StageRpcResult.Failure(403, "CAPABILITY_NOT_SUPPORTED", "The stage capability is unavailable.");
         }

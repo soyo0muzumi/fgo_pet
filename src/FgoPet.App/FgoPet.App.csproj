@@ -15,6 +15,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Stage/Web/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(LocalDialogueArtwork)/pass-day.png;$(LocalDialogueArtwork)/pass-night.png;$(LocalDialogueArtwork)/enclosed.svg"
+             Condition="'$(LocalDialogueArtwork)' != ''"
+             Link="Stage/Web/chat-envelope-r4/attachments/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../assets/desk-kit/journal/runtime-export/layout.js"
              Link="Stage/Web/journal-diary-v5/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

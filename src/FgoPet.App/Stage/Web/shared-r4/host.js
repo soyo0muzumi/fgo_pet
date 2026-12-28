@@ -109,7 +109,8 @@ window.StageHost = (() => {
     }
     observedNodes = nodes;
 
-    const payload = { regions: custom ? regionSource() : [] };
+    const customRegions = custom ? regionSource() : [];
+    const payload = Array.isArray(customRegions) ? {regions:customRegions} : customRegions;
     if (!custom) {
       for (const node of nodes) {
         if (node.closest('[hidden]')) continue;
@@ -153,6 +154,6 @@ window.StageHost = (() => {
     if (!regionSource && document.querySelector('#rigBar') && document.querySelector('#rigShell'))
       ready(['#rigBar', '#rigShell']);
   }, { once: true });
-  const propSound = () => { void call('prop.sound').catch(() => {}); };
+  const propSound = (cue, sessionId) => { void call('prop.sound', { cue, sessionId }).catch(() => {}); };
   return { call, on, ready, refreshRegions, motion, propSound, applyTheme, get visible() { return surfaceVisible; } };
 })();
