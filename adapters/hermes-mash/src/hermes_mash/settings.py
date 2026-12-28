@@ -49,6 +49,8 @@ def settings(config=None):
     data = (config.get("plugins", {}).get("entries", {}).get("hermes-mash", {}).get("config") or {}).copy()
     proactive = data.get("proactive", {})
     patrol = data.get("patrol", {})
+    if "generation_profile" in proactive and not generation_profile_name(proactive["generation_profile"]):
+        raise Fault("INVALID_HERMES_MASH_CONFIG")
     if "generation_profile" in patrol and not generation_profile_name(patrol["generation_profile"]):
         raise Fault("INVALID_HERMES_MASH_CONFIG")
     if "generation_profile" in data and not generation_profile_name(data["generation_profile"]):

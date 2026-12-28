@@ -7,8 +7,10 @@ import shutil
 import time
 from uuid import uuid4
 
+from .dialogue_voice import valid_replies
 from .documents import MAX_SOURCE
 from .generated import PNG_LIMIT, check_binary, read_output
+from .observation import EXPRESSION_ACTIONS
 from .state import Fault, identifier, safe_path
 
 PROOF = re.compile(r"\[\[file:([0-9a-f]{32})\]\]")
@@ -24,7 +26,7 @@ def directory(root, run):
     return safe_path(root / "runtime" / "deliveries" / sha256(run.encode()).hexdigest())
 
 
-def active_binding(folder, run):
+def active_binding(folder, run, *, expression=False, voice_id=None):
     lease = safe_path(folder / "active")
     if not lease.is_file() or not 0 <= time.time() - lease.stat().st_mtime <= 900:
         raise Fault("INVALID_DELIVERY")
@@ -41,7 +43,19 @@ def active_binding(folder, run):
     info = safe_path(folder / "out").stat()
     if binding.get("outbox") != [info.st_dev, info.st_ino]:
         raise Fault("INVALID_DELIVERY")
-    return identifier(binding.get("role")), identifier(binding.get("letter"))
+    role, letter = identifier(binding.get("role")), identifier(binding.get("letter"))
+    if expression:
+        actions = binding.get("expressionActions")
+        if not isinstance(actions, list) or len(actions) > len(EXPRESSION_ACTIONS) or any(
+                not isinstance(a, str) or a not in EXPRESSION_ACTIONS for a in actions):
+            raise Fault("STALE_TURN")
+        if voice_id is not None:
+            voices = binding.get("dialogueVoices")
+            if (role != "official.mash.paladin" or not valid_replies(voices) or
+                    not isinstance(voice_id, str) or voice_id not in voices):
+                raise Fault("STALE_TURN")
+        return role, letter, actions
+    return role, letter
 
 
 def validate(name, content):
@@ -77,8 +91,10 @@ def register(root, run, name, content=""):
 
 
 class Delivery:
-    def __init__(self, root, run, payload):
+    def __init__(self, root, run, payload, *, expression_actions=None, dialogue_voices=()):
         self.root, self.run = root, run
+        self.expression_actions = expression_actions
+        self.dialogue_voices = tuple(dialogue_voices) if valid_replies(dialogue_voices) else ()
         self.role = identifier(run["role"])
         self.letter = identifier(run["letter"])
         if (self.role, self.letter) != (payload.get("roleId"), payload.get("letterId")):
@@ -98,6 +114,17 @@ class Delivery:
         with safe_path(self.folder / "active").open("xb") as lease:
             binding = dict(run=self.run_id, role=self.role, letter=self.letter,
                            outbox=[self.outbox_info.st_dev, self.outbox_info.st_ino])
+            if self.expression_actions is not None:
+                binding["expressionActions"] = self.expression_actions
+                if len(json.dumps(binding).encode()) > 512:
+                    del binding["expressionActions"]
+                    self.expression_actions = None
+            if self.dialogue_voices and self.expression_actions is not None and self.role == "official.mash.paladin":
+                binding["dialogueVoices"] = self.dialogue_voices
+                if len(json.dumps(binding).encode()) > 512:
+                    del binding["dialogueVoices"]
+            if "dialogueVoices" not in binding:
+                self.dialogue_voices = ()
             lease.write(json.dumps(binding).encode())
         return self
 

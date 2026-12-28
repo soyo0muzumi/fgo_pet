@@ -37,12 +37,15 @@ def load_bootstrap(monkeypatch):
         settings_mod.settings = lambda cfg: cfg.get("plugins", {}).get("entries", {}).get("hermes-mash", {}).get("config", {})
         stage_mod = types.ModuleType("hermes_mash.stage")
         stage_mod.audit = lambda *_a, **_k: None
+        soul_mod = types.ModuleType("hermes_mash.soul")
+        soul_mod.ensure_soul_file = lambda *_a, **_k: False
         for name, mod in (
             ("hermes_mash", pkg),
             ("hermes_mash.__main__", main_mod),
             ("hermes_mash.patrol", patrol_mod),
             ("hermes_mash.settings", settings_mod),
             ("hermes_mash.stage", stage_mod),
+            ("hermes_mash.soul", soul_mod),
         ):
             monkeypatch.setitem(sys.modules, name, mod)
 

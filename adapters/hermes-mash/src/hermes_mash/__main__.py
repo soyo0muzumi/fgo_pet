@@ -46,6 +46,7 @@ def install():
     """Opt-in registration in the active Hermes profile."""
     from hermes_cli.config import save_config
     from .patrol import install_cron
+    from .soul import ensure_soul_file
 
     config = native_config()
     servers = config.setdefault("mcp_servers", {})
@@ -55,19 +56,32 @@ def install():
     if existing and existing != entry:
         raise Fault("MCP_CONFIG_CONFLICT")
     servers["mash-desk-kit"] = entry
-    install_cron(hermes_home(), settings(config))
+    home = hermes_home()
+    install_cron(home, settings(config))
+    soul_seeded = ensure_soul_file(home)
     save_config(config, merge_existing=True)
-    print(json.dumps({"mcp_configured": True, "cron_configured": True}))
+    print(json.dumps({"mcp_configured": True, "cron_configured": True, "soul_seeded": soul_seeded}))
+
+
+def init_soul(*, force=False):
+    """Seed or explicitly reset SOUL.md in the active Hermes profile."""
+    from .soul import ensure_soul_file
+
+    written = ensure_soul_file(hermes_home(), overwrite=force)
+    print(json.dumps({"soul_written": written}))
 
 
 def main():
     parser = argparse.ArgumentParser(prog="hermes-mash")
-    parser.add_argument("command", choices=["run", "doctor", "install"], nargs="?", default="run")
+    parser.add_argument("command", choices=["run", "doctor", "install", "init-soul"], nargs="?", default="run")
+    parser.add_argument("--force", action="store_true", help="Overwrite an existing SOUL.md when running init-soul")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     try:
         if args.command == "install":
             install()
+        elif args.command == "init-soul":
+            init_soul(force=args.force)
         else:
             asyncio.run(run(native_config(), doctor=args.command == "doctor"))
         return 0

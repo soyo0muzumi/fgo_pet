@@ -120,6 +120,32 @@ class RoutineTests(TestCase):
         self.assertIn("example.org", entry["bodyMarkdown"])
         self.assertNotIn("127.0.0.1", json.dumps(entry))
 
+    def test_deferred_invitation_only_advances_followup_and_shared_view_on_display(self):
+        policy = Policy(self.state, {"daily_budget": 4, "min_cooldown_minutes": 30, "ignore_limit": 3})
+        self.assertTrue(policy.reserve(ROLE, "p", "topic", SUN, once=True, view="fixed"))
+        policy.ack(ROLE, "p", "queued_cue", SUN)
+        self.assertFalse(policy.can_invite(ROLE, SUN + timedelta(seconds=1)))
+        self.assertNotIn("topic", policy.excluded_topics(ROLE, SUN))
+        policy.ack(ROLE, "p", "expired", SUN + timedelta(seconds=30))
+        policy.ack(ROLE, "p", "spoken", SUN + timedelta(seconds=31))
+        with self.state.transaction(ROLE, "proactive.json") as data:
+            self.assertEqual("expired", data["proposals"]["p"]["status"])
+            self.assertNotIn("sharedOn", data["proposals"]["p"])
+            self.assertEqual(0, data["ignored"])
+            self.assertEqual(1, data["count"])
+        later = SUN + timedelta(minutes=31)
+        self.assertTrue(policy.reserve(ROLE, "q", "topic", later, once=True, view="fixed"))
+        for status in ("queued_cue", "spoken", "queued_cue", "spoken"):
+            policy.ack(ROLE, "q", status, later)
+        with State(self.state.root).transaction(ROLE, "proactive.json") as data:
+            self.assertEqual("spoken", data["proposals"]["q"]["status"])
+            day = later.date().isoformat()
+            self.assertEqual(day, data["proposals"]["q"]["sharedOn"])
+            self.assertEqual(day, data["askedOnce"]["topic"])
+            self.assertEqual(day, data["delivered"]["topic"])
+            self.assertNotIn("topic", data.get("discussed", []))
+            self.assertEqual(2, data["count"])
+
     def test_ignore_after_spoken_limits_and_midnight(self):
         policy = Policy(self.state, {"daily_budget": 4, "min_cooldown_minutes": 60, "ignore_limit": 3})
         for i, hour in enumerate([9, 11, 14]):

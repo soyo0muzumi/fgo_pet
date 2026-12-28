@@ -14,6 +14,7 @@ import wave
 import aiohttp
 
 from .documents import DOCUMENTS, document_excerpt
+from .soul import is_mash_role
 from .stage import audit, loopback
 from .state import Fault, identifier, safe_path
 
@@ -106,6 +107,13 @@ def semantic_ids(persona, key):
 
 STICKER_HEADER = "[[mash-sticker:"
 STICKER_ID = re.compile(r"[a-z0-9_-]{1,80}")
+_MASH_LETTER_VOICE = (
+    "书信落笔原则（仅约束最终回信表达，不限制工具调用与推理深度）："
+    "先就事论事给出完整可靠的判断与方案，不以情绪安抚或腔调替代实质内容；"
+    "以玛修自然平实的同行搭档口吻写给前辈（称呼优先遵循 userNickname），顺应全局记忆中的默契与解释粒度。"
+    "长表格、清单与产物交由附件或代码块承载，正文直接聊关键结论与取舍；"
+    "除非前辈明确要求，不播报工具流水账，不使用“〔核对完成〕”“综上所述”等秘书周报腔或客服套话。"
+)
 
 
 def sticker_catalog(persona):
@@ -150,6 +158,8 @@ def prompt_for(persona, profile, durable, context=None, topic=None):
                     "semanticCatalog": glossary}, ensure_ascii=False),
         "Use only high-level Desk Kit semantic intents. Leave blinking, idle, turns, dragging and frame transitions to Stage.",
     ]
+    if is_mash_role(persona.get("roleId")):
+        sections.append(_MASH_LETTER_VOICE)
     if stickers := sticker_catalog(persona):
         sections.append(
             "For a clear emotional moment only, you may choose one local reply sticker. "

@@ -1,10 +1,11 @@
 """Local-clock jobs for the connected personal desktop. No shared cron registration."""
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
+import re
 
 from .state import Fault, local_date, safe_path
-from .topic_research import INTERESTS, WORK
+from .topic_research import INTERESTS, WORK, reading_annotation, reading_topic
 
 
 @dataclass(frozen=True)
@@ -121,24 +122,102 @@ def recent(state, role, now):
             yield item
 
 
+def _feedback(state, role):
+    with state.transaction(role, "topic-feedback.json") as data:
+        return data.get("items", {})
+
+
+def _preference(feedback, label, words):
+    tags = (label.lower(), *words)
+    return next((item["weight"] for item in reversed(feedback.values())
+                 if any(tag in item["title"].lower() for tag in tags)), 0)
+
+
 def pick(state, role, kind, now):
     pool = INTERESTS if kind == "interest" else WORK
     seen = [row["title"] for row in recent(state, role, now) if row["chapter"] == "topics"]
     turns = [] if kind == "interest" else state.proactive_turns(role, now)
     text = " ".join(t["excerpt"] for t in turns if t["role"] == "user").lower()
-    with state.transaction(role, "topic-feedback.json") as data:
-        feedback = list(data.get("items", {}).values())
+    feedback = _feedback(state, role)
     ranked = []
     for i, (query, (label, words)) in enumerate(pool.items()):
-        tags = (label.lower(), *words)
-        weight = next((item["weight"] for item in reversed(feedback)
-                       if any(tag in item["title"].lower() for tag in tags)), 0)
+        weight = _preference(feedback, label, words)
         if weight < 0 or any(label in title for title in seen):
             continue
         match = max((text.rfind(word) for word in words), default=-1)
         offset = now.toordinal() + (3 if kind == "followup" else 0)
         ranked.append((weight, match, (offset + i) % len(pool), query))
     return max(ranked)[-1] if ranked else None
+
+
+@dataclass(frozen=True)
+class InvitationTopic:
+    entry_id: str
+    label: str
+    mentioned: bool
+    followed: bool
+    age_days: int
+    annotation: str | None = None
+    source: str = "reading"
+    question: str | None = None
+    angle: str | None = None
+
+
+def _readings(state, role, now, excluded):
+    for entry in state.entries(role):
+        key = entry.get("id")
+        if (entry.get("roleId") != role or entry.get("chapter") != "topics"
+                or entry.get("verificationStatus") != "auto_noted" or not isinstance(key, str)
+                or key in excluded or not re.fullmatch(r"(morning|followup|interest)_\d{4}-\d{2}-\d{2}", key, re.ASCII)):
+            continue
+        try:
+            stamp = datetime.fromisoformat(entry.get("createdAtUtc"))
+        except (ValueError, TypeError):
+            continue
+        if stamp.tzinfo is None or stamp > now:
+            continue
+        age = (now.date() - stamp.astimezone(now.tzinfo).date()).days
+        if age < 7 and (reading := reading_topic(entry)):
+            yield key, stamp, age, reading, reading_annotation(entry)
+
+
+def _mention(letters, label, words):
+    # Match short Latin tags such as IK as whole tokens, including in mixed Chinese/English text.
+    patterns = [rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])" if word.isascii() else re.escape(word)
+                for word in (label.casefold(), *words)]
+    for i in reversed(range(len(letters))):
+        matches = sum(bool(re.search(pattern, letters[i])) for pattern in patterns)
+        if matches:
+            return i, matches
+    return -1, 0
+
+
+def invitation_topics(state, role, now, excluded, *, eligible=None):
+    readings = list(_readings(state, role, now, excluded))
+    if not readings:
+        return []
+    feedback = _feedback(state, role)
+    letters = [row["excerpt"].casefold() for row in state.proactive_turns(role, now) if row["role"] == "user"]
+    if isinstance(eligible, dict):
+        # Personal matching preserves the short ranker's order but can drop
+        # clauses that asked about Mash rather than expressing an interest.
+        letters = [eligible[text] for text in letters if text in eligible]
+    elif eligible is not None:
+        letters = [text for text in letters if text in eligible]
+    ranked = []
+    for key, stamp, age, (label, words), annotation in readings:
+        weight = _preference(feedback, label, words)
+        if weight < 0 or feedback.get(key, {}).get("weight") == -1:
+            continue
+        last, matches = _mention(letters, label, words)
+        if not weight and last < 0:
+            continue
+        topic = InvitationTopic(key, label, last >= 0, weight > 0, age, annotation)
+        direct = feedback.get(key, {}).get("weight") == 1
+        ranked.append(((weight, direct, last, matches, stamp), topic))
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    # Apply personal opt-outs before truncating to three in the adapter.
+    return [topic for _, topic in ranked]
 
 
 def summary(state, role, now):

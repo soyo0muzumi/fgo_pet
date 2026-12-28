@@ -11,6 +11,7 @@ from ruamel.yaml import YAML, YAMLError
 
 from .hermes import split_sticker_header
 from .settings import generation_profile_name, hermes_home
+from .soul import is_mash_role, read_evolving_soul, read_global_memory
 from .stage import audit
 from .state import RELATIONSHIP_FIELDS, Fault, bounded_fields, bounded_text, local_date, safe_path
 
@@ -31,7 +32,7 @@ _DIARY_PROMPT = (
     "可以省略彼此已知的背景，只记自己留意的地方；一个疑问或感想本身就可以成篇，不必先交代全过程。"
     "区分自己实际参与、前辈告诉我的事、其他 Agent 转交的事。后两者也可以引发感想，但不要认作亲历，"
     "也不必机械地声明来源。不硬加比喻、环境描写和结尾升华。技术问题可以写进手记，但不用写完整方案；"
-    "也可以记自己的兴趣、还没想明白的事或工作外的发现。长短随内容，不强制写成三五句。"
+    "也可以记自己的兴趣、还没想明白的事或工作外的发现。若有 globalMemory 或 soulEvolution，仅作跨日脉络与习惯背景参考，自然衔接近期课题与默契，不要机械复述条目或把未发生在今天的事写成本日亲历。长短随内容，不强制写成三五句。"
     "如果 todayDiary 非空，同一天有新的经历、认识或变化才补一段，不换词复述旧事，不替换或改写原文。"
     "没有值得留下的新内容，准确返回 SKIP。否则只输出正文，不附加图片、贴纸或排版标记。"
 )
@@ -155,17 +156,23 @@ async def activity(client, now):
             "completedToday": [title for title in completed if title][:5]}
 
 
-def grounded_context(state, role, persona, profile):
+def grounded_context(state, role, persona, profile, *, home=None):
     corrections = {item["correctionId"]: item for item in (*state.corrections(role), *(profile.get("memoryCorrections") or []))
                    if isinstance(item, dict) and isinstance(item.get("correctionId"), str)}
     latest = sorted(corrections.values(), key=lambda item: item.get("updatedAtUtc") or "")[-8:]
-    return {
+    context = {
         "persona": {key: bounded_text(persona.get(key), limit) for key, limit in
                     (("roleName", 80), ("userNickname", 60), ("personaPrompt", 1000))},
         "relationship": {key: bounded_fields(profile.get(key)) for key in RELATIONSHIP_FIELDS},
         "memoryCorrections": [{key: bounded_text(item.get(key), 180)
                                for key in ("action", "wrongClaim", "correctedFact")} for item in latest],
     }
+    if is_mash_role(role):
+        if global_memory := read_global_memory(home):
+            context["globalMemory"] = global_memory
+        if evolving := read_evolving_soul(home):
+            context["soulEvolution"] = evolving
+    return context
 
 
 async def write_diary(generator, context):

@@ -13,7 +13,9 @@ except ImportError:  # MCP SDK 1.x exposes FastMCP instead of MCPServer.
 from pydantic import BaseModel
 
 from .hermes import MICRO_ACTIONS, semantic_ids
-from .stage import StageClient, stage_root
+from .observation import EXPRESSION_ACTIONS
+from .soul import is_mash_role
+from .stage import StageClient, audit, stage_root
 from .state import Fault, State, identifier, new_id, utcnow
 
 
@@ -27,7 +29,7 @@ class DeskKit:
     def __init__(self, client, state, role, persona=None):
         self.client, self.state, self.role, self.persona = client, state, role, persona or {}
 
-    async def express(self, action_id, emotion, look_at, posture):
+    async def express(self, action_id, emotion, look_at, posture, *, turn=None, voice_id=None):
         if not any((action_id, emotion, look_at, posture)):
             raise Fault("INVALID_REQUEST", "Supply a semantic intent.")
         for value in (action_id, emotion, look_at, posture):
@@ -44,6 +46,10 @@ class DeskKit:
             raise Fault("INVALID_REQUEST", "Choose a Desk Kit object.")
         payload = {"correlationId": new_id("perf"), "roleId": self.role, "actionId": action_id,
                    "emotion": emotion, "lookAt": look_at, "posture": posture}
+        if turn is not None:
+            payload["expressionRun"], payload["expressionLetter"] = turn
+            if voice_id is not None:
+                payload["dialogueVoice"] = voice_id
         return await self.client.request("POST", "/v1/stage/perform",
                                          {key: value for key, value in payload.items() if value is not None})
 
@@ -133,14 +139,69 @@ class DeskKit:
         raise Fault("INVALID_REQUEST")
 
 
-def make_server(root, state, role, *, patrol=False, personal=False):
+def expression_receipt(result, action, emotion):
+    if not isinstance(result, dict) or type(result.get("accepted")) is not bool:
+        raise Fault("INVALID_STAGE_RESPONSE")
+    accepted = result["accepted"]
+    receipt = {"accepted": accepted, "outcome": "unconfirmed" if accepted else "rejected"}
+    if result.get("reason") in ("busy", "unavailable", "already_used", "unsupported", "stale_turn",
+                                "closed", "preempted", "cancelled", "timeout"):
+        receipt["reason"] = result["reason"]
+    if not accepted:
+        return receipt
+    if result.get("outcome") == "interrupted":
+        receipt["outcome"] = "interrupted"
+        return receipt
+    fields = (["body"] if action else []) + (["face", "symbol"] if emotion else [])
+    if not all(type(result.get(field)) is bool for field in fields):
+        return receipt
+    drawn = {key: result[key] for key in fields}
+    complete = drawn.get("body", True) and drawn.get("face", True)
+    outcome = "rendered" if complete else "partial" if any(drawn.values()) else "substituted"
+    if result.get("outcome") == outcome:
+        receipt.update(outcome=outcome, **drawn)
+    return receipt
+
+
+async def express_turn(root, client, state, run, action_id, emotion, voice_id=None):
+    from .delivery import active_binding, directory
+    from .dialogue_voice import REPLIES
+    if voice_id is not None and (not isinstance(voice_id, str) or voice_id not in REPLIES):
+        raise Fault("INVALID_REQUEST")
+    try:
+        role, letter, actions = active_binding(directory(root, run), run, expression=True, voice_id=voice_id)
+    except (Fault, OSError) as error:
+        raise Fault("STALE_TURN") from error
+    if not is_mash_role(role) or (action_id is not None and (
+            action_id not in actions or action_id not in EXPRESSION_ACTIONS)):
+        raise Fault("INVALID_REQUEST")
+    persona = state.persona(role)
+    if not persona or persona.get("roleId") != role:
+        raise Fault("STALE_TURN")
+    audit("personal.expression", "dispatch", request_id=run)
+    try:
+        result = await DeskKit(client, state, role, persona).express(
+            action_id, emotion, None, None, turn=(run, letter), voice_id=voice_id)
+        receipt = expression_receipt(result, action_id, emotion)
+    except Fault as error:
+        audit("personal.expression", "failed", code=error.error["code"], request_id=run)
+        raise
+    audit("personal.expression", receipt["outcome"], request_id=run)
+    return receipt
+
+
+def make_server(root, state, role, *, patrol=False, personal=False, dialogue=False):
     server = MCPServer("mash-desk-kit")
 
     async def call(operation, *args, **kwargs):
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12), trust_env=False) as http:
-                desk = DeskKit(StageClient(root, http), state, role, state.persona(role))
-                result = getattr(desk, operation)(*args, **kwargs)
+                client = StageClient(root, http)
+                if operation == "express_turn":
+                    result = express_turn(root, client, state, *args)
+                else:
+                    desk = DeskKit(client, state, role, state.persona(role))
+                    result = getattr(desk, operation)(*args, **kwargs)
                 if asyncio.iscoroutine(result):
                     result = await result
                 return {"ok": True, "data": result, "error": None}
@@ -159,13 +220,28 @@ def make_server(root, state, role, *, patrol=False, personal=False):
             except (Fault, ValueError, OSError):
                 return "DELIVERY_REJECTED"
 
-    @server.tool()
-    async def stage_express(action_id: str | None = None, emotion: str | None = None,
-                            look_at: str | None = None, posture: str | None = None) -> ToolResult:
-        """Request a published high-level semantic intent on Stage."""
-        if patrol and (action_id != "write_journal" or any((emotion, look_at, posture))):
-            return {"ok": False, "error": Fault("PATROL_TOOL_DENIED").error}
-        return await call("express", action_id, emotion, look_at, posture)
+        if dialogue:
+            @server.tool()
+            async def stage_express(run: str, action_id: str | None = None, emotion: str | None = None,
+                                    voice_id: str | None = None) -> ToolResult:
+                """Express once with an observed action or published emotion. Usually omit voice_id.
+                Only for a close match, add one current letter voice_id from this turn's options.
+                Receipts confirm first draw only, never audio. Do not retry or narrate gestures."""
+                return await call("express_turn", run, action_id, emotion, voice_id)
+        else:
+            @server.tool()
+            async def stage_express(run: str, action_id: str | None = None, emotion: str | None = None) -> ToolResult:
+                """Optionally express once during this letter. Use only observed actions and published emotions.
+                Check data.outcome and body/face/symbol for first draw. Do not retry or describe unconfirmed gestures."""
+                return await call("express_turn", run, action_id, emotion)
+    else:
+        @server.tool()
+        async def stage_express(action_id: str | None = None, emotion: str | None = None,
+                                look_at: str | None = None, posture: str | None = None) -> ToolResult:
+            """Request a published high-level semantic intent on Stage."""
+            if patrol and (action_id != "write_journal" or any((emotion, look_at, posture))):
+                return {"ok": False, "error": Fault("PATROL_TOOL_DENIED").error}
+            return await call("express", action_id, emotion, look_at, posture)
 
     @server.tool()
     async def journal_write(chapter: Literal["diary", "topics"], title: str, body_markdown: str, mood: str | None = None,
@@ -228,6 +304,7 @@ def main():
     config = settings()
     root = stage_root()
     make_server(root, State(data_root()), config.get("role_id", "official.mash"),
+                dialogue=os.environ.get("MASH_DIALOGUE_VOICE") == "1",
                 personal=bool(os.environ.get("MASH_DESKTOP_STATE")) and data_root().parent == root).run(transport="stdio")
 
 

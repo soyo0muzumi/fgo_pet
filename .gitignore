@@ -8,6 +8,7 @@
 
 # Python asset tooling
 __pycache__/
+*.egg-info/
 *.py[cod]
 .pytest_cache/
 .venv/
@@ -79,3 +80,7 @@ docs/references/
 docs/testing/
 docs/internal/
 docs/superpowers/
+
+# Local companion persona seeds and profile configuration (never publish)
+**/SOUL.seed.md
+/adapters/hermes-mash/SOUL.md
