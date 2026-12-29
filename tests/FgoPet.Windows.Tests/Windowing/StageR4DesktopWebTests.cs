@@ -1443,8 +1443,8 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
         await Until(() => Task.FromResult(!bridge.IsConnected), "Hermes detached");
         var page = Assert.Single(bridge.ReadPrivateDiary());
         var body = page.GetProperty("bodyMarkdown").GetString()!;
-        Assert.True(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(body))).Equals(digest, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(digest, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(body))), ignoreCase: true);
         desktop.ShowLibrary();
         var desk = await Web(() => desktop.DrawerWindow as TransparentPropWindow, "desk-drawer-r4");
         await Open(desk, "journal");
