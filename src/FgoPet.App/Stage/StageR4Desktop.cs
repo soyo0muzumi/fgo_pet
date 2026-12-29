@@ -286,7 +286,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
             ? SettingsWebRootFactory.CreateStageFolio(policy, assets, profile, Handler, manager!.WebEnvironments)
             : WebView2SurfaceHost.CreateDraggableComposition(policy, assets, profile, Handler,
                 environmentPool: manager!.WebEnvironments, diagnostics: isPet ? code => LogStage("webview", code) : null,
-                localJsonResource: isPet ? ("character.bundle", ReadCharacterBundle, [..PetAssets, ..HandoffAssets]) : null);
+                localJsonResource: isPet ? ("character.bundle", ReadCharacterBundle, [..PetAssets, ..HandoffAssets]) : null,
+                openExternalLink: kind == DeskPropKind.Letter ? uri => { _ = OpenExternal(policy, uri.AbsoluteUri); } : null);
         window = kind is null && !isPet ? new DeskDrawerWindow(host) : new TransparentPropWindow(host);
         if (isPet) EnablePetAttachmentDrop(window);
         window.Title = kind switch

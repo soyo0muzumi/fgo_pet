@@ -64,4 +64,45 @@ public sealed class WebView2SurfaceHostTests
             Assert.Equal(WebSurfaceState.Closed, host.State);
         });
     }
+
+    [Fact]
+    public async Task Draggable_letter_link_opens_only_after_a_trusted_click()
+    {
+        await StaRunner.RunAsync(async () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "fgopet-letter-link-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "index.html"),
+                """<html><body><a id="source" href="https://example.org/article" style="display:block;width:200px;height:40px;">Source</a><script>window.chrome.webview.postMessage({type:'ready'});</script></body></html>""");
+            var policy = new WebSurfacePolicy("https://fixture.fgopet.invalid/index.html", [], exactDocumentOnly: true);
+            var opened = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var host = WebView2SurfaceHost.CreateDraggableComposition(policy, root, Path.Combine(root, "profile"),
+                (_, _) => ValueTask.FromResult(new WebSurfaceCommandResult(true)),
+                new WebView2EnvironmentPool(System.Windows.Threading.Dispatcher.CurrentDispatcher),
+                openExternalLink: uri => { opened.TrySetResult(uri); });
+            var owner = new Window { Width = 320, Height = 240, Content = host, ShowInTaskbar = false,
+                Left = -10000, Top = -10000 };
+            try
+            {
+                owner.Show();
+                var deadline = DateTime.UtcNow.AddSeconds(15);
+                while (host.State == WebSurfaceState.Initializing && DateTime.UtcNow < deadline)
+                    await Task.Delay(25);
+                Assert.Equal(WebSurfaceState.Ready, host.State);
+                var web = Assert.Single(host.Children.OfType<Microsoft.Web.WebView2.Wpf.WebView2CompositionControl>());
+                var core = web.CoreWebView2;
+                await core.ExecuteScriptAsync("document.getElementById('source').click()");
+                await Task.Delay(200);
+                Assert.False(opened.Task.IsCompleted);
+                Assert.Equal(policy.DocumentUrl, core.Source);
+                await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                    """{"type":"mousePressed","x":30,"y":20,"button":"left","buttons":1,"clickCount":1}""");
+                await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                    """{"type":"mouseReleased","x":30,"y":20,"button":"left","buttons":0,"clickCount":1}""");
+                Assert.Equal("https://example.org/article", (await opened.Task.WaitAsync(TimeSpan.FromSeconds(5))).AbsoluteUri);
+                Assert.Equal(policy.DocumentUrl, core.Source);
+            }
+            finally { owner.Close(); }
+        });
+    }
 }

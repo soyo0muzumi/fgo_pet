@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import uuid
@@ -50,8 +51,13 @@ def harvest(root, output):
     return files
 
 
-def build(root, destination):
-    if not (root/'Mash.exe').is_file() or (destination/'Mash-Setup.exe').exists():
+def build(root, destination, version="0.99.4", native_msi_only=False):
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
+        raise ValueError("Expected a three-part MSI version")
+    major, minor, build_number = map(int, version.split("."))
+    if major > 255 or minor > 255 or build_number > 65535:
+        raise ValueError("MSI version is out of range")
+    if not (root/'Mash.exe').is_file() or any((destination/name).exists() for name in ('Mash-Setup.exe','Mash-Setup.msi','Mash-Portable-win-x64.zip')):
         raise ValueError('Expected a freshly validated Mash publish tree')
     work = root.parent / 'installer'
     work.mkdir()
@@ -59,14 +65,19 @@ def build(root, destination):
     files = harvest(root, source)
     msi = work / 'Mash.msi'
     subprocess.run(['wix.exe', 'build', INSTALLER/'Package.wxs', source, '-arch', 'x64',
-                    '-d', 'ProductVersion=0.99.4', '-intermediateFolder', work/'obj',
+                    '-d', 'ProductVersion='+version, '-intermediateFolder', work/'obj',
                     '-o', msi], cwd=work, check=True)
-    compiler = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    setup = work/'Mash-Setup.exe'
-    subprocess.run([compiler, '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
-                    '/warnaserror+', '/codepage:65001', '/reference:System.Windows.Forms.dll',
-                    '/resource:Mash.msi,Mash.msi', '/out:Mash-Setup.exe', INSTALLER/'Setup.cs'],
-                   cwd=work, check=True)
+    if not native_msi_only:
+        compiler = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+        setup = work/'Mash-Setup.exe'
+        version_cs = work/'SetupVersion.cs'
+        version_cs.write_text(f'[assembly: System.Reflection.AssemblyVersion("{version}.0")]\n'
+                              f'[assembly: System.Reflection.AssemblyFileVersion("{version}.0")]\n',
+                              encoding='ascii')
+        subprocess.run([compiler, '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
+                        '/warnaserror+', '/codepage:65001', '/reference:System.Windows.Forms.dll',
+                        '/resource:Mash.msi,Mash.msi', '/out:Mash-Setup.exe', INSTALLER/'Setup.cs', version_cs],
+                       cwd=work, check=True)
     archive = work/'Mash-Portable-win-x64.zip'
     with ZipFile(archive, 'x', ZIP_DEFLATED, compresslevel=2) as z:
         for path, name in files:
@@ -75,14 +86,20 @@ def build(root, destination):
     with ZipFile(archive) as z:
         if len(z.namelist()) != len(files) or z.testzip() is not None:
             raise ValueError('Portable archive validation failed')
-    for path in (archive, setup):
-        path.rename(destination/path.name)
-    print('Verified file count', len(files), 'MSI SHA256', hashlib.sha256(msi.read_bytes()).hexdigest())
+    msi_hash = hashlib.sha256(msi.read_bytes()).hexdigest()
+    archive.rename(destination/archive.name)
+    if native_msi_only:
+        msi.rename(destination/'Mash-Setup.msi')
+    else:
+        setup.rename(destination/setup.name)
+    print('Verified file count', len(files), 'MSI SHA256', msi_hash)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--version', default='0.99.4')
+    parser.add_argument('--native-msi-only', action='store_true', help='Emit the native MSI instead of the legacy bootstrapper')
     args = parser.parse_args()
-    build(args.root.resolve(strict=True), args.destination.resolve(strict=True))
+    build(args.root.resolve(strict=True), args.destination.resolve(strict=True), args.version, args.native_msi_only)

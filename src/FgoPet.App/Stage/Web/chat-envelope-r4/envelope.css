@@ -908,3 +908,22 @@ html, body { height: 100%; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+
+/* Markdown keeps the ruled-paper line rhythm, with conservative wrapping. */
+.letter-md p, .letter-md h1, .letter-md h2, .letter-md h3,
+.letter-md h4, .letter-md h5, .letter-md h6 { margin: 0; line-height: var(--lh); }
+.letter-md h1, .letter-md h2, .letter-md h3,
+.letter-md h4, .letter-md h5, .letter-md h6 { font: inherit; font-weight: 700; }
+.letter-md strong { font-weight: 700; }
+.letter-md ul, .letter-md ol { margin: 0; padding-inline-start: 1.5em; }
+.letter-md li { margin: 0; line-height: var(--lh); }
+.letter-md blockquote { margin: 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--rule); color: var(--pencil); }
+.letter-md code { font-family: Consolas, "Courier New", monospace; font-size: .91em; color: var(--ink-mash); overflow-wrap: anywhere; }
+.letter-md pre { margin: 0; padding-inline: .5em; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); background: var(--under); }
+.letter-md hr { height: var(--lh); margin: 0; border: 0; background: linear-gradient(var(--rule),var(--rule)) center / 100% 1px no-repeat; }
+.letter-md-link { cursor: pointer; text-decoration: underline; text-underline-offset: .16em; color: var(--stamp-blue); overflow-wrap: anywhere; }
+.letter-md-table-scroll { max-width: 100%; overflow-x: auto; }
+.letter-md table { border-collapse: collapse; width: 100%; font: inherit; white-space: normal; }
+.letter-md th, .letter-md td { border: 1px solid var(--rule); padding: 0 .4em; line-height: var(--lh); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.letter-md th { font-weight: 700; }

@@ -59,8 +59,9 @@ public sealed class WebView2SurfaceHost : Grid, IDisposable
     public static WebView2SurfaceHost CreateDraggableComposition(WebSurfacePolicy policy, string assetsDirectory,
         string profileDirectory, Func<WebSurfaceMessage, CancellationToken, ValueTask<WebSurfaceCommandResult>> commandHandler,
         WebView2EnvironmentPool environmentPool, Action<string>? diagnostics = null,
-        (string FileName, Func<string, CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource = null) =>
-        new(policy, assetsDirectory, profileDirectory, commandHandler, diagnostics, openExternalLink: null,
+        (string FileName, Func<string, CancellationToken, Task<byte[]?>> Read, IReadOnlyList<string> Assets)? localJsonResource = null,
+        Action<Uri>? openExternalLink = null) =>
+        new(policy, assetsDirectory, profileDirectory, commandHandler, diagnostics, openExternalLink,
             loadImagePreview: null, loadLocalImage: null, useTransparentComposition: true, environmentPool,
             localJsonResource, captureMouse: true);
 

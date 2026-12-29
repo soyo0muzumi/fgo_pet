@@ -6,7 +6,6 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Mash Desktop 安装程序")]
 [assembly: AssemblyProduct("Mash Desktop")]
-[assembly: AssemblyVersion("0.99.4.0")]
 
 internal static class Setup
 {
@@ -17,7 +16,7 @@ internal static class Setup
     {
         Application.EnableVisualStyles();
         if (MessageBox.Show("要为当前用户安装 Mash Desktop 吗？\n\n请先退出正在运行的玛修。" +
-            "程序将安装到本地应用目录，并在开始菜单中添加快捷方式。\n" +
+            "程序将安装到本地应用目录，并在桌面和开始菜单中添加快捷方式。\n" +
             "需要 Microsoft Edge WebView2。角色包单独提供，已保存的个人资料会保留。",
             Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) != DialogResult.OK) return 1602;

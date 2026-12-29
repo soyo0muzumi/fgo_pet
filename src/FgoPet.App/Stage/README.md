@@ -117,3 +117,7 @@ For a muted Windows playback test, point `FGO_PET_TEST_DIALOGUE_ROOT` to the dat
 The focused acceptance tests open production WebView2 documents and exercise both the local commands and the loopback Stage RPC transport. For desktop review with isolated state, set `FGO_PET_STATE_ROOT`, `FGO_PET_STAGE_ROOT` and a distinct `FGO_PET_PIPE_SUFFIX` before launching the Release executable.
 
 For the wardrobe test, point `FGO_PET_WARDROBE_PALADIN` and `FGO_PET_WARDROBE_VOYAGER` at local Paladin 1.0.26 and Voyager 1.0.27 pack archives. Run `dotnet test tests/FgoPet.Windows.Tests -c Release --filter FullyQualifiedName~WardrobeP4_RealWebViewSwitchAndNativeFileDrop`.
+
+### Letter Markdown
+
+Assistant letter prose uses the offline CommonMark/GFM parser in chat-envelope-r4/markdown-parser.js. The bundle derives from the existing pinned Chat frontend dependencies; its entry is Frontend/Chat/scripts/letter-markdown-entry.mjs and the adjacent license inventory covers the bundled dependencies. The renderer builds allowlisted DOM elements from the AST and never inserts model HTML or automatically loads remote images. Valid HTTP(S) source links open in the system browser only after a trusted user click and native URL validation; unsafe URLs remain inert. The original turn text, stored history and ordered attachment IDs are unchanged. Regenerate the parser using the Chat frontend lockfile and esbuild (browser platform, IIFE, minified); update the license inventory if the input dependency graph changes. Run tests/FgoPet.App.Tests/Stage/letter-markdown.test.mjs.

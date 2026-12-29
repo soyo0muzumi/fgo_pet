@@ -320,27 +320,40 @@ function buildLetterNodes(book, options = {}) {
     }
 
     const files = orderedFiles(turn);
-    if (files) {
-      const p = el('p', isUser ? 'turn-body user-line' : 'turn-body reply-p');
+    const proseNode = () => {
+      const p = el('div', isUser ? 'turn-body user-line' : 'turn-body reply-p letter-md');
       p.dataset.prose = '1';
       p.dataset.turn = key;
+      return p;
+    };
+    const addProse = (p, value) => {
+      if (isUser) p.append(document.createTextNode(value));
+      else appendLetterMarkdown(p, value);
+    };
+    if (files) {
+      const p = proseNode();
+      let prose = '';
+      const flush = () => {
+        if (prose) addProse(p, prose);
+        prose = '';
+      };
       for (const [i, block] of turn.blocks.entries()) {
         if (block.type === 'text') {
-          // The block elements already separate adjacent paragraphs. Keep the stored text intact.
-          let prose = block.text;
-          if (files.get(turn.blocks[i - 1]?.ref)?.managed) prose = prose.replace(/^([ \t]*\r?\n)+/, '');
-          if (files.get(turn.blocks[i + 1]?.ref)?.managed) prose = prose.replace(/(\r?\n[ \t]*)+$/, '');
-          p.append(document.createTextNode(prose));
+          let value = block.text;
+          if (files.get(turn.blocks[i - 1]?.ref)?.managed) value = value.replace(/^([ \t]*\r?\n)+/, '');
+          if (files.get(turn.blocks[i + 1]?.ref)?.managed) value = value.replace(/(\r?\n[ \t]*)+$/, '');
+          prose += value;
+        } else {
+          flush();
+          if (files.get(block.ref).kind !== 'polaroid' || files.get(block.ref).managed)
+            p.append(inlineAttachment(book, turn, files.get(block.ref), options.stream));
         }
-        else if (files.get(block.ref).kind !== 'polaroid' || files.get(block.ref).managed) p.append(inlineAttachment(book, turn, files.get(block.ref), options.stream));
       }
+      flush();
       article.append(p);
-    }
-    const parts = files ? [] : text ? text.split(/\n\s*\n/) : (isUser ? [] : ['']);
-    for (const part of parts) {
-      const p = el('p', isUser ? 'turn-body user-line' : 'turn-body reply-p', part);
-      p.dataset.prose = '1';
-      p.dataset.turn = key;
+    } else if (text || !isUser) {
+      const p = proseNode();
+      addProse(p, text);
       article.append(p);
     }
     if (isUser) {

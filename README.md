@@ -6,38 +6,28 @@ FGO Pet is a Windows 11 desktop companion inspired by Fate/Grand Order servants.
 
 The application uses WPF and .NET 8. Servant artwork, persona data, and knowledge are installed separately through data-only `.fgopetpack` packages. Model and Agent integration are optional; the pet and focus features remain available offline when they are not configured.
 
-## Current release
+## Current Windows distribution
 
-**v0.1.2 is available for external testing as a Windows x64 ZIP.** It is a test build, not a signed or auto-updating public release.
+**Mash Desktop v0.99.6** is the completed Mash-stage release baseline. It is an unsigned, self-contained Windows x64 distribution; there is no automatic updater. See [GitHub Releases](https://github.com/soyo0muzumi/fgo_pet/releases) for available packages.
 
-Requirements:
-
-- Windows 11 x64;
-- [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0);
-- at least one compatible `.fgopetpack` role package.
-
-See the [v0.1.2 external testing notes](docs/release/0.1.2-test-notes.md) for scope, limitations, and the feedback template. See the [roadmap](docs/roadmap.md) for current and next-version priorities.
+Requirements: Windows 11 x64, Microsoft Edge WebView2 Evergreen Runtime, and an independently obtained compatible `.fgopetpack` for character art and motion. No separate .NET 8 Desktop Runtime installation is required for these new packages.
 
 ## Feature overview
 
-- **Desktop companion and windows** — the pet stays on the desktop; chat and settings are independent taskbar windows, and the task panel adapts to available width.
-- **Focus and Today** — preset or custom Pomodoro sessions (5–99 minutes of focus), pause and recovery, a daily timeline, and servant bond progress.
-- **Dialogue and memory** — multi-turn conversations, history recovery, role persona and knowledge, with user-reviewed memory candidates.
-- **Local stickers (current source)** — optional Mash text-and-sticker replies from a local catalog, with separately enabled collection of public web images into a managed library. Artwork is not bundled; see the [configuration guide](docs/guides/local-stickers.md). Conversation quality still requires user acceptance.
-- **Todo and Agent** — tasks require confirmation before dispatch; Agent sources and project access are deny-by-default, while stop and unknown outcomes require source confirmation or explicit review.
-- **Speech** — optional synthesis, auto-read, manual playback, stop, and retry; speech failures do not block other features.
-- **Data and privacy** — safe sharing exports, private backup and restore, conversation deletion, and local data controls.
+- **Desktop companion** — interactive chibi animation, dragging, landing, touch responses and file handoff when a compatible character pack provides those motions.
+- **Desk Kit** — focus timer, Todo, Journal and letter-style Dialogue with Markdown and user-initiated external links.
+- **Wardrobe** — compatible Mash outfits can be selected from the profile or right-click menu without replacing her identity or history. A switch waits for dependent actions and reverts on failure.
+- **Optional Hermes integration** — external Agent conversations, files, scheduled briefings and local companion behavior; install and configure the backend separately.
+- **Local-first data** — personal settings, history and credentials remain in the user's own environment. Character artwork, game audio and personal configuration are not included in the public application package.
 
-## ZIP quick start
+## Quick start
 
-1. Compare the ZIP SHA-256 with the supplied `SHA256SUMS` entry.
-2. Extract the complete ZIP into a normal user-writable directory. Do not run it from inside the archive.
-3. Start `FgoPet.App.exe`.
-4. On first launch, import a `.fgopetpack`, choose an appearance, and set it as the active servant.
-5. Configure an AI model, Agent, or speech provider only if needed; each setup can be skipped.
+1. Compare the downloaded file with `SHA256SUMS.txt`.
+2. For normal installation, close any running Mash instance and open `Mash-Setup.msi`. It installs for the current user and creates desktop and Start menu shortcuts.
+3. For portable use, extract `Mash-Portable-win-x64.zip` completely and launch `MashDesktop/Mash-Portable.exe`. Portable data stays separate from the installed profile.
+4. Open Settings and import a compatible `.fgopetpack` obtained with appropriate distribution rights. Configure Hermes or other optional services only as needed.
 
-Role packages cannot execute code. FGO Pet validates their manifest, compatibility, paths, and file hashes. The application ZIP and `.fgopetpack` files are separate artifacts; do not embed a role package inside the application archive.
-
+See [Windows packaging and installation](docs/release/mash-windows.md). Earlier design and development notes below describe the broader project; not every historical capability is part of the current desktop experience.
 ## Everyday use
 
 - Select the pet controls to open chat and common actions.
