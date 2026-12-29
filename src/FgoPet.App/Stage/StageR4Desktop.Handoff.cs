@@ -93,7 +93,7 @@ internal sealed partial class StageR4Desktop
             y = (p.Y - handoffCanvas.Y) / handoffCanvas.Height * 256, inside, kind = handoffKind, ok, reason,
         });
     }
-    private bool HandoffCanHover => HandoffReady && !handoffPending && !handoffCancelled && CanReceiveAttachmentDrop() &&
+    private bool HandoffCanHover => !wardrobeSwitching && HandoffReady && !handoffPending && !handoffCancelled && CanReceiveAttachmentDrop() &&
         !rendererPaused && petStage?.IsVisible == true;
     private DragDropEffects HandoffHover(string? path, Point p, DragDropEffects allowed)
     {

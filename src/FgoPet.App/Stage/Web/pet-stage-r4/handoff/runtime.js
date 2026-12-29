@@ -64,6 +64,10 @@ async function load(key,signal){
   get('textures.bin').then(r=>r.arrayBuffer()),get('flows.json').then(r=>r.json()),get('flows.gz').then(r=>r.arrayBuffer())]);
  if(data.size!==256||data.timeline?.length!==516||data.routes?.length!==16||Object.keys(meta).length>4000||
     buffer.byteLength>20*1024*1024||fg.byteLength>8*1024*1024)throw Error('Invalid handoff schema');
+ const presentation=data.presentation??{scale:1,dx:0,dy:0};
+ if(!presentation||!Number.isFinite(presentation.scale)||presentation.scale<.85||presentation.scale>1.2||
+    !Number.isFinite(presentation.dx)||!Number.isFinite(presentation.dy)||Math.abs(presentation.dx)>64||Math.abs(presentation.dy)>64)throw Error('Invalid handoff presentation');
+ data.presentation=presentation;
  const poses=new Set([...NODES,...Array.from({length:8},(_,i)=>120+i),...Array.from({length:19},(_,i)=>334+i)]);
  for(const route of data.routes){
   const [a,b,lo,hi]=route;
@@ -129,11 +133,12 @@ let geometrySent='',active=false,waiting=false,roleKey=null,loadAbort=null,epoch
 const command=(type,payload)=>StageHost.call(type,payload).catch(()=>null);
 async function geometry(){
   if(!R||!roleKey||suspended)return;
-  const rect=pet.getBoundingClientRect();
-  const key=JSON.stringify([rect.x,rect.y,rect.width,rect.height,innerWidth,innerHeight,roleKey]);
+  const rect=pet.getBoundingClientRect(),p=A.data.presentation;
+  const registered=[rect.x+p.dx/512*rect.width,rect.y+p.dy/512*rect.height,rect.width*p.scale,rect.height*p.scale];
+  const key=JSON.stringify([...registered,innerWidth,innerHeight,roleKey]);
   if(key===geometrySent)return;
   geometrySent=key;const current=epoch;
-  try{await StageHost.call('character.handoff.geometry',{key:roleKey,rect:[rect.x,rect.y,rect.width,rect.height],viewport:[innerWidth,innerHeight]});
+  try{await StageHost.call('character.handoff.geometry',{key:roleKey,rect:registered,viewport:[innerWidth,innerHeight]});
     if(current===epoch)pet.dataset.handoffReady='true';}
   catch{if(current===epoch){geometrySent='';pet.dataset.handoffReady='false';}}
 }
@@ -167,7 +172,7 @@ function draw(force=false){
   const confirm = S.phase==='settle' && verdict===true && !settled && !document.hidden;
   let key=JSON.stringify([S.display,S.aim]);if(force||confirm||key!==last){try{R.render(S.display,S.aim,false);last=key;}catch(e){broken(e);return;}}
   if(S.active||S.paper===null||S.scale<.05)card.hidden=true;
-  else{card.hidden=false;const [x,y]=S.paper;card.style.width=29/256*100*S.scale+'%';card.style.left=x/256*100+'%';card.style.top=y/256*100+'%';}
+  else{card.hidden=false;const [x,y]=S.paper,p=A.data.presentation;card.style.width=29/256*100*S.scale*p.scale+'%';card.style.left=(x*p.scale+p.dx/2)/256*100+'%';card.style.top=(y*p.scale+p.dy/2)/256*100+'%';}
   pet.dataset.handoffPhase=S.phase;
   contact();
   if(confirm){settled=true;command('character.handoff.phase',{sessionId,phase:'settled'});}
@@ -228,7 +233,9 @@ export async function configure(key){
  try{
   const assets=await load(key,controller.signal);
   if(current!==epoch){assets.dispose();return;}
-  A=assets;M=makeMotion(A.data);S=new Session(M);R=new Renderer(A,M);
+    A=assets;M=makeMotion(A.data);S=new Session(M);R=new Renderer(A,M);
+  const pfx=A.data.presentation;canvas.style.transformOrigin='0 0';
+  canvas.style.transform='translate('+pfx.dx/512*100+'%, '+pfx.dy/512*100+'%) scale('+pfx.scale+')';
   const gpu=R.gpu;gpu.canvas.addEventListener('webglcontextlost',()=>{if(R?.gpu===gpu)broken('WebGL context lost');});
   const p=A.im(A.data.page),c=document.createElement('canvas');c.width=p.width;c.height=p.height;c.getContext('2d').drawImage(p,0,0);card.src=c.toDataURL('image/png');
   pet.dataset.handoffDecodedBytes=String(A.bytes);pet.dataset.handoffDecodedCount=String(A.count);pet.dataset.handoffFlowBytes=String(A.flowSize);

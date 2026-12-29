@@ -1144,6 +1144,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
         }
         if (now >= nextGate)
         {
+            TickWardrobe();
             nextGate = now + TimeSpan.FromMilliseconds(250);
             proactive.Tick();
             var paused = proactive.FullScreen || petStage?.IsVisible != true;
@@ -1204,7 +1205,8 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
                 foreach (var window in open.Values)
                     if (window.Content is WebView2SurfaceHost host) host.PostEvent(new { type = "stage.changed" });
                 hasThinkingClip = null;
-                PetHost?.PostEvent(new { type = "character.changed" });
+                PetHost?.PostEvent(new { type = "character.changed",
+                    wardrobeToken = wardrobeVisual?.Target == role ? wardrobeVisual?.Token : null });
                 PublishPetPreview();
             }
             if (proactive.Bubble?.ProactiveId != lastBubble || proactive.BubbleTicket != lastBubbleTicket)

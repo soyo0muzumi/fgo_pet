@@ -58,8 +58,8 @@ internal sealed partial class StageR4Desktop
     private (string Session, ActiveRoleState? Role)? localFocus;
     private bool draggedWhileSpeaking;
     private string? grabbedZone;
-    private bool FullInteractions => runtime.ActiveRole is { PackageId: "official.mash.paladin", PackageVersion: "1.0.25" or "1.0.26" };
-    private bool ContactSounds => FullInteractions && runtime.ActiveRole?.PackageVersion == "1.0.26";
+    private bool FullInteractions => StageMashWardrobe.FullInteractions(runtime.ActiveRole);
+    private bool ContactSounds => StageMashWardrobe.ContactSounds(runtime.ActiveRole);
     private void BindLocalFocus(string session)
     {
         localFocus = (session, runtime.ActiveRole);

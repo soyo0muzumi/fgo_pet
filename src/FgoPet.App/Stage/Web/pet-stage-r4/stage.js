@@ -176,7 +176,49 @@ function fallback() {
   StageHost.refreshRegions?.();
 }
 
-async function hydrate() {
+// Keep the last rendered pose at the canvas' exact desktop bounds while the
+// replacement body and its handoff textures load. Never expose the small fallback.
+let heldOutfit = null;
+function holdOutfit(id) {
+  if (!player || !pet.classList.contains('chibi-live') || heldOutfit) return;
+  const layer = document.createElement('canvas');
+  layer.width = player.canvas.width;
+  layer.height = player.canvas.height;
+  layer.className = 'wardrobe-pose';
+  layer.getContext('2d').drawImage(player.canvas, 0, 0);
+  pet.append(layer);
+  pet.classList.add('wardrobe-held');
+  heldOutfit = { id, layer };
+}
+function revealOutfit() {
+  pet.classList.remove('wardrobe-changing');
+  if (!heldOutfit) return;
+  const { layer } = heldOutfit;
+  heldOutfit = null;
+  pet.classList.remove('wardrobe-held');
+  if (StageHost.motion.matches || !player) { layer.remove(); return; }
+  const timing = { duration: 180, easing: 'ease-in-out' };
+  player.canvas.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+  layer.animate([{ opacity: 1 }, { opacity: 0 }], timing).finished.then(() => layer.remove(), () => layer.remove());
+}
+StageHost.on('wardrobe.committed', event => {
+  if (!heldOutfit || heldOutfit.id === event.id) revealOutfit();
+});
+
+async function hydrate(event) {
+  let wardrobeToken = event?.wardrobeToken;
+  if (wardrobeToken) holdOutfit(wardrobeToken);
+  const restoring = !wardrobeToken && !!heldOutfit;
+  const wardrobeResult = ready => {
+    if (!wardrobeToken) {
+      if (restoring) revealOutfit();
+      return;
+    }
+    const id = wardrobeToken;
+    wardrobeToken = null;
+    call('character.wardrobe.result', { id, ready });
+  };
+  pet.classList.toggle('wardrobe-changing', !!wardrobeToken || restoring);
   endPlayback('unavailable');
   pendingExpression = null;
   if(authoredGrab) {
@@ -193,7 +235,7 @@ async function hydrate() {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await fetch('character.bundle', { mode:'same-origin', cache:'no-store', signal:controller.signal });
-      if (response.status === 404) return;
+      if (response.status === 404) { wardrobeResult(false); return; }
       if (!response.ok) throw new Error('STAGE_BUNDLE_UNAVAILABLE');
       data = await response.json();
       break;
@@ -202,7 +244,7 @@ async function hydrate() {
       diagnostic(attempt === 0 ? 'STAGE_BUNDLE_RETRY' : 'STAGE_BUNDLE_TRANSPORT_FAILED');
     }
   }
-  if (version !== loadVersion || !data) return;
+  if (version !== loadVersion || !data) { if(version === loadVersion) wardrobeResult(false); return; }
   performance.clearMeasures('character.bundle');
   performance.measure('character.bundle', { start: started, end: performance.now() });
   diagnostic('STAGE_BUNDLE_RECEIVED');
@@ -461,6 +503,7 @@ async function hydrate() {
       lastHitKey = null;
       StageHost.refreshRegions?.();
       if (expressionsAvailable) diagnostic('STAGE_CHIBI_READY');
+      wardrobeResult(expressionsAvailable);
     };
     paint(performance.now(), true);
     if (palette) {
@@ -477,6 +520,7 @@ async function hydrate() {
     if (version !== loadVersion) return;
     fallback();
     diagnostic('STAGE_CHIBI_DECODE_FAILED');
+    wardrobeResult(false);
   }
 }
 function frameCadence(action) {
@@ -996,7 +1040,13 @@ function schedulePaint() {
 
 let pointer = null, dragged = false, moveRaf = 0, pointerId = null;
 let headPress = null, headTap = false;
+pet.addEventListener('contextmenu', event => {
+  if (!event.isTrusted) return;
+  event.preventDefault();
+  if (!pet.classList.contains('wardrobe-changing')) call('character.wardrobe.menu');
+});
 pet.onpointerdown = event => {
+  if (pet.classList.contains('wardrobe-changing')) return;
   if (pointer || event.button !== 0 || pet.classList.contains("handoff-active")) return;
   pointer = [event.screenX, event.screenY];
   pointerId = event.pointerId;
@@ -1352,8 +1402,9 @@ StageHost.on('character.frame', e => {
 });
 StageHost.ready(() => {
   const rect = pet.getBoundingClientRect();
+  if (!hitBands && !player && heldOutfit) hitBands = measureAlpha(heldOutfit.layer);
   if (!hitBands && !player && portrait.complete && portrait.naturalWidth > 0) hitBands = measureAlpha(portrait);
-  const shape = player ? rect : portrait.getBoundingClientRect();
+  const shape = player || heldOutfit ? rect : portrait.getBoundingClientRect();
   const regions = hitBands?.length
     ? hitBands.map(([x, y, w, h]) => [shape.x + x * shape.width, shape.y + y * shape.height, w * shape.width, h * shape.height])
     : [[rect.x + rect.width * 0.22, rect.y + rect.height * 0.06, rect.width * 0.56, rect.height * 0.88]];

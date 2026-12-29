@@ -14,6 +14,10 @@ In the Hermes bundle, the Settings Folio opens a compatible Windows Hermes Deskt
 
 ## Stage assets in role packs
 
+The profile photos and the pet's right-click menu use the same installed outfit catalog. Each registered outfit identifies its package, servant, appearance, version, preview digest and full-body alignment. The settings surface receives verified PNG data without file paths. The original package selector remains available for other appearances.
+
+Both controls queue the same native switch. The previous checkmark and rendered pose remain visible until the new body and, when enabled, file handoff are ready and the selection is saved. The renderer then fades between poses or swaps directly with reduced motion. A failed switch retains the previous selection.
+
 A version 1 package manifest can declare a `stage` object with `actions` (objects with `id` and `description`), `emotions` (IDs), `stickers` (objects with `id`, `label`, `intent` and `image`), and optional `chibi`. Both `image` and `chibi` reference a declared package file using a relative `path` and a 64-digit hexadecimal `sha256`.
 
 The chibi JSON bundle includes seven required clip IDs and a `chibi-face-atlas/1` atlas. Rasterize SVG props before packing. The host verifies size, type and hash before the application passes asset data to the Canvas renderer. Legacy `chibi-clip/2` clips run at 12 fps and may use the closest available baked frame for sparse pilot renders.
@@ -111,3 +115,5 @@ The Node tests use synthetic fixtures by default. For the optional local V5 chec
 For a muted Windows playback test, point `FGO_PET_TEST_DIALOGUE_ROOT` to the data directory containing the complete personal dialogue bank. Run `dotnet test tests/FgoPet.Windows.Tests -c Release --filter FullyQualifiedName~PersonalDialoguePlayback_MutedBankAndNarrationInterruption` to check media completion, envelope samples and speech priority.
 
 The focused acceptance tests open production WebView2 documents and exercise both the local commands and the loopback Stage RPC transport. For desktop review with isolated state, set `FGO_PET_STATE_ROOT`, `FGO_PET_STAGE_ROOT` and a distinct `FGO_PET_PIPE_SUFFIX` before launching the Release executable.
+
+For the wardrobe test, point `FGO_PET_WARDROBE_PALADIN` and `FGO_PET_WARDROBE_VOYAGER` at local Paladin 1.0.26 and Voyager 1.0.27 pack archives. Run `dotnet test tests/FgoPet.Windows.Tests -c Release --filter FullyQualifiedName~WardrobeP4_RealWebViewSwitchAndNativeFileDrop`.

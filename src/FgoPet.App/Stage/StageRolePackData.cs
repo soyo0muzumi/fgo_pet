@@ -14,7 +14,7 @@ namespace FgoPet.App.Stage;
 internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackData> log) : IDisposable
 {
     private readonly object gate = new();
-    private (string Package, string Version)? key;
+    private (string Package, string Version, string Appearance)? key;
     private StagePackManifest? metadata;
     private string? root;
     private string? name;
@@ -50,7 +50,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
     {
         lock (gate)
         {
-            if (key != (role.PackageId, role.PackageVersion) || metadata is null || chibiIndexData is null)
+            if (key != (role.PackageId, role.PackageVersion, role.AppearanceId) || metadata is null || chibiIndexData is null)
                 return ([], [], []);
             return (metadata.Actions.Select(action => action.Id).ToArray(),
                 chibiIndexData.Clips.Keys.Where(id => hasThinkingClip || id != "thinking").ToArray(),
@@ -110,7 +110,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
     internal bool HasDailyMotions(ActiveRoleState? role)
     {
         lock (gate)
-            return role is not null && key == (role.PackageId, role.PackageVersion) && chibiIndexData is not null &&
+            return role is not null && key == (role.PackageId, role.PackageVersion, role.AppearanceId) && chibiIndexData is not null &&
                 actionDurations.GetValueOrDefault(("nod", "once")) == 4000 &&
                 actionDurations.GetValueOrDefault(("thinking", "loop")) == 4000;
     }
@@ -118,7 +118,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
     internal bool HasLetterMotions(ActiveRoleState? role)
     {
         lock (gate)
-            return role is not null && key == (role.PackageId, role.PackageVersion) && chibiIndexData is not null &&
+            return role is not null && key == (role.PackageId, role.PackageVersion, role.AppearanceId) && chibiIndexData is not null &&
                 actionDurations.ContainsKey(("letter_enter", "once")) &&
                 actionDurations.ContainsKey(("holding_letter", "loop")) &&
                 actionDurations.ContainsKey(("letter_exit", "once"));
@@ -127,7 +127,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
     internal bool HasRestMotions(ActiveRoleState? role)
     {
         lock (gate)
-            return role is not null && key == (role.PackageId, role.PackageVersion) && chibiIndexData is not null &&
+            return role is not null && key == (role.PackageId, role.PackageVersion, role.AppearanceId) && chibiIndexData is not null &&
                 actionDurations.ContainsKey(("tired_hold", "loop")) &&
                 actionDurations.ContainsKey(("rest_sleep", "loop"));
     }
@@ -136,7 +136,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
     {
         lock (gate)
         {
-            if (role is null || key != (role.PackageId, role.PackageVersion) || chibiIndexData is null ||
+            if (role is null || key != (role.PackageId, role.PackageVersion, role.AppearanceId) || chibiIndexData is null ||
                 !actionDurations.ContainsKey(("sit", "turn_back"))) return 0;
             return actionDurations.GetValueOrDefault(("sit", "turn_front"));
         }
@@ -183,6 +183,28 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
         }
     }
 
+    // Reading the photo strip must not evict the active renderer's clip index.
+    internal string? ReadOutfitPhoto(StageOutfit outfit)
+    {
+        if (!SafeComponent(outfit.PackageId) || !SafeComponent(outfit.Version)) return null;
+        try
+        {
+            var directory = Path.Combine(paths.PackagesRoot, outfit.PackageId, outfit.Version);
+            var manifest = ReadManifest(directory);
+            if (manifest.PackageId != outfit.PackageId || manifest.ServantId != outfit.ServantId ||
+                manifest.PackageVersion != outfit.Version || !manifest.Appearances.Any(a => a.AppearanceId == outfit.Id) ||
+                string.IsNullOrEmpty(manifest.PreviewPath) || !manifest.Files.Contains(manifest.PreviewPath)) return null;
+            var bytes = StagePackAssets.ReadVerified(directory, new(manifest.PreviewPath, outfit.PreviewSha256), 512 * 1024);
+            StagePackAssets.ValidatePng(bytes);
+            return "data:image/png;base64," + Convert.ToBase64String(bytes);
+        }
+        catch (Exception error) when (InvalidAsset(error))
+        {
+            Diagnostic("wardrobe.photo", "STAGE_PREVIEW_UNAVAILABLE");
+            return null;
+        }
+    }
+
     internal string? ReadPreview(ActiveRoleState? role)
     {
         lock (gate)
@@ -217,7 +239,7 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
         }
     }
 
-    internal ActiveRoleState? ReadStageRole(PortraitSelection selection)
+    internal ActiveRoleState? ReadStageRole(PortraitSelection selection, bool verifyStageAssets = false)
     {
         if (selection.PackageVersion is not { } version || !SafeComponent(selection.PackageId) || !SafeComponent(version))
             return null;
@@ -233,6 +255,13 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
             var appearanceRoot = Path.GetDirectoryName(Path.Combine(directory, slot.ManifestPath))!;
             if (appearance.AppearanceId != selection.AppearanceId || !AppearanceValidator.ValidateStatic(appearance, appearanceRoot).IsValid)
                 return null;
+            if (verifyStageAssets)
+            {
+                if (manifest.Stage.Chibi is not { } chibi || manifest.Stage.Handoff is not { } handoff ||
+                    handoff.AppearanceId != selection.AppearanceId) return null;
+                _ = StagePackAssets.OpenChibiIndex(directory, chibi);
+                handoff.Verify(directory);
+            }
             return new(manifest.PackageId, appearance.AppearanceId, manifest.PackageVersion, manifest.ServantId);
         }
         catch (Exception error) when (InvalidAsset(error))
@@ -248,11 +277,12 @@ internal sealed class StageRolePackData(AppPaths paths, ILogger<StageRolePackDat
 
     private void Select(ActiveRoleState? role)
     {
-        (string, string)? next = role is null ? null : (role.PackageId, role.PackageVersion);
+        (string, string, string)? next = role is null ? null : (role.PackageId, role.PackageVersion, role.AppearanceId);
         if (key == next) return;
         key = next;
         (metadata, root, name, chibiIndexData, chibiRead, previewPath, preview) = (null, null, null, null, false, null, null);
         runSpeedDip = 175;
+        actionDurations.Clear();
         if (role is null || !SafeComponent(role.PackageId) || !SafeComponent(role.PackageVersion)) return;
         try
         {

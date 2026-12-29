@@ -16,21 +16,28 @@ function refresh(keep = true) {
   $('#frame').dataset.page = page;
   for (const tab of $$('.tabrail .tab')) tab.setAttribute('aria-pressed', String(Number(tab.dataset.i) === index));
   $('#heading').innerHTML = '<h1>' + esc(catalog[page][0]) + '</h1><span class="en">' + esc(groups[index][1]) + '</span>';
-  $('#content').innerHTML = '<div class="page-lead"><p class="desc">' + esc(catalog[page][1]) + '</p></div>' + pages[page](saved[page]);
+  const hasOutfits = page === 'MashProfile' && activePack()?.outfits?.length;
+  $('#content').innerHTML = '<div class="page-lead"><p class="desc">' + (hasOutfits ? '衣装、' : '') + esc(catalog[page][1]) + '</p></div>' + pages[page](saved[page]);
   details.forEach(id => { if (document.getElementById(id)) document.getElementById(id).open = true; });
   roll.scrollTo({ top: scroll, behavior: 'instant' });
   footer();
   Desk.folds();
 }
+let stateRequest = 0;
 async function hostState(scan = false) {
-  const state = await StageHost.call('stage.state');
+  // Read the selection after the photos. A menu switch can finish during the scan.
   if (scan || !saved.MashProfile.packs.length) {
     const packs = await StageHost.call('settings.pack.list');
-    saved.MashProfile.packs = packs.map(pack => {
-      const idx = pack.appearances.findIndex(a =>
-        a.id === state.appearanceId && (!state.packageVersion || a.version === state.packageVersion));
-      return { ...pack, name: pack.name || pack.id, selected: Math.max(0, idx) };
-    });
+    saved.MashProfile.packs = packs.map(pack => ({ ...pack, name: pack.name || pack.id, selected: 0 }));
+  }
+  const request = ++stateRequest;
+  const state = await StageHost.call('stage.state');
+  if (request !== stateRequest) return;
+  if (scan || state.roleId !== saved.MashProfile.active || state.appearanceId !== saved.MashProfile.activeAppearance ||
+      state.packageVersion !== saved.MashProfile.activeVersion || saved.MashProfile.wardrobePending || state.wardrobePending) {
+    const current = saved.MashProfile.packs.find(pack => pack.id === state.roleId);
+    const selected = current?.appearances.findIndex(a => a.id === state.appearanceId && a.version === state.packageVersion);
+    if (selected >= 0) current.selected = selected;
   }
   const wasDirty = dirty(), profile = state.profile, meta = profile.relationshipState;
   const [start = '', end = ''] = (profile.proactivePreferences.quietHoursLocal[0] || '').split('-');
@@ -49,6 +56,8 @@ async function hostState(scan = false) {
     invitationLimit: state.preferences.invitationLimit,
     active: state.appearanceId ? state.roleId : null,
     activeVersion: state.packageVersion || '',
+    activeAppearance: state.appearanceId || '',
+    wardrobePending: !!state.wardrobePending,
     nickname: profile.identityOverlay.userNickname || '',
     scale: state.preferences.scale + '%', voiceEnabled: state.preferences.voiceEnabled,
     interactionVoiceEnabled: state.preferences.interactionVoiceEnabled === true,
@@ -93,7 +102,9 @@ function leave(next) {
 let updateQueue = Promise.resolve();
 function update(type, payload, scan = false) {
   const run = async () => {
-    try { await StageHost.call(type, payload); await hostState(scan); refresh(); return true; }
+    try { const result = await StageHost.call(type, payload); await hostState(scan); refresh();
+      if(type === 'settings.pack.activate' && result?.queued && !payload.outfit) Desk.notice('等待当前动作结束后换装');
+      return true; }
     catch (error) { Desk.notice(errorText(error)); return false; }
   };
   const next = updateQueue.then(run, run);
@@ -136,6 +147,13 @@ function actions(name, button) {
   if (name === 'pack') { view.pack = view.pack === button.dataset.id ? null : button.dataset.id; refresh(); return; }
   if (name === 'scan') { hostState(true).then(() => refresh(), error => Desk.notice(errorText(error))); return; }
   if (name === 'import-pack') { update('settings.pack.import', {}, true); return; }
+  if (name === 'outfit') {
+    if (button.getAttribute('aria-disabled') === 'true' || saved.MashProfile.wardrobePending) return;
+    const pack = activePack();
+    const outfit = pack?.outfits?.find(o => o.id === button.dataset.outfit && o.version === button.dataset.version);
+    if (outfit) update('settings.pack.activate', { id: pack.id, appearanceId: outfit.id, version: outfit.version, outfit: true });
+    return;
+  }
   if (name === 'activate') {
     const pack = saved.MashProfile.packs.find(p => p.id === view.pack), appearance = pack?.appearances[pack.selected];
     if (appearance) leave(() => update('settings.pack.activate', { id: pack.id, appearanceId: appearance.id, version: appearance.version }, true));
@@ -357,6 +375,7 @@ StageHost.on('prop.fold', () => {
     setFolioOpen(false, true);
   }
 });
+StageHost.on('wardrobe.failed', () => Desk.notice('换装未完成，已保留原衣装'));
 StageHost.on('settings.openConnection', () => { page = 'Connection'; refresh(false); });
 StageHost.on('stage.changed', () => reload());
 StageHost.on('tips.state', event => {

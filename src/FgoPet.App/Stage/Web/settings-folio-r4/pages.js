@@ -47,7 +47,7 @@ function packsHTML(s) {
   return s.packs.filter(p => p.name.includes(view.packQuery)).map(p =>
     `<article class="pack"><button type="button" class="pack-head" data-act="pack" data-id="${esc(p.id)}" aria-expanded="${view.pack === p.id}"><span>${esc(p.name)}</span><small>${p.id === s.active ? "当前角色 · " : ""}${view.pack === p.id ? "收起 −" : "展开 +"}</small></button>${view.pack !== p.id ? "" :
       `<label class="row"><b>外观差分</b><select data-field="variant">${p.appearances.map((item, i) =>
-        `<option value="${i}" ${i === p.selected ? "selected" : ""}>${esc(item.id)} · v${esc(item.version)}</option>`).join("")}</select></label>`
+        `<option value="${i}" ${i === p.selected ? "selected" : ""}>${esc(item.name || item.id)} · v${esc(item.version)}</option>`).join("")}</select></label>`
       + `<div class="actions">${button("activate", "设为当前角色", "", p.appearances.length ? "" : "disabled")}</div>`}</article>`
   ).join("") || "<p>没有匹配的角色包</p>";
 }
@@ -67,16 +67,48 @@ const guides = [
   ["chat", "私人信笺与轻气泡", "日常直接开启私人信笺对话，主动搭话会在角色旁浮出轻气泡。点右下「新页」折角或 Ctrl+N 可封存本信并另起新笺。"],
   ["journal", "手记与记忆纠正", "从文具匣打开日记。历史备忘可在独立档案中纠正，巡查话题可带去信笺。"]
 ];
+function wardrobeHTML(s, outfits, scale) {
+  const photos = outfits.map(o => {
+    const current = o.id === s.activeAppearance && o.version === s.activeVersion;
+    return `<button type="button" class="shot" data-act="outfit" data-outfit="${esc(o.id)}"
+      data-version="${esc(o.version)}" aria-pressed="${current}" aria-disabled="${current || s.wardrobePending}">
+      <svg class="clip" aria-hidden="true"><use href="#pin"/></svg>
+      <span class="scene">
+      <svg class="glint a" aria-hidden="true" viewBox="0 0 14 20"><use href="#star"/></svg><svg class="glint b" aria-hidden="true" viewBox="0 0 14 20"><use href="#star"/></svg><svg class="glint c" aria-hidden="true" viewBox="0 0 14 20"><use href="#star"/></svg>
+      <img alt="" draggable="false" style="--cx:${o.centerX};--under:${512 - o.soleY}" src="${esc(o.image)}"></span>
+      <span class="caption">${esc(o.name)}</span>
+      <svg class="check" aria-hidden="true"><use href="#seal"/></svg></button>`;
+  }).join("");
+  return `<section class="folio-card collection">
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+    <linearGradient id="wire" x2="1" y2=".22"><stop stop-color="#986436"/><stop offset=".19" stop-color="#ffe8a6"/><stop offset=".38" stop-color="#c29551"/><stop offset=".6" stop-color="#f4d788"/><stop offset="1" stop-color="#ac713b"/></linearGradient>
+    <path id="loop" d="M3.5 13V10a7 7 0 0 1 14 0v27a6.2 6.2 0 0 1-12.4 0V18a4 4 0 0 1 8 0v16"/>
+    <symbol id="pin" viewBox="0 0 21 49"><g fill="none" stroke-linecap="round"><use href="#loop" stroke="#75503b" stroke-width="3.2"/><use href="#loop" stroke="url(#wire)" stroke-width="2"/><use href="#loop" stroke="#ffeda8" stroke-width=".65" transform="translate(-.45 -.45)"/></g></symbol>
+    <symbol id="star" viewBox="0 0 14 20"><path d="M7 0C8 7 9 8 14 10 9 12 8 13 7 20 6 13 5 12 0 10 5 8 6 7 7 0Z"/></symbol>
+    <symbol id="seal" viewBox="0 0 36 36">
+    <circle cx="18" cy="18" r="15.5" stroke="#9f7136" stroke-width="1" fill="#fffae7"/>
+    <circle cx="18" cy="18" r="13" stroke="#edcd87" stroke-width=".9" fill="#fff5d9"/>
+    <path d="M8.6 18.4Q11.3 19 15.2 22.8 21.2 14.3 29 10.9 21 18.8 16 27L14.3 27Z" stroke="#a3742b" stroke-width=".8" stroke-linejoin="round" fill="#cc9835"/></symbol>
+    </defs></svg>
+    <div class="card-head"><h3><svg class="hanger" viewBox="0 0 26 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.65"><path d="M10 5a3 3 0 1 1 4 2.8q-1 .3-1 2L2 16q-1.6 1.5 1 1.5h20q2.6 0 1-1.5L13 9.8"/></svg>衣装选择</h3>
+      <span class="card-tag" role="status">${s.wardrobePending ? "等待换装…" : "01 · 角色包与外观"}</span></div>
+    <div class="photos" role="group" aria-label="衣装" aria-busy="${s.wardrobePending}">${photos}</div>
+    ${scale}</section>`;
+}
 const pages = {
   MashProfile(s) {
     const ap = activePack();
     const m = s.profileMeta;
     const hours = Math.floor(m.sharedFocusMinutes / 60), mins = m.sharedFocusMinutes % 60;
-    const card1 = card("01 · 角色包与外观", "已安装的角色包",
-      `<div class="profile"><div><small>当前激活角色</small><br><strong>${esc(activeName())}</strong></div><span class="index-label">${esc(ap?.appearances[ap?.selected]?.id || "—")}${s.activeVersion ? " · v" + esc(s.activeVersion) : ""} · ${esc(s.scale)}</span></div>`
+    const outfits = (ap?.outfits ?? []).filter(o => o.image?.startsWith("data:image/png;base64,"));
+    const scale = row("桌宠大小", "", choice("scale", ["50%", "60%", "75%", "100%"], s.scale));
+    const wardrobe = outfits.some(o => o.id === s.activeAppearance && o.version === s.activeVersion)
+      ? wardrobeHTML(s, outfits, scale) : "";
+    const card1 = wardrobe + card(wardrobe ? activeName() : "01 · 角色包与外观", "已安装的角色包",
+      `<div class="profile"><div><small>当前激活角色</small><br><strong>${esc(activeName())}</strong></div><span class="index-label">${esc(ap?.appearances[ap?.selected]?.name || ap?.appearances[ap?.selected]?.id || "—")}${s.activeVersion ? " · v" + esc(s.activeVersion) : ""} · ${esc(s.scale)}</span></div>`
       + `<div class="actions"><input id="pack-filter" placeholder="搜索角色目录" aria-label="搜索角色目录" value="${esc(view.packQuery)}">${button("scan", "扫描目录")}${button("import-pack", "导入角色包")}</div>`
       + `<div id="packs">${packsHTML(s)}</div>`
-      + row("桌宠大小", "", choice("scale", ["50%", "60%", "75%", "100%"], s.scale))
+      + (wardrobe ? "" : scale)
     );
     const card2 = card("02 · 称呼与声音", "称呼与语音偏好",
       row("角色称呼", "保存在当前角色的伴侣档案",

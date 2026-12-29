@@ -104,11 +104,17 @@ internal sealed partial class StageR4Desktop
                 return revision == state.Profile.Revision && bridge.TryUpdateProfile(state.RoleId, revision.Value, identity,
                     state.Profile.ConfirmedPreferences, new(mode, quiet)) ? Ok() : Fail("PROFILE_CONFLICT");
             case "settings.pack.list":
-                return Ok((await packages.ListServantsAsync(token)).Select(item => new
+                var catalog = await packages.ListServantsAsync(token);
+                return Ok(await Task.Run(() => catalog.Select(item => new
                 {
                     id = item.PackageId, name = item.DisplayName, version = item.PackageVersion,
-                    appearances = item.Appearances.Select(a => new { id = a.AppearanceId, version = a.PackageVersion }),
-                }).ToArray());
+                    appearances = item.Appearances.Select(a => new { id = a.AppearanceId, version = a.PackageVersion,
+                        name = StageWardrobe.Find(item.PackageId, item.ServantId, a.AppearanceId, a.PackageVersion)?.Name ?? a.AppearanceId }),
+                    outfits = StageWardrobe.Installed(item).Select(o => new
+                    {
+                        o.Id, o.Version, o.Name, o.CenterX, o.SoleY, image = pack.ReadOutfitPhoto(o),
+                    }).ToArray(),
+                }).ToArray(), token));
             case "settings.pack.import":
                 using (EnterModalDialog(DeskPropKind.Settings))
                 {
@@ -123,7 +129,6 @@ internal sealed partial class StageR4Desktop
                     return await ImportPack(owner, import.FileName, token);
                 }
             case "settings.pack.activate":
-                if (pending is not null || run is not null) return Fail("ROLE_SWITCH_BLOCKED");
                 var package = Field(data, "id");
                 var appearance = Field(data, "appearanceId");
                 var version = Field(data, "version");
@@ -132,8 +137,13 @@ internal sealed partial class StageR4Desktop
                 var available = await packages.ListServantsAsync(token);
                 if (!available.Any(item => item.PackageId == package &&
                     item.Appearances.Any(a => a.AppearanceId == appearance && a.PackageVersion == version))) return Fail();
-                if (pending is not null || run is not null) return Fail("ROLE_SWITCH_BLOCKED");
-                return await ActivatePack(new PortraitSelection(package, appearance, version), token);
+                var chosen = new PortraitSelection(package, appearance, version);
+                if (Flag(data, "outfit") == true && !StageWardrobe.IsWardrobeChange(runtime.ActiveRole, chosen))
+                    return Fail("ROLE_SWITCH_BLOCKED");
+                if (StageWardrobe.IsWardrobeChange(runtime.ActiveRole, chosen)) return QueueWardrobe(chosen);
+                if (pending is not null || run is not null || wardrobeSwitching) return Fail("ROLE_SWITCH_BLOCKED");
+                queuedWardrobe = null;
+                return await ActivatePack(chosen, token);
             case "settings.profile.export":
                 using (EnterModalDialog(DeskPropKind.Settings))
                 {
@@ -258,7 +268,7 @@ internal sealed partial class StageR4Desktop
 
     private async ValueTask<WebSurfaceCommandResult> ActivatePack(PortraitSelection selection, CancellationToken token)
     {
-        if (pending is not null || run is not null || activatingPack || disposed) return Fail("ROLE_SWITCH_BLOCKED");
+        if (pending is not null || run is not null || activatingPack || wardrobeSwitching || disposed) return Fail("ROLE_SWITCH_BLOCKED");
         activatingPack = true;
         LogStage("pack.activate", "STAGE_PACK_ACTIVATION_STARTED");
         try

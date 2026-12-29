@@ -289,7 +289,7 @@ internal sealed class StageInteractionVoice : IDisposable
     internal long Generation => gate.Generation;
     internal bool CanStart => !gate.Occupied && !Playing && Count > 0;
     internal bool CanStartAutomatic => Count > 0 && gate.AutomaticAllowed;
-    internal string[] ReplyVoices() => role?.PackageVersion == "1.0.26" && CanStartAutomatic
+    internal string[] ReplyVoices() => StageMashWardrobe.ContactSounds(role) && CanStartAutomatic
         ? dialogue.Offer(clips.Keys, timeline.Elapsed) : [];
     internal event Action? LibraryChanged;
 
@@ -299,10 +299,16 @@ internal sealed class StageInteractionVoice : IDisposable
     internal void Select(ActiveRoleState? target, bool enabled)
     {
         // Only the locally verified pilots have the correlated V5 drawing contract.
-        if (!enabled || target is not { PackageId: "official.mash.paladin", AppearanceId: "paladin",
-            PackageVersion: "1.0.17" or "1.0.18" or "1.0.19" or "1.0.20" or "1.0.21" or "1.0.22" or "1.0.23" or "1.0.24" or "1.0.25" or "1.0.26",
-            ServantId: "mash_kyrielight" }) target = null;
+        if (!enabled || !StageMashWardrobe.HasVoice(target)) target = null;
         if (role == target) return;
+        // The two complete outfits share one verified local voice bank and cooldown clock.
+        // Stop the old visual cue, not the shared audio catalog or anti-spam history.
+        if (StageMashWardrobe.ContactSounds(role) && StageMashWardrobe.ContactSounds(target))
+        {
+            Stop();
+            role = target;
+            return;
+        }
         Stop();
         loading?.Cancel();
         loading?.Dispose();
@@ -326,7 +332,7 @@ internal sealed class StageInteractionVoice : IDisposable
         {
             var verified = await library.LoadAsync(token);
             if (token.IsCancellationRequested) return;
-            if (role?.PackageVersion == "1.0.26")
+            if (StageMashWardrobe.ContactSounds(role))
             {
                 var extra = await library.LoadDialogueAsync(token);
                 if (token.IsCancellationRequested) return;
@@ -358,9 +364,9 @@ internal sealed class StageInteractionVoice : IDisposable
         bool automatic, bool emotional = false, string? correlation = null)
     {
         if (volume is < 1 or > 100 || role != target || !clips.TryGetValue(id, out var audio)) return false;
-        if (PersonalDialogueVoice.IsClip(id) && (role?.PackageVersion != "1.0.26" ||
+        if (PersonalDialogueVoice.IsClip(id) && (!StageMashWardrobe.ContactSounds(role) ||
             !automatic || emotional || !dialogue.Available(id, timeline.Elapsed))) return false;
-        var full = role?.PackageVersion is "1.0.25" or "1.0.26";
+        var full = StageMashWardrobe.FullInteractions(role);
         if (!full && id is "M07" or "M10" or "M13" or "M15" or "M16" or "M19" or "M21" or "M24" or "M29" or "M35")
             return false;
         var group = emotional ? "emotion" : id switch
@@ -381,7 +387,7 @@ internal sealed class StageInteractionVoice : IDisposable
             Stopwatch.GetElapsedTime(t) < TimeSpan.FromSeconds(seconds);
         if (id == "M35" && Recent("M32", 5)) return false;
         if (!gate.TryStart(out var token, expectedGeneration, automatic)) return false;
-        if (group == "touch" && role?.PackageVersion is "1.0.22" or "1.0.23" or "1.0.24" or "1.0.25" or "1.0.26")
+        if (group == "touch" && StageMashWardrobe.TouchVariations(role))
         {
             if (touches.Pick(id, timeline.Elapsed, full) is not { } take)
             {

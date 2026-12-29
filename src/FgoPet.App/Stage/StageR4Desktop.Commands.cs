@@ -11,7 +11,7 @@ namespace FgoPet.App.Stage;
 internal sealed partial class StageR4Desktop
 {
     private static IEnumerable<string> Commands(DeskPropKind? kind, bool isPet) => isPet
-        ? ["window.regions", "character.handoff.capability", "character.handoff.geometry", "character.handoff.phase", "character.handoff.unavailable", "character.diagnostic", "character.expression", "character.grab", "character.move", "character.release", "character.reaction.frame",
+        ? ["window.regions", "character.handoff.capability", "character.handoff.geometry", "character.handoff.phase", "character.handoff.unavailable", "character.diagnostic", "character.expression", "character.grab", "character.move", "character.release", "character.reaction.frame", "character.wardrobe.menu", "character.wardrobe.result",
             "proactive.click", "proactive.open", "proactive.dismiss", "proactive.presented", "report.dismiss", "reminder.open", "reminder.dismiss", "prop.sound"]
         : kind == DeskPropKind.Journal
         ? ["journal.read", "journal.seen", "journal.position", "journal.image.read", "tips.trigger", "tips.dismiss",
@@ -148,7 +148,12 @@ internal sealed partial class StageR4Desktop
                     hasThinkingClip = null;
                 LogStage("renderer", id);
                 return Ok();
+            case "character.wardrobe.menu" when window == petStage:
+                return await ShowWardrobeMenu(token);
+            case "character.wardrobe.result" when window == petStage:
+                return Flag(data, "ready") is bool ready && WardrobeDrawn(id, ready) ? Ok() : Fail();
             case "character.grab":
+                if (wardrobeVisual is not null) return Fail("ROLE_SWITCH_BLOCKED");
                 ResetHandoff("pet-grab");
                 if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("authored", out var authored) &&
                     authored.ValueKind == JsonValueKind.True && !preferences.Current.ReduceMotion)
@@ -450,6 +455,7 @@ internal sealed partial class StageR4Desktop
     private object ViewState(CompanionStageViewState state, bool settings)
     {
         var adapter = bridge.ConnectedAdapter;
+        var selected = settings ? ConfirmedRole : runtime.ActiveRole;
         var roleData = pack.Read(runtime.ActiveRole);
         return new
         {
@@ -459,14 +465,15 @@ internal sealed partial class StageR4Desktop
             CanAttachLetterImage = CanAttachLetterImage(state),
             Speech = new { speech.Load().Connection.DoNotDisturb, speech.Load().Connection.Volume, interactionCount = voice.Count },
             EndpointReady = File.Exists(Path.Combine(StageApplicationRuntime.ResolveStageRoot(paths), "runtime", "stage-endpoint.json")),
-            PackageVersion = runtime.ActiveRole?.PackageVersion,
+            PackageVersion = selected?.PackageVersion,
+            WardrobePending = settings && (queuedWardrobe is not null || wardrobeSwitching),
             MirrorBackends = bridge.ReadableMirrorBackends(),
             PersonalDesktopEnabled = PersonalDesktop.Enabled,
             RoutineUsage = settings && PersonalDesktop.Enabled
                 ? PersonalRoutineUsage.Read(StageApplicationRuntime.ResolveStageRoot(paths), state.RoleId,
                     DateOnly.FromDateTime(DateTime.Now)) : null,
             BundledHermesAvailable = bundledHermes.Managed,
-            AppearanceId = runtime.ActiveRole?.AppearanceId,
+            AppearanceId = selected?.AppearanceId,
             RoleName = roleData.Name ?? (state.RoleId == "official.mash" ? "玛修" : state.RoleId),
             Actions = roleData.Stage?.Actions, Emotions = roleData.Stage?.Emotions,
             Stickers = roleData.Stage?.Stickers.Select(sticker => new { sticker.Id, sticker.Label, sticker.Intent }),
