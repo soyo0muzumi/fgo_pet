@@ -67,6 +67,18 @@ class GenerateThemeTokensTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Missing CSS root"):
                     self.generate(current)
 
+    def test_settings_shell_uses_shared_margin_fallback(self):
+        root = tokens.ROOT / "src/FgoPet.Desktop/Shell/Desktop/ui/settings/root"
+        shared = tokens.ROOT / "src/FgoPet.UiSdk/Resources/Web/margin.css"
+        index = tokens.read(root / "index.html")
+        self.assertLess(index.index('href="margin.css"'), index.index('href="root.css"'))
+        self.assertNotIn(root / "root.css", tokens.CSS)
+        self.assertNotIn(shared, tokens.CSS)
+        for key in tokens.CSS_KEYS:
+            with self.subTest(key=key):
+                self.assertRegex(tokens.read(shared), rf"{key}\s*:")
+                self.assertNotRegex(tokens.read(root / "root.css"), rf"{key}\s*:")
+
     def test_repository_outputs_are_current_and_idempotent(self):
         for path, generated in tokens.outputs(self.source).items():
             with self.subTest(path=path):

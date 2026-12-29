@@ -60,11 +60,15 @@ def test_plain_build_includes_conventional_runtime_for_build_and_publish(project
     runtime(project.parents[2] / "artifacts/live2d-runtime")
     result = evaluate(project)
     assert result.returncode == 0, result.stdout + result.stderr
+    # The app also declares Desk Kit content; this contract owns only Live2D.
     content = json.loads(result.stdout)["Items"]["Content"]
-    links = {item["Link"].replace("\\", "/") for item in content}
+    runtime_items = [item for item in content
+                     if item.get("Link", "").replace("\\", "/").startswith("Live2D/")]
+    links = {item["Link"].replace("\\", "/") for item in runtime_items}
     assert links == {"Live2D/" + name for name in RUNTIME_FILES}
-    assert all(item["CopyToOutputDirectory"] == "PreserveNewest" for item in content)
-    assert all(item["CopyToPublishDirectory"] == "PreserveNewest" for item in content)
+    assert len(runtime_items) == len(links)
+    assert all(item["CopyToOutputDirectory"] == "PreserveNewest" for item in runtime_items)
+    assert all(item["CopyToPublishDirectory"] == "PreserveNewest" for item in runtime_items)
 
 
 def test_missing_default_runtime_stops_before_build(project):

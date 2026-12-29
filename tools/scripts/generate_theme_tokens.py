@@ -1,4 +1,4 @@
-"""Generate the WPF color palettes and Web fallback colors from one source.
+"""Generate WPF semantic palettes and authored Web fallback palettes from one source.
 
 Run with --check in CI. The Web host still sends the current WPF palette at
 runtime; CSS values are only the safe initial colors before its first message.
@@ -21,13 +21,15 @@ THEMES = {
 CSS = {
     ROOT / "plugins/FgoPet.Plugin.Todo/Desktop/ui/todo/shared/todo.css": {
         "font": '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif',
+        "fallback": "todo",
     },
     ROOT / "src/FgoPet.Desktop/Shell/Desktop/ui/settings/user-profile/profile.css": {
         "font": None,
+        "fallback": "legacyProfile",
     },
-    ROOT / "src/FgoPet.Desktop/Shell/Desktop/ui/settings/root/root.css": {
-        "font": None,
-    },
+    # The redesigned settings shell inherits its own frozen Margin palette
+    # from UiSdk margin.css. Do not overwrite that independent visual system
+    # or inject legacy WPF fallback colors into its layout stylesheet.
 }
 CSS_KEYS = {
     "--surface": "Semantic.ContentColor",
@@ -81,7 +83,16 @@ def bootstrap() -> None:
         "colorKeys": list(palettes["light"]),
         "light": palettes["light"],
         "dark": palettes["dark"],
+        "webFallbacks": {},
     }
+    for path, config in CSS.items():
+        if config.get("fallback"):
+            root = CSS_ROOT.match(read(path))
+            if root is None:
+                raise ValueError(f"Missing CSS root in {path}")
+            declarations = dict(declaration.partition(":")[::2] for declaration in css_declarations(root.group("body")))
+            normalized = {key.strip(): value.strip() for key, value in declarations.items()}
+            source["webFallbacks"][config["fallback"]] = {key: normalized[key] for key in CSS_KEYS}
     SOURCE.parent.mkdir(parents=True, exist_ok=True)
     SOURCE.write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -119,7 +130,14 @@ def outputs(source: dict) -> dict[Path, str]:
         if root is None:
             raise ValueError(f"Missing CSS root in {path}")
         lines = [":root {", "  color-scheme: light dark;"]
-        lines += [f"  {variable}: {css_color(palette[key])};" for variable, key in CSS_KEYS.items()]
+        fallback = config.get("fallback")
+        if fallback:
+            values = source.get("webFallbacks", {}).get(fallback, {})
+            if set(values) != set(CSS_KEYS) or any(not re.fullmatch(r"#[0-9A-Fa-f]{6}", value) for value in values.values()):
+                raise ValueError(f"Invalid Web fallback palette: {fallback}")
+        else:
+            values = {variable: css_color(palette[key]) for variable, key in CSS_KEYS.items()}
+        lines += [f"  {variable}: {values[variable]};" for variable in CSS_KEYS]
         if config["font"]:
             lines += [f'  font-family: {config["font"]};', "  font-size: 14px;"]
         managed = set(CSS_KEYS) | {"color-scheme", "font-family", "font-size"}
