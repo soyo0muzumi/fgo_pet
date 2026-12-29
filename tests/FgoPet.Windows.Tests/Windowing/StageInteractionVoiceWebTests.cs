@@ -245,7 +245,7 @@ public sealed partial class StageR4DesktopWebTests
         var runtime=provider.GetRequiredService<AppRuntime>();
         runtime.SetActiveRole(new("official.mash.paladin","paladin","1.0.26","mash_kyrielight"));
         var prefs=provider.GetRequiredService<StageR4PreferenceStore>();
-        Assert.True(prefs.TryUpdate(p=>p with { EffectsVolume=60,VoiceEnabled=false,InteractionVoiceEnabled=false }));
+        Assert.True(prefs.TryUpdate(p=>p with { EffectsVolume=60,VoiceEnabled=false,InteractionVoiceEnabled=false,ReduceMotion=false }));
         var desktop=(StageR4Desktop)provider.GetRequiredService<IDesktopAppUi>();
         Assert.Equal(15, StageFoley.Files.Count());
         foreach (var clip in StageFoley.Files)
@@ -280,16 +280,29 @@ public sealed partial class StageR4DesktopWebTests
         new StageOfflineMirrors(state.Root).ReplaceJournal("official.mash.paladin",entries);
         await Open(drawer,"journal");
         var journal=await Web(()=>desktop.PropWindow(DeskPropKind.Journal),"journal-diary-v5");
+        // The contact sound belongs to the animated page turn. Hosted Windows
+        // can report reduced motion even with the app preference switched off.
+        // Exercise the animation path explicitly in this isolated WebView.
+        await journal.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia",
+            """{"features":[{"name":"prefers-reduced-motion","value":"no-preference"}]}""");
+        await Until(()=>Bool(journal,"!StageHost.motion.matches"),"journal normal motion");
         await Sound(journal,"cover","book-cover");
         await Sound(journal,"page","paper-turn");
         await Until(()=>Bool(journal,"document.documentElement.dataset.readerStatus==='loaded'"),"journal data loaded");
         await Js(journal,"if(document.querySelector('#book-stage').dataset.mode==='closed')document.querySelector('#clasp-open-hit').click()");
-        await Task.Delay(2000);
-        await Until(()=>Bool(journal,"document.documentElement.dataset.readerStatus==='loaded' && document.querySelector('#book-stage').dataset.mode==='open'"),"journal visible");
-        await Until(()=>Bool(journal,"['#next-page-hit','#prev-page-hit'].some(s=>{const b=document.querySelector(s);return b&&!b.hidden&&!b.disabled})"),"actual page turn enabled");
-        await Task.Delay(300); events.FinishedEffects.Clear();
-        await Js(journal,"['#next-page-hit','#prev-page-hit'].map(s=>document.querySelector(s)).find(b=>b&&!b.hidden&&!b.disabled).click()");
-        await Until(()=>Task.FromResult(events.FinishedEffects.Contains("paper-turn.wav")),"real journal page click sound");
+        const string readyToTurn = "StageHost.visible && !document.hidden && !StageHost.motion.matches && "+
+            "document.documentElement.dataset.readerStatus==='loaded' && document.querySelector('#book-stage').dataset.mode==='open' && "+
+            "!document.querySelector('#card-lightbox').open && "+
+            "['#next-page-hit','#prev-page-hit'].some(s=>{const b=document.querySelector(s);return b&&!b.hidden&&!b.disabled})";
+        await Until(()=>Bool(journal,readyToTurn),"actual page turn enabled");
+        await Until(()=>Task.FromResult(PilotField<IStageFoleyPlayer?>(desktop,"propSound") is null),"previous journal contact finished");
+        events.Effects.Clear(); events.FinishedEffects.Clear();
+        await Js(journal,"window.qaFoleyPageBefore=document.querySelector('#page-left').textContent+'|'+document.querySelector('#page-right').textContent; "+
+            "['#next-page-hit','#prev-page-hit'].map(s=>document.querySelector(s)).find(b=>b&&!b.hidden&&!b.disabled).click()");
+        await Until(()=>Bool(journal,"document.querySelector('#book-stage').dataset.mode==='open' && "+
+            "window.qaFoleyPageBefore!==document.querySelector('#page-left').textContent+'|'+document.querySelector('#page-right').textContent"),"actual journal page changed");
+        await Until(()=>Task.FromResult(events.Effects.Contains("paper-turn.wav") &&
+            events.FinishedEffects.Contains("paper-turn.wav")),"real journal page click sound");
         Console.WriteLine("QA_REAL_JOURNAL_PAGE_OK");
         await Open(drawer,"letter");
         var letter=await Web(()=>desktop.PropWindow(DeskPropKind.Letter),"chat-envelope-r4");

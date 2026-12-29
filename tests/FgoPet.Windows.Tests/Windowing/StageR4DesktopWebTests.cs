@@ -2587,10 +2587,26 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
         await Js(todo, "document.querySelector('.stage-tip-help').click()");
         await Until(() => Bool(todo, "document.querySelector('.stage-tip-card')?.matches(':popover-open')"),
             "manual ? works during focus");
-        await Js(todo, "document.querySelector('.stage-tip-close').click()");
+        await Js(todo, """
+            (() => {
+              StageHost.on('tips.state', event => {
+                if (event.seenTips?.includes('todo.quick')) window._todoTipDismissed = true;
+              });
+              document.querySelector('.stage-tip-close').click();
+            })()
+            """);
+        await Until(() => Bool(todo, "window._todoTipDismissed === true"), "todo dismissal acknowledged by host");
         focusService.Stop();
 
         // 5. Resetting tips from Settings Guiding clears seenTips and re-enables first-trigger auto tips.
+        // Wait for the actual WebView broadcast as well as persistence; the local tip
+        // cache may still contain seen ids when the preferences file is already empty.
+        await Js(journal, """
+            StageHost.on('tips.state', event => {
+              if (Array.isArray(event.seenTips) && event.seenTips.length === 0)
+                window._tipResetDelivered = true;
+            })
+            """);
         await Open(desk, "settings");
         var settings = await Web(() => desktop.PropWindow(DeskPropKind.Settings), "settings-folio-r4");
         await Js(settings, "document.querySelector('[data-page=Guiding]').click()");
@@ -2598,8 +2614,12 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
         await Js(settings, "document.querySelector('[data-act=reset-tips]').click()");
         await Until(() => Task.FromResult((new StageR4PreferenceStore(state.Root).Current.SeenTips?.Length ?? 0) == 0),
             "seenTips cleared by settings reset");
+        await Until(() => Bool(journal, "window._tipResetDelivered === true"), "reset propagated to journal WebView");
         await Js(journal, "window._tipResetAuto = null; StageTips.trigger('journal.memo').then(r => window._tipResetAuto = r)");
-        await Until(() => Bool(journal, "window._tipResetAuto === true"), "journal.memo auto-triggers after reset");
+        await Until(() => Bool(journal, """
+            window._tipResetAuto === true &&
+            document.querySelector('.stage-tip-card')?.matches(':popover-open')
+            """), "journal.memo auto-triggers after reset");
     }, TimeSpan.FromSeconds(60));
 
     [Fact]

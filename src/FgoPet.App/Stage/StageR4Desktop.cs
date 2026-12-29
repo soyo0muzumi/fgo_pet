@@ -1417,8 +1417,10 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
 
     public void Dispose()
     {
-        dispatcher.VerifyAccess();
+        // DI can release the same singleton through both concrete and interface
+        // registrations. A repeated release has no dispatcher work left to do.
         if (disposed) return;
+        dispatcher.VerifyAccess();
         disposed = true;
         voice.LibraryChanged -= VoiceLibraryChanged;
         routes.LocalFocusStarted -= BindLocalFocus;
