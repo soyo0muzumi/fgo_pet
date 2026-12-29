@@ -16,11 +16,18 @@ public sealed class DeskPropWindowTests
             using var manager = new DeskPropWindowManager(Dispatcher.CurrentDispatcher);
             var kinds = Enum.GetValues<DeskPropKind>();
             var windows = kinds.Select(kind => manager.GetOrCreate(kind, CreateProp)).ToArray();
-            Assert.Equal(5, windows.Distinct().Count());
-            Assert.Same(windows[0], manager.GetOrCreate(kinds[0], CreateProp));
+            Assert.Contains(DeskPropKind.JournalArchive, kinds);
+            Assert.Equal(kinds.Length, windows.Distinct().Count());
+            for (var i = 0; i < kinds.Length; i++)
+                Assert.Same(windows[i], manager.GetOrCreate(kinds[i], CreateProp));
             windows[0].Close();
-            Assert.NotSame(windows[0], manager.GetOrCreate(kinds[0], CreateProp));
-            Assert.All(windows.Skip(1), window => Assert.False(window.IsClosed));
+            var reopened = manager.GetOrCreate(kinds[0], CreateProp);
+            Assert.DoesNotContain(reopened, windows);
+            for (var i = 1; i < kinds.Length; i++)
+            {
+                Assert.False(windows[i].IsClosed);
+                Assert.Same(windows[i], manager.GetOrCreate(kinds[i], CreateProp));
+            }
         });
     }
 

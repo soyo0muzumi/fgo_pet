@@ -31,7 +31,7 @@ internal sealed partial class StageR4Desktop(AppPaths paths, AppRuntime runtime,
     IRoleActivationService activation, ICharacterSettingsStore characterSettings, ISpeechSettingsStore speech, ILogger<StageR4Desktop> log,
     Func<TrayService> createTray, IAppLifetime lifetime, IWindowTextReader windowReader,
     BundledHermesRuntime bundledHermes, StageTodoReminders reminders, StageInteractionVoice voice,
-    Random? reactionRandom = null) : IDesktopAppUi, IDisposable
+    Random? reactionRandom = null, Func<IStageFoleyPlayer>? createFoleyPlayer = null) : IDesktopAppUi, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly StageAdapterConnection Local = new("stage", "Mash Stage", "1", "local",

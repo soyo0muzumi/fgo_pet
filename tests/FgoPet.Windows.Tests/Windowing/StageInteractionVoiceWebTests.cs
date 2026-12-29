@@ -154,7 +154,71 @@ public sealed partial class StageR4DesktopWebTests
         }
     }
 
-    private static void MuteEffects(Dictionary<string,MediaPlayer> effects)
+    // Hosted Windows runners need not provide a working native audio decoder or
+    // output device. Keep the actual packaged PCM files, WebView routing, cue
+    // lifecycle and volume assertions; substitute only the native media endpoint.
+    private sealed class DeterministicFoleyPlayer : IStageFoleyPlayer
+    {
+        public event EventHandler? MediaOpened;
+        public event EventHandler<ExceptionEventArgs>? MediaFailed { add { } remove { } }
+        public event EventHandler? MediaEnded;
+        public bool IsMuted { get; set; }
+        public double Volume { get; set; }
+        public TimeSpan Position { get; set; }
+
+        private TimeSpan duration;
+        private int generation;
+
+        internal static TimeSpan ReadDuration(string path)
+        {
+            using var reader = new BinaryReader(File.OpenRead(path));
+            Assert.Equal(0x46464952u, reader.ReadUInt32()); // RIFF
+            Assert.Equal(reader.BaseStream.Length - 8, (long)reader.ReadUInt32());
+            Assert.Equal(0x45564157u, reader.ReadUInt32()); // WAVE
+            Assert.Equal(0x20746d66u, reader.ReadUInt32()); // fmt
+            Assert.Equal(16u, reader.ReadUInt32());
+            Assert.Equal((ushort)1, reader.ReadUInt16()); // PCM
+            Assert.Equal((ushort)1, reader.ReadUInt16()); // mono
+            Assert.Equal(44100u, reader.ReadUInt32());
+            Assert.Equal(88200u, reader.ReadUInt32());
+            Assert.Equal((ushort)2, reader.ReadUInt16());
+            Assert.Equal((ushort)16, reader.ReadUInt16());
+            Assert.Equal(0x61746164u, reader.ReadUInt32()); // data
+            var dataBytes = reader.ReadUInt32();
+            Assert.Equal(reader.BaseStream.Length - reader.BaseStream.Position, (long)dataBytes);
+            Assert.True(dataBytes > 0 && dataBytes % 2 == 0);
+            Assert.InRange(dataBytes / 88200d, .1, .3);
+            return TimeSpan.FromSeconds(dataBytes / 88200d);
+        }
+
+        public void Open(Uri source)
+        {
+            Stop();
+            Assert.True(source.IsFile);
+            duration = ReadDuration(source.LocalPath);
+            MediaOpened?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void Play() => _ = CompleteAsync(++generation);
+
+        private async Task CompleteAsync(int current)
+        {
+            await Task.Delay(duration - Position);
+            if (current != generation) return;
+            Position = duration;
+            MediaEnded?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void Stop()
+        {
+            generation++;
+            Position = TimeSpan.Zero;
+        }
+
+        public void Close() => Stop();
+    }
+
+    private static void MuteEffects(Dictionary<string,IStageFoleyPlayer> effects)
     {
         foreach (var player in effects.Values)
         {
@@ -170,6 +234,10 @@ public sealed partial class StageR4DesktopWebTests
         var events = new VoiceTrace { Quiet=true };
         var services = new ServiceCollection().AddFgoPet([]);
         services.AddSingleton<ILogger<StageR4Desktop>>(events);
+        // Local audio-capable hosts can exercise the very same surface assertions
+        // through native WPF playback; hosted CI uses the deterministic endpoint.
+        if (Environment.GetEnvironmentVariable("FGO_PET_FOLEY_NATIVE") != "1")
+            services.AddSingleton<Func<IStageFoleyPlayer>>(() => new DeterministicFoleyPlayer());
         services.AddSingleton<ISpeechSettingsStore>(new QuietPilotSpeech());
         services.AddSingleton<Func<DesktopActivity>>(()=>new DesktopActivity(false,false,false,true));
         await using var provider = services.BuildServiceProvider();
@@ -179,11 +247,15 @@ public sealed partial class StageR4DesktopWebTests
         var prefs=provider.GetRequiredService<StageR4PreferenceStore>();
         Assert.True(prefs.TryUpdate(p=>p with { EffectsVolume=60,VoiceEnabled=false,InteractionVoiceEnabled=false }));
         var desktop=(StageR4Desktop)provider.GetRequiredService<IDesktopAppUi>();
+        Assert.Equal(15, StageFoley.Files.Count());
+        foreach (var clip in StageFoley.Files)
+            DeterministicFoleyPlayer.ReadDuration(Path.Combine(AppContext.BaseDirectory, "Stage", "Web", "shared-r4", "sfx", clip));
         desktop.ShowPortrait();
-        var effects=PilotField<Dictionary<string,MediaPlayer>>(desktop,"effects");
+        var effects=PilotField<Dictionary<string,IStageFoleyPlayer>>(desktop,"effects");
+        Assert.Equal(15, effects.Count);
         MuteEffects(effects);
         var drawer=await Web(()=>desktop.DrawerWindow,"desk-drawer-r4");
-        await Until(()=>Task.FromResult(PilotField<HashSet<MediaPlayer>>(desktop,"readyEffects").Count==15),"effect bank");
+        await Until(()=>Task.FromResult(PilotField<HashSet<IStageFoleyPlayer>>(desktop,"readyEffects").Count==15),"effect bank");
         Assert.All(effects.Values,p=>Assert.True(p.IsMuted));
         async Task Sound(WebView2CompositionControl surface,string? cue,string name)
         {
@@ -333,8 +405,12 @@ public sealed partial class StageR4DesktopWebTests
                 PilotField<MediaPlayer>(clip,"player").IsMuted=true;
         }
         if (events.Quiet) voice.LibraryChanged+=MuteClips;
+        Assert.Equal(15, StageFoley.Files.Count());
+        foreach (var clip in StageFoley.Files)
+            DeterministicFoleyPlayer.ReadDuration(Path.Combine(AppContext.BaseDirectory, "Stage", "Web", "shared-r4", "sfx", clip));
         desktop.ShowPortrait();
-        var effects=PilotField<Dictionary<string,MediaPlayer>>(desktop,"effects");
+        var effects=PilotField<Dictionary<string,IStageFoleyPlayer>>(desktop,"effects");
+        Assert.Equal(15, effects.Count);
         if (events.Quiet) MuteEffects(effects);
         var pet=await Web(()=>desktop.PetStageWindow,"pet-stage-r4");
         var drawer=await Web(()=>desktop.DrawerWindow,"desk-drawer-r4");
@@ -415,7 +491,7 @@ public sealed partial class StageR4DesktopWebTests
             if (version=="1.0.26")
             {
                 Assert.Equal(15,effects.Count);
-                await Until(()=>Task.FromResult(PilotField<HashSet<MediaPlayer>>(desktop,"readyEffects").Count==15),"all effects decoded");
+                await Until(()=>Task.FromResult(PilotField<HashSet<IStageFoleyPlayer>>(desktop,"readyEffects").Count==15),"all effects decoded");
                 await Js(drawer,"setExpanded(false,false);setExpanded(true)");
                 await Until(()=>Task.FromResult(events.Effects.Contains("drawer-open.wav")),"slide open");
                 await Task.Delay(320);

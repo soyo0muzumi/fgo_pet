@@ -55,12 +55,59 @@ internal sealed class StageFoley
     }
 }
 
+// Separate the native media endpoint from cue routing so the latter can also be
+// tested on a Windows host that lacks an audio device.
+internal interface IStageFoleyPlayer
+{
+    event EventHandler? MediaOpened;
+    event EventHandler<ExceptionEventArgs>? MediaFailed;
+    event EventHandler? MediaEnded;
+    bool IsMuted { get; set; }
+    double Volume { get; set; }
+    TimeSpan Position { get; set; }
+    void Open(Uri source);
+    void Play();
+    void Stop();
+    void Close();
+}
+
+internal sealed class StageFoleyMediaPlayer : IStageFoleyPlayer
+{
+    private readonly MediaPlayer player = new();
+
+    public event EventHandler? MediaOpened
+    {
+        add => player.MediaOpened += value;
+        remove => player.MediaOpened -= value;
+    }
+
+    public event EventHandler<ExceptionEventArgs>? MediaFailed
+    {
+        add => player.MediaFailed += value;
+        remove => player.MediaFailed -= value;
+    }
+
+    public event EventHandler? MediaEnded
+    {
+        add => player.MediaEnded += value;
+        remove => player.MediaEnded -= value;
+    }
+
+    public bool IsMuted { get => player.IsMuted; set => player.IsMuted = value; }
+    public double Volume { get => player.Volume; set => player.Volume = value; }
+    public TimeSpan Position { get => player.Position; set => player.Position = value; }
+    public void Open(Uri source) => player.Open(source);
+    public void Play() => player.Play();
+    public void Stop() => player.Stop();
+    public void Close() => player.Close();
+}
+
 internal sealed partial class StageR4Desktop
 {
     private readonly StageFoley foley = new();
-    private readonly Dictionary<string, MediaPlayer> effects = [];
-    private readonly HashSet<MediaPlayer> readyEffects = [];
-    private MediaPlayer? propSound;
+    private readonly Dictionary<string, IStageFoleyPlayer> effects = [];
+    private readonly HashSet<IStageFoleyPlayer> readyEffects = [];
+    private IStageFoleyPlayer? propSound;
     private (bool Muted, double Volume)? cachedPropSoundSettings;
 
     private void UpdatePropSoundSettings(bool? muted, double? volume)
@@ -83,7 +130,8 @@ internal sealed partial class StageR4Desktop
         {
             var path = Path.Combine(AppContext.BaseDirectory, "Stage", "Web", "shared-r4", "sfx", clip);
             if (!File.Exists(path)) continue;
-            var player = new MediaPlayer { Volume = 0 };
+            var player = createFoleyPlayer?.Invoke() ?? new StageFoleyMediaPlayer();
+            player.Volume = 0;
             effects.Add(clip, player);
             player.MediaEnded += (_, _) =>
             {

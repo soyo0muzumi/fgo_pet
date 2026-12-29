@@ -114,6 +114,8 @@ The Node tests use synthetic fixtures by default. For the optional local V5 chec
 
 For a muted Windows playback test, point `FGO_PET_TEST_DIALOGUE_ROOT` to the data directory containing the complete personal dialogue bank. Run `dotnet test tests/FgoPet.Windows.Tests -c Release --filter FullyQualifiedName~PersonalDialoguePlayback_MutedBankAndNarrationInterruption` to check media completion, envelope samples and speech priority.
 
+The Foley surface acceptance test validates all 15 bundled PCM WAV files and exercises the real WebView2 cue routing, playback lifecycle, volume and speech ducking. Its default deterministic media endpoint avoids a dependency on a hosted runner's audio device; set `FGO_PET_FOLEY_NATIVE=1` to run the same assertions through the actual WPF MediaPlayer on a Windows desktop with audio available.
+
 The focused acceptance tests open production WebView2 documents and exercise both the local commands and the loopback Stage RPC transport. For desktop review with isolated state, set `FGO_PET_STATE_ROOT`, `FGO_PET_STAGE_ROOT` and a distinct `FGO_PET_PIPE_SUFFIX` before launching the Release executable.
 
 For the wardrobe test, point `FGO_PET_WARDROBE_PALADIN` and `FGO_PET_WARDROBE_VOYAGER` at local Paladin 1.0.26 and Voyager 1.0.27 pack archives. Run `dotnet test tests/FgoPet.Windows.Tests -c Release --filter FullyQualifiedName~WardrobeP4_RealWebViewSwitchAndNativeFileDrop`.

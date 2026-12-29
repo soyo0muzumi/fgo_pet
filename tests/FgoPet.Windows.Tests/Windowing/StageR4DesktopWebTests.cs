@@ -656,7 +656,10 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
         await File.WriteAllTextAsync(file, "fixture");
         Assert.True(await desktop.ReceiveDroppedAttachmentAsync(file));
         var web = await Web(() => desktop.PropWindow(DeskPropKind.Letter), "chat-envelope-r4");
-        await Until(() => Bool(web, "current() && state.caps.adapter?.capabilities?.managedAttachments"), "adapter");
+        await Until(() => Bool(web, """
+            current() && state.caps.adapter?.capabilities?.managedAttachments &&
+            envelope.dataset.state === 'open' && !changingImage && selectedContexts.length === 1
+            """), "adapter and opened letter");
         await Js(web, """
             (() => {
               const canvas = document.createElement('canvas');
@@ -728,10 +731,16 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
             })()
             """));
         await Js(web, "document.querySelector('#previewFixture .letter-inline-photo img').click()");
-        await Until(() => Bool(web, "document.querySelector('.attachment-viewer:not(.pdf) img')?.naturalWidth === 800"), "open photo");
+        await Until(() => Bool(web, """
+            document.querySelector('.attachment-viewer:not(.pdf) img')?.naturalWidth === 800 &&
+            document.querySelector('.attachment-viewer:not(.pdf) img')?.naturalHeight === 320
+            """), "open photo");
         Assert.True(await Bool(web, "lastAccess.operation === 'open' && lastAccess.attachmentId === 'chart'"));
         await Js(web, "closeZoom(); document.querySelector('#previewFixture .letter-sheet').click()");
-        await Until(() => Bool(web, "document.querySelector('.attachment-viewer img')?.naturalWidth === 800"), "viewer");
+        await Until(() => Bool(web, """
+            document.querySelector('.attachment-viewer.pdf img')?.naturalWidth === 800 &&
+            document.querySelector('.attachment-viewer.pdf img')?.naturalHeight === 1132
+            """), "PDF viewer");
         Assert.True(await Bool(web, """
             (() => {
               const view = document.querySelector('.attachment-viewer');
@@ -741,7 +750,21 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
             })()
             """));
         await Js(web, "document.querySelector('.attachment-viewer img').click()");
-        Assert.True(await Bool(web, "document.querySelector('.attachment-viewer').scrollWidth > document.querySelector('.attachment-viewer').clientWidth"));
+        await Until(() => Bool(web, """
+            (() => {
+              const view = document.querySelector('.attachment-viewer.pdf');
+              const img = view?.querySelector('img.is-enlarged');
+              return !!img && img.offsetWidth > view.clientWidth && view.scrollWidth > view.clientWidth;
+            })()
+            """), "PDF zoom expands beyond viewer width");
+        await Js(web, "document.querySelector('.attachment-viewer.pdf img').click()");
+        await Until(() => Bool(web, """
+            (() => {
+              const view = document.querySelector('.attachment-viewer.pdf');
+              const img = view?.querySelector('img:not(.is-enlarged)');
+              return !!img && img.offsetWidth === view.clientWidth && view.scrollWidth === view.clientWidth;
+            })()
+            """), "PDF zoom returns to fit");
         await Js(web, "Array.from(document.querySelectorAll('.attachment-actions button')).find(b=>b.textContent==='另存为').click()");
         Assert.True(await Bool(web, "lastAccess.operation === 'save' && lastAccess.attachmentId === 'report'"));
         await Js(web, """
@@ -872,13 +895,16 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
         {
             window.Width = width;
             window.Height = height;
+            // CI work areas and DPI vary. Specify the CSS viewport directly so each reading layout is exercised.
+            await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride",
+                JsonSerializer.Serialize(new { width, height, deviceScaleFactor = 1, mobile = false }));
             await Js(web, $"document.documentElement.dataset.theme='{theme}';pageEl.scrollTop=0");
             await Until(() => Bool(web, $"Math.abs(innerWidth-{width})<=1 && Math.abs(innerHeight-{height})<=1"), "size");
             await Task.Delay(120);
             var metrics = await Js(web, """
                 (() => {
                   const body = document.querySelector('#letterBody .turn-body');
-                  const lines = Array.from(body.childNodes).filter(x=>x.nodeType===3 && /第.段/.test(x.data));
+                  const lines = Array.from(body.querySelectorAll(':scope > p')).filter(x=>/第.段/.test(x.textContent));
                   const ys = lines.map(node=>{const r=document.createRange();r.selectNodeContents(node);return r.getBoundingClientRect().top;});
                   const drift = ys.map(y=>Math.abs((y-ys[0])/scale-Math.round((y-ys[0])/scale/30)*30));
                   const fallback = Array.from(body.querySelectorAll('.letter-file-link')).find(x=>x.textContent==='fallback.pdf');
@@ -1538,13 +1564,34 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
                 """), $"Visible hover box on {id}");
         }
         await AssertClearHover("clasp-open-hit");
-        await Js(book, "document.querySelector('#clasp-open-hit').click()");
-        await Until(() => Bool(book, "document.querySelector('.stage-tip-card:popover-open')?.innerText.includes('香槟金')"), "journal ribbon guidance");
+        await Js(book, """
+            (() => {
+              const call = StageHost.call;
+              StageHost.call = async (name, data, timeout) => {
+                const result = await call(name, data, timeout);
+                if (name === 'tips.trigger' && data.id === 'journal.reader' && !data.manual)
+                  window.autoJournalTip = result;
+                return result;
+              };
+              document.querySelector('#clasp-open-hit').click();
+            })()
+            """);
+        await Until(() => Bool(book, "!!window.autoJournalTip"), "journal ribbon guidance decision");
+        if (await Bool(book, "autoJournalTip.shown"))
+        {
+            await Until(() => Bool(book, "document.querySelector('.stage-tip-card:popover-open')?.innerText.includes('香槟金')"), "journal ribbon guidance");
+            await Js(book, "document.querySelector('.stage-tip-close').click()");
+            await Until(() => Task.FromResult(new StageR4PreferenceStore(state.Root).Current.SeenTips?.Contains("journal.reader") == true), "automatic journal guidance seen");
+        }
+        else
+        {
+            // A fullscreen desktop or focus session suppresses automatic tips, but not requested help.
+            Assert.True(await Bool(book, "autoJournalTip.reason === 'suppressed' && !document.querySelector('.stage-tip-card:popover-open')"));
+        }
+        await Js(book, "document.querySelector('.stage-tip-help').click()");
+        await Until(() => Bool(book, "document.querySelector('.stage-tip-card:popover-open')?.innerText.includes('香槟金')"), "manual journal ribbon guidance");
         await Js(book, "document.querySelector('.stage-tip-close').click()");
         await Until(() => Task.FromResult(new StageR4PreferenceStore(state.Root).Current.SeenTips?.Contains("journal.reader") == true), "journal guidance seen");
-        await Js(book, "document.querySelector('.stage-tip-help').click()");
-        await Until(() => Bool(book, "!!document.querySelector('.stage-tip-card:popover-open')"), "manual journal help");
-        await Js(book, "document.querySelector('.stage-tip-close').click()");
         foreach (var hit in new[] { "clasp-close-hit", "prev-page-hit", "next-page-hit", "open-rib-index-hit", "open-rib-reading-hit" })
             await AssertClearHover(hit);
         await Until(() => Bool(book, "document.querySelector('#page-left').innerText.includes('V5 live bridge <b>literal</b>')"), "latest real-bridge entry");
@@ -2206,13 +2253,60 @@ public sealed partial class StageR4DesktopWebTests(ITestOutputHelper output)
                 </w:document>
                 """);
         desktop.PickLetterDocument = _ => docx;
-        await Js(letter, "document.querySelector('#chooseLetterFile').click()");
-        await Until(() => Bool(letter, """
-            !document.querySelector('#documentTypePreview').hidden &&
-            document.querySelector('#documentTypeStamp').textContent === 'DOCX' &&
-            getComputedStyle(document.querySelector('.file-type-art')).backgroundImage.includes('card-file.svg') &&
-            document.querySelector('#letterFilePreview .context-excerpt').hidden
-            """), "DOCX renders a type preview without reading text locally");
+        // This RPC fixture negotiates L2, which deliberately retains the single-file
+        // attachment contract. The ordered L3 queue has its own multi-file acceptance test.
+        Assert.False(await Bool(letter, "state.caps.adapter.capabilities.orderedAttachments"));
+        await Js(letter, """
+            (() => {
+              const call = StageHost.call;
+              StageHost.call = async (name, data, timeout) => {
+                if (name !== 'letter.context.choose' || data.kind !== 'file') return call(name, data, timeout);
+                try { return await call(name, data, timeout); }
+                catch (error) { window.legacyDocumentError = error.message; throw error; }
+                finally { StageHost.call = call; }
+              };
+              document.querySelector('#chooseLetterFile').click();
+            })()
+            """);
+        try
+        {
+            await Until(() => Bool(letter, """
+                !changingImage && window.legacyDocumentError === 'LETTER_ATTACHMENT_LIMIT' &&
+                selectedContexts.filter(x => x.kind === 'file').length === 1 &&
+                selectedContexts.some(x => x.fileType === 'md') &&
+                !document.querySelector('#additionalLetterFiles button') &&
+                document.querySelector('#letterFilePreview .context-excerpt').textContent === 'Markdown attachment fixture' &&
+                document.querySelector('#documentTypeStamp').textContent === 'MD'
+                """), "L2 rejects a second document without losing Markdown");
+            Assert.Empty(Directory.GetFiles(staging));
+            await Js(letter, "document.querySelector('#removeLetterFile').click()");
+            await Until(() => Bool(letter, "!changingImage && selectedContexts.length === 0 && document.querySelector('#documentTypePreview').hidden"),
+                "Markdown removed explicitly");
+            await Js(letter, "document.querySelector('#chooseLetterFile').click()");
+            await Until(() => Bool(letter, """
+                !changingImage && selectedContexts.filter(x => x.kind === 'file').length === 1 &&
+                selectedContexts.some(x => x.fileType === 'docx' && !x.text) &&
+                !document.querySelector('#documentTypePreview').hidden &&
+                document.querySelector('#documentTypeStamp').textContent === 'DOCX' &&
+                getComputedStyle(document.querySelector('.file-type-art')).backgroundImage.includes('card-file.svg') &&
+                document.querySelector('#letterFilePreview .context-excerpt').hidden
+                """), "DOCX renders a type preview without reading text locally");
+        }
+        catch
+        {
+            output.WriteLine(await Js(letter, """
+                ({
+                  ordered: state.caps.adapter?.capabilities?.orderedAttachments, changingImage,
+                  error: window.legacyDocumentError, selected: selectedContexts.map(({kind,title,fileType,text})=>
+                    ({kind,title,fileType,hasText:!!text})),
+                  primary: document.querySelector('#letterFilePreview strong')?.textContent,
+                  excerptVisible: !document.querySelector('#letterFilePreview .context-excerpt')?.hidden,
+                  stamp: document.querySelector('#documentTypeStamp')?.textContent,
+                  additional: [...document.querySelectorAll('#additionalLetterFiles strong')].map(x=>x.textContent)
+                })
+                """));
+            throw;
+        }
         await Js(letter, "document.querySelector('#removeLetterFile').click()");
         await Until(() => Bool(letter, "document.querySelector('#documentTypePreview').hidden"), "DOCX removed");
         Assert.Empty(Directory.GetFiles(staging));
